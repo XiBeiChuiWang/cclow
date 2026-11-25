@@ -25,13 +25,15 @@ type Database struct {
 	DSNEnv string `json:"dsn_env"`
 }
 type Agent struct {
-	SkillNames     []string `json:"skill_names,omitempty"`
-	ID             string   `json:"id"`
-	ModelProfileID string   `json:"model_profile_id"`
-	SystemPrompt   string   `json:"system_prompt"`
-	MaxSteps       int      `json:"max_steps,omitempty"`
-	MaxAttempts    int      `json:"max_attempts,omitempty"`
-	MaxRunSeconds  int      `json:"max_run_seconds,omitempty"`
+	Context               core.ContextPolicy `json:"context,omitempty"`
+	SummaryModelProfileID string             `json:"summary_model_profile_id,omitempty"`
+	SkillNames            []string           `json:"skill_names,omitempty"`
+	ID                    string             `json:"id"`
+	ModelProfileID        string             `json:"model_profile_id"`
+	SystemPrompt          string             `json:"system_prompt"`
+	MaxSteps              int                `json:"max_steps,omitempty"`
+	MaxAttempts           int                `json:"max_attempts,omitempty"`
+	MaxRunSeconds         int                `json:"max_run_seconds,omitempty"`
 }
 type Binding struct {
 	ID              string   `json:"id"`
@@ -137,6 +139,19 @@ func Load(path string) (*Config, error) {
 			a := &t.Agents[ai]
 			if !validID(a.ID) || agents[a.ID] || !models[a.ModelProfileID] {
 				return nil, fmt.Errorf("invalid agent or model reference")
+			}
+			if a.SummaryModelProfileID != "" && !models[a.SummaryModelProfileID] {
+				return nil, fmt.Errorf("unknown summary model reference")
+			}
+			for _, m := range t.Models {
+				if m.ID == a.ModelProfileID {
+					var err error
+					a.Context, err = a.Context.Normalize(m)
+					if err != nil {
+						return nil, err
+					}
+					break
+				}
 			}
 			agents[a.ID] = true
 			if a.MaxSteps == 0 {
@@ -251,7 +266,24 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 					if e != nil {
 						return core.AgentConfig{}, e
 					}
-					resolved := core.AgentConfig{Skills: packages, Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
+					policy, e := a.Context.Normalize(m)
+					if e != nil {
+						return core.AgentConfig{}, e
+					}
+					var summaryModel *core.ModelConfig
+					if a.SummaryModelProfileID != "" {
+						for _, candidate := range t.Models {
+							if candidate.ID == a.SummaryModelProfileID {
+								copy := candidate
+								summaryModel = &copy
+								break
+							}
+						}
+						if summaryModel == nil {
+							return core.AgentConfig{}, fmt.Errorf("unknown summary model reference")
+						}
+					}
+					resolved := core.AgentConfig{Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
 					raw, _ := json.Marshal(resolved)
 					sum := sha256.Sum256(raw)
 					resolved.Version = hex.EncodeToString(sum[:])

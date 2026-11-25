@@ -123,3 +123,22 @@ func TestSkillSelectionIsPinnedDuringConfigurationResolve(t *testing.T) {
 		t.Fatal("new Run did not receive new Skill version", next, e)
 	}
 }
+
+func TestInvalidContextBudgetAndSummaryModelRejected(t *testing.T) {
+	validContext := strings.Replace(valid, `"id":"agent_a",`, `"id":"agent_a","context":{"trigger_ratio":0.75,"summary_tokens":1024},"summary_model_profile_id":"model_a",`, 1)
+	cfg, e := load(t, validContext)
+	if e != nil {
+		t.Fatal("valid context configuration rejected", e)
+	}
+	resolved, e := cfg.Resolve("tenant_a", "binding_a", "")
+	if e != nil || resolved.Context.TriggerRatio != .75 || resolved.SummaryModel == nil || resolved.SummaryModel.ID != "model_a" {
+		t.Fatal("context policy not resolved", resolved, e)
+	}
+
+	for _, fragment := range []string{`"context":{"trigger_ratio":1.2},`, `"context":{"keep_recent_tokens":63000,"summary_tokens":4000},`, `"summary_model_profile_id":"missing",`} {
+		body := strings.Replace(valid, `"id":"agent_a",`, `"id":"agent_a",`+fragment, 1)
+		if _, e := load(t, body); e == nil {
+			t.Fatal("invalid context policy accepted")
+		}
+	}
+}

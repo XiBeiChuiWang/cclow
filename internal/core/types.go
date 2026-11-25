@@ -37,6 +37,8 @@ type ModelConfig struct {
 }
 
 type AgentConfig struct {
+	Context       ContextPolicy    `json:"context,omitempty"`
+	SummaryModel  *ModelConfig     `json:"summary_model,omitempty"`
 	Skills        []SkillPackage   `json:"skills,omitempty"`
 	Execution     *ExecutionConfig `json:"execution,omitempty"`
 	TenantID      string           `json:"tenant_id"`
@@ -158,6 +160,7 @@ type ModelMessage struct {
 	ToolCallID       string     `json:"tool_call_id,omitempty"`
 }
 type ModelRequest struct {
+	Purpose  string           `json:"purpose,omitempty"`
 	Config   ModelConfig      `json:"config"`
 	Messages []ModelMessage   `json:"messages"`
 	Tools    []ToolDefinition `json:"tools,omitempty"`
