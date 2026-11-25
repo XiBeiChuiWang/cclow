@@ -1,0 +1,106 @@
+package environment_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/environment"
+)
+
+func realEnvironment(t *testing.T) (*environment.Docker, core.AgentConfig) {
+	t.Helper()
+	socket := os.Getenv("CCLOW_TEST_DOCKER_SOCKET")
+	if socket == "" {
+		t.Skip("real Docker integration requires CCLOW_TEST_DOCKER_SOCKET")
+	}
+	root, e := filepath.Abs("../../.superpowers/docker-integration")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.MkdirAll(root, 0700); e != nil {
+		t.Fatal(e)
+	}
+	root, e = os.MkdirTemp(root, "test-")
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	env, e := environment.NewDocker(environment.Options{DataRoot: root, Socket: socket})
+	if e != nil {
+		t.Fatal(e)
+	}
+	cfg := config()
+	cfg.Execution.Image = os.Getenv("CCLOW_TEST_EXECUTOR_IMAGE")
+	if cfg.Execution.Image == "" {
+		cfg.Execution.Image = "python:3.12-slim"
+	}
+	cfg.Execution.UID = os.Getuid()
+	cfg.Execution.GID = os.Getgid()
+	cfg.Execution.TimeoutSeconds = 3
+	return env, cfg
+}
+func TestRealDockerGeneratedScriptsAndFiles(t *testing.T) {
+	env, cfg := realEnvironment(t)
+	ctx := context.Background()
+	scope := core.NewID("conv")
+	execute := func(name, args string) core.ToolResult {
+		t.Helper()
+		v := invocation(core.NewID("inv"), name, args)
+		v.ConversationID = scope
+		if e := env.Prepare(ctx, v, cfg); e != nil {
+			t.Fatal(e)
+		}
+		r, e := env.Execute(ctx, v, cfg)
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { env.RemoveTask(ctx, v, cfg) })
+		return r
+	}
+	if r := execute("write_file", `{"path":"report.py","content":"import json\nprint(json.dumps({'total':sum([1,2,3])}))\n"}`); r.ExitCode != 0 {
+		t.Fatal(r)
+	}
+	if r := execute("shell", `{"command":"python3 report.py"}`); r.ExitCode != 0 || !strings.Contains(r.Stdout, `"total": 6`) {
+		t.Fatal(r)
+	}
+	if r := execute("shell", `{"command":"ln -s /etc/passwd link"}`); r.ExitCode != 0 {
+		t.Fatal(r)
+	}
+	for _, path := range []string{"link", "../etc/passwd", "/etc/passwd"} {
+		if r := execute("read_file", string(mustJSON(map[string]string{"path": path}))); r.ExitCode == 0 {
+			t.Fatalf("unsafe file path accepted %s: %+v", path, r)
+		}
+	}
+	if r := execute("shell", `{"command":"sleep 20"}`); !r.TimedOut {
+		t.Fatal("tool timeout not enforced", r)
+	}
+	if r := execute("shell", `{"command":"python3 -c 'print(\"a\"*100000)'"}`); !r.Truncated || len(r.Stdout) > 20000 || r.TotalBytes < 100000 {
+		t.Fatal("output bounds missing", r)
+	}
+}
+func TestRealDockerShutdownDetachesAndRecoveryCollects(t *testing.T) {
+	env, cfg := realEnvironment(t)
+	ctx := context.Background()
+	v := invocation(core.NewID("inv"), "shell", `{"command":"sleep 0.5; echo original >> marker; cat marker"}`)
+	v.ConversationID = core.NewID("conv")
+	if e := env.Prepare(ctx, v, cfg); e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { env.RemoveTask(ctx, v, cfg) })
+	interrupted, stop := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer stop()
+	if _, e := env.Execute(interrupted, v, cfg); e == nil {
+		t.Fatal("execution was not interrupted")
+	}
+	v.StartAuthorized = true
+	time.Sleep(600 * time.Millisecond)
+	r, e := env.Execute(ctx, v, cfg)
+	if e != nil || r.Stdout != "original\n" {
+		t.Fatal("recovery restarted command", r, e)
+	}
+}

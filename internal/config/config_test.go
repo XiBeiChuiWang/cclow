@@ -58,3 +58,30 @@ func TestInvalidConfigRejected(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutionPolicyRejectsUnsafeSecretsAndResources(t *testing.T) {
+	image := "python@sha256:" + strings.Repeat("a", 64)
+	execution := `"execution":{"image":"` + image + `","network":"none","uid":1000},`
+	base := strings.Replace(valid, `"id":"tenant_a",`, `"id":"tenant_a",`+execution, 1)
+	cfg, e := load(t, base)
+	if e != nil {
+		t.Fatal(e)
+	}
+	resolved, e := cfg.Resolve("tenant_a", "binding_a", "")
+	if e != nil || resolved.Execution == nil || resolved.Execution.MemoryMiB != 256 || resolved.Execution.TimeoutSeconds != 120 {
+		t.Fatal("execution defaults", resolved, e)
+	}
+	for _, body := range []string{
+		strings.Replace(base, image, "python:latest", 1),
+		strings.Replace(base, `"network":"none"`, `"network":"host"`, 1),
+		strings.Replace(base, `"uid":1000`, `"uid":-1`, 1),
+		strings.Replace(base, `"uid":1000`, `"uid":1000,"memory_mib":1`, 1),
+		strings.Replace(base, `"uid":1000`, `"uid":1000,"cli_env_refs":{"TOKEN":"MODEL_KEY"}`, 1),
+		strings.Replace(base, `"uid":1000`, `"uid":1000,"cli_env_refs":{"TOKEN":"APP_KEY"}`, 1),
+		strings.Replace(base, `"uid":1000`, `"uid":1000,"cli_mounts":{"lark":"../../other"}`, 1),
+	} {
+		if _, e := load(t, body); e == nil {
+			t.Fatal("unsafe execution policy accepted", body)
+		}
+	}
+}

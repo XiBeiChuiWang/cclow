@@ -37,15 +37,16 @@ type ModelConfig struct {
 }
 
 type AgentConfig struct {
-	TenantID      string      `json:"tenant_id"`
-	AgentID       string      `json:"agent_id"`
-	BindingID     string      `json:"binding_id"`
-	Version       string      `json:"version"`
-	SystemPrompt  string      `json:"system_prompt"`
-	Model         ModelConfig `json:"model"`
-	MaxSteps      int         `json:"max_steps"`
-	MaxAttempts   int         `json:"max_attempts"`
-	MaxRunSeconds int         `json:"max_run_seconds"`
+	Execution     *ExecutionConfig `json:"execution,omitempty"`
+	TenantID      string           `json:"tenant_id"`
+	AgentID       string           `json:"agent_id"`
+	BindingID     string           `json:"binding_id"`
+	Version       string           `json:"version"`
+	SystemPrompt  string           `json:"system_prompt"`
+	Model         ModelConfig      `json:"model"`
+	MaxSteps      int              `json:"max_steps"`
+	MaxAttempts   int              `json:"max_attempts"`
+	MaxRunSeconds int              `json:"max_run_seconds"`
 }
 
 type ContentBlock struct {

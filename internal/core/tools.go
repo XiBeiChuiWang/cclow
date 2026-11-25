@@ -37,3 +37,16 @@ type ToolExecutor interface {
 	Execute(context.Context, ToolInvocation, AgentConfig) (ToolResult, error)
 	Cancel(context.Context, ToolInvocation, AgentConfig) (ToolResult, error)
 }
+
+type ExecutionConfig struct {
+	Image          string            `json:"image"`
+	Network        string            `json:"network,omitempty"`
+	UID            int               `json:"uid,omitempty"`
+	GID            int               `json:"gid,omitempty"`
+	MemoryMiB      int64             `json:"memory_mib,omitempty"`
+	CPUMillis      int64             `json:"cpu_millis,omitempty"`
+	PIDs           int64             `json:"pids,omitempty"`
+	TimeoutSeconds int               `json:"timeout_seconds,omitempty"`
+	CLIEnv         map[string]string `json:"cli_env_refs,omitempty"`
+	CLIMounts      map[string]string `json:"cli_mounts,omitempty"`
+}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
@@ -38,18 +39,20 @@ type Binding struct {
 	AllowedAgentIDs []string `json:"allowed_agent_ids,omitempty"`
 }
 type Tenant struct {
-	ID       string             `json:"id"`
-	Models   []core.ModelConfig `json:"models"`
-	Agents   []Agent            `json:"agents"`
-	Bindings []Binding          `json:"bindings"`
+	Execution *core.ExecutionConfig `json:"execution,omitempty"`
+	ID        string                `json:"id"`
+	Models    []core.ModelConfig    `json:"models"`
+	Agents    []Agent               `json:"agents"`
+	Bindings  []Binding             `json:"bindings"`
 }
 type Config struct {
-	Listen     string      `json:"listen,omitempty"`
-	Database   Database    `json:"database"`
-	MaxActive  int         `json:"max_active,omitempty"`
-	PollMillis int         `json:"poll_millis,omitempty"`
-	Tenants    []Tenant    `json:"tenants"`
-	AccessKeys []AccessKey `json:"access_keys"`
+	Environment Environment `json:"environment,omitempty"`
+	Listen      string      `json:"listen,omitempty"`
+	Database    Database    `json:"database"`
+	MaxActive   int         `json:"max_active,omitempty"`
+	PollMillis  int         `json:"poll_millis,omitempty"`
+	Tenants     []Tenant    `json:"tenants"`
+	AccessKeys  []AccessKey `json:"access_keys"`
 }
 
 func Load(path string) (*Config, error) {
@@ -192,6 +195,9 @@ func Load(path string) (*Config, error) {
 			}
 		}
 	}
+	if err := c.validateExecution(); err != nil {
+		return nil, err
+	}
 	return &c, nil
 }
 func validID(id string) bool {
@@ -236,7 +242,7 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 					if m.ID != a.ModelProfileID {
 						continue
 					}
-					resolved := core.AgentConfig{TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
+					resolved := core.AgentConfig{Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
 					raw, _ := json.Marshal(resolved)
 					sum := sha256.Sum256(raw)
 					resolved.Version = hex.EncodeToString(sum[:])
@@ -253,4 +259,104 @@ func (c *Config) DSN() (string, error) {
 		return "", fmt.Errorf("database environment reference is unset")
 	}
 	return v, nil
+}
+
+type Environment struct {
+	DataRoot     string `json:"data_root,omitempty"`
+	DockerSocket string `json:"docker_socket,omitempty"`
+}
+
+func (c *Config) validateExecution() error {
+	reserved := map[string]bool{c.Database.DSNEnv: true}
+	for _, key := range c.AccessKeys {
+		reserved[key.KeyEnv] = true
+	}
+	for _, t := range c.Tenants {
+		for _, m := range t.Models {
+			reserved[m.APIKeyEnv] = true
+		}
+	}
+	if c.Environment.DataRoot == "" {
+		c.Environment.DataRoot = "./data"
+	}
+	if c.Environment.DockerSocket == "" {
+		c.Environment.DockerSocket = "/var/run/docker.sock"
+	}
+	if !filepath.IsAbs(c.Environment.DockerSocket) {
+		return fmt.Errorf("Docker socket must be absolute")
+	}
+	for i := range c.Tenants {
+		x := c.Tenants[i].Execution
+		if x == nil {
+			continue
+		}
+		_, digest, ok := strings.Cut(x.Image, "@sha256:")
+		decoded, err := hex.DecodeString(digest)
+		if !ok || err != nil || len(decoded) != 32 || strings.ContainsAny(x.Image, " \t\r\n") {
+			return fmt.Errorf("execution image must be pinned by sha256 digest")
+		}
+		if x.Network == "" {
+			x.Network = "none"
+		}
+		if x.Network == "host" || !validID(x.Network) {
+			return fmt.Errorf("execution network must be none, bridge or an isolated named network")
+		}
+		if x.UID == 0 {
+			x.UID = os.Getuid()
+			if x.UID == 0 {
+				x.UID = 1000
+			}
+		}
+		if x.GID == 0 {
+			x.GID = os.Getgid()
+		}
+		if x.MemoryMiB == 0 {
+			x.MemoryMiB = 256
+		}
+		if x.CPUMillis == 0 {
+			x.CPUMillis = 1000
+		}
+		if x.PIDs == 0 {
+			x.PIDs = 64
+		}
+		if x.TimeoutSeconds == 0 {
+			x.TimeoutSeconds = 120
+		}
+		if x.UID < 1 || x.GID < 0 || x.MemoryMiB < 32 || x.MemoryMiB > 65536 || x.CPUMillis < 100 || x.CPUMillis > 64000 || x.PIDs < 8 || x.PIDs > 4096 || x.TimeoutSeconds < 1 || x.TimeoutSeconds > 86400 {
+			return fmt.Errorf("invalid execution resource limits")
+		}
+		for name, ref := range x.CLIEnv {
+			if !validEnvName(name) || !validEnvName(ref) || reserved[ref] {
+				return fmt.Errorf("CLI environment cannot reference platform or model secrets")
+			}
+		}
+		for target, source := range x.CLIMounts {
+			if !safeCLIPath(target) || !safeCLIPath(source) {
+				return fmt.Errorf("CLI mounts must stay in managed tenant directory")
+			}
+		}
+	}
+	return nil
+}
+func validEnvName(v string) bool {
+	if v == "" {
+		return false
+	}
+	for i, r := range v {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r == '_' || i > 0 && r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
+}
+func safeCLIPath(v string) bool {
+	if v == "" || filepath.IsAbs(v) || strings.ContainsRune(v, 0) {
+		return false
+	}
+	for _, p := range strings.Split(filepath.ToSlash(v), "/") {
+		if p == ".." || p == "." || p == "" {
+			return false
+		}
+	}
+	return true
 }
