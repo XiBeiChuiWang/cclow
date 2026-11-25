@@ -62,7 +62,7 @@ cclow 是一套共享部署的服务端 Agent 运行核心。后续个人或公�
 
 ### 1.5 本文的阅读方式
 
-第 1—5 章解释产品边界与架构；第 6—11 章说明关键运行机制；第 12—14 章用于数据设计和验收；第 15—18 章给出实施顺序、场景推演及接口示意；第 19—20 章解释参考架构的借鉴与资料来源。建议评审优先检查第 3 章的设计建议、第 9 章的恢复语义和第 14 章的验收要求。
+第 1—5 章解释产品边界与架构；第 6—11 章说明关键运行机制；第 12—14 章用于数据设计和验收；第 15—18 章给出技术选型、实施顺序、场景推演与完整 HTTP 契约；第 19—20 章解释参考架构的借鉴与资料来源。建议评审优先检查第 3 章的设计建议、第 9 章的恢复语义和第 14 章的验收要求。
 
 ## 2. 方案比较与选择
 
@@ -531,7 +531,7 @@ Schedule 保存在 MySQL，支持固定间隔及带时区的 Cron；默认时区
 | 渠道 | 通用 Webhook、飞书回调；配置回复与结果回调 |
 | 运维 | 存活、就绪、基础指标；不输出敏感配置 |
 
-具体路由命名、分页和 DTO 在实施计划中确定；协议必须覆盖请求幂等、结构化错误、租户范围及版本。
+完整方法、路径、凭证范围、分页、幂等、DTO 和事件契约见第 18 章。实施计划将该契约落为 OpenAPI 与行为测试，不再仅以接入示例代替核心接口定义。
 
 ### 11.7 输入信封与请求幂等
 
@@ -671,7 +671,7 @@ session_events 保存不可原地修改的业务事实，runs / conversations �
 
 ## 15. 留给实施者的选择
 
-Go 和 MySQL 的具体版本、HTTP / SQL / MCP / Cron 库、目录命名、数据库迁移工具、各类默认限额、日志轮转、测试组织及镜像基础版本，由实施计划核验后确定。选择需符合单体部署、租户边界和上述恢复约定。
+HTTP 框架已确定为 CloudWeGo Hertz；Agent Loop 使用自己的精简运行核心；定时规则解析与下一触发时间计算采用 robfig/cron/v3，计划及触发状态持久化到 MySQL。Go、MySQL 和依赖的具体版本、SQL / MCP 库、目录命名、数据库迁移工具、默认限额、日志轮转、测试组织及镜像基础版本，由实施计划核验后固定。选择需符合单体部署、租户边界和上述恢复约定。
 
 不留给实施者自行改变的内容：租户定义、业务通过 CLI、知识检索仅接入、动态脚本无需上传、模型可自定义、计算状态环境边界、同渠道上下文约定，以及不透明重跑外部写操作的限制。
 
@@ -725,42 +725,380 @@ Go 和 MySQL 的具体版本、HTTP / SQL / MCP / Cron 库、目录命名、数�
 
 增加租户与模型配置，登记现有 CLI 和 Skill，选择工作区镜像，配置检索源、Webhook 或 Schedule。使用已有接口完成一次样例任务，再验证其数据无法被前两个租户访问。只有新能力无法通过 CLI、MCP、进程工具或检索适配表达时，才考虑开发新的 Go 适配器。
 
-## 18. 建议接口与配置示意
+## 18. HTTP 技术选型与完整接口契约
 
-本章用于让设计可评审，路由和字段在实施计划中定稿，不表示接口已经实现。示意优先描述语义，避免让产品功能依赖具体库。
+HTTP 框架确定使用 CloudWeGo Hertz。以下是面向可复用 Agent 核心的 v1 接口设计基线，覆盖当前需求的全部对外 HTTP 能力；接口尚未实现。后续租户通过稳定资源和协议接入，业务能力通过 CLI、Skill、MCP、检索适配扩展。新增业务应用不增加一套专属聊天 API。
 
-### 18.1 应用 API
+### 18.1 Hertz 的使用边界
 
-| 建议操作 | 关键输入 | 结果与语义 |
+Hertz 承担路由、绑定与校验、应用凭证校验、请求追踪、错误转换、文件传输、Webhook 和 SSE。Handler 将 HTTP DTO 转成应用服务命令；核心 Runtime、Agent Loop、Store 和 Environment 不接收 Hertz RequestContext，不依赖其对象池或生命周期。
+
+使用所选 Hertz 版本内置的 SSE 支持，版本在实施时固定并完成连接断开、刷新、反向代理与慢客户端验证。SSE Writer 仅在对应 Handler 生命周期内使用；后台 Run 通过事件订阅供 Handler 观察，不能持有 Writer 或请求对象继续执行。HTTP 请求取消只停止请求或订阅，Run 由持久状态及独立任务上下文管理。
+
+Hertz 官方 SSE 说明支持事件 ID 与 Last-Event-ID，并强调 Writer 与 Handler 生命周期一致，见 [Hertz SSE](https://www.cloudwego.io/docs/hertz/tutorials/basic-feature/sse/)。工程选择服务端框架，不改变本文 JSON、HTTP 状态与事件契约。
+
+### 18.2 命名空间、凭证与租户解析
+
+| 标记 | 凭证与调用方 | 可访问范围 |
 | --- | --- | --- |
-| POST /v1/conversations | 绑定、可选外部会话键 | 返回受应用凭证约束的会话 ID |
-| POST /v1/conversations/{id}/runs | source_request_id、text、附件引用 | 可靠入库后返回 202、run_id 与当前状态 |
-| GET /v1/runs/{id} | Run ID | 快照、进度、最终消息、错误及产物引用 |
-| POST /v1/runs/{id}/cancel | 请求 ID、可选原因 | 幂等登记取消意图；响应成功不等于工具已经停止 |
-| GET /v1/conversations/{id}/events | after_seq、limit 或 SSE 模式 | 已提交事件与实时观察，游标限定当前会话 |
-| POST /v1/conversations/{id}/compact | 可选关注说明、请求 ID | 创建受会话串行规则约束的维护操作 |
-| GET /v1/artifacts/{id} | 产物 ID | 检查归属后返回元数据或受控下载 |
-| POST /v1/webhooks/{binding} | 标准输入信封、签名 | 可靠接收后返回已有或新建 Run |
+| P | 平台管理凭证，仅部署管理端持有 | /admin/v1，创建租户、发放或撤销租户凭证、设置平台限额 |
+| T | 租户配置凭证，固定绑定一个 tenant_id | 本租户 /v1/config、调度管理、诊断与异常处置；可调用本租户运行接口 |
+| A | 应用运行凭证，固定绑定一个 tenant_id 及允许的 Agent / ChannelBinding | 本应用会话、Run、事件、文件、产物及安全能力目录；不能修改模型 Key 或扩展配置 |
+| W | 渠道专用签名或飞书协议认证 | 仅对应 binding_id 的入站回调，不复用管理凭证 |
+| O | 运维访问控制，部署侧网络限制或专用凭证 | 就绪、指标和受限运维信息 |
 
-应用凭证固定 tenant 与可用绑定，资源路径中的 ID 再次校验归属。管理接口独立保护，用于租户、Agent、模型、秘密、扩展、Schedule 和异常处置；不要将所有配置写入能力放在普通聊天凭证上。
+P、T、A 是首版应用级凭证用途，属于接口访问范围，不建设用户账号、组织角色或用户 RBAC。T / A 通过 `Authorization: Bearer <key>` 传递；普通 /v1 路径与请求体不接受可切换租户的 tenant_id 或 X-Tenant-ID。P 只通过显式管理路径选定租户，不能用普通聊天参数切换。
 
-### 18.2 通用错误结构
+P 首次由部署配置注入；平台通过管理 API 发放 T / A。凭证撤销立即阻止后续请求，运行中强制停用的处理遵循宿主限制。浏览器由应用 BFF 代理，或使用后续身份适配器发放的受限凭证；不向网页暴露 P / T。原生 EventSource 不能自定义 Bearer Header 时，采用支持 Header 的 fetch 流客户端或同源 BFF，不把长期 Key 放进 URL。
 
-建议返回 error.code、message、stage、request_id、可选 run_id，以及对当前操作的 retryable 提示。retryable 表示调用该 API 能否安全重试，不等于允许用户或模型重复执行一个业务 CLI。对于重复请求载荷冲突、跨租户资源、配置失效、运行预算耗尽和外部结果不明使用可区分错误码。
+应用凭证的资源约束必须落实在查询、下载和事件订阅中；不能只检查 tenant_id。A 是否可以读取该应用所有会话由其可信接入边界决定；最终用户之间的隔离由应用或未来 Authorizer 提供，不能把 external_user_id 当作已认证身份。
 
-Run 失败包含最后已提交阶段与明确原因；Delivery 失败单独查询。错误文本给出可采取的动作，例如检查模型凭证、修复 Skill 路径、核对业务执行结果，不能只返回“内部错误”或供应商原始堆栈。
+### 18.3 全局 HTTP 与数据约定
 
-### 18.3 配置的层次
+| 项目 | v1 契约 |
+| --- | --- |
+| 版本 | 业务 /v1，平台 /admin/v1，渠道 /ingress/v1；破坏性协议变化进入 v2 |
+| 编码 | JSON 使用 UTF-8，字段 snake_case，URL 资源 kebab-case；普通写入 application/json |
+| 标识 | 服务生成不透明字符串 ID；客户端不得从 ID 推断租户或物理路径 |
+| 时间与序号 | 时间 RFC 3339 UTC 字符串；时区使用 IANA 名称；会话 seq 使用十进制字符串避免客户端整数精度丢失 |
+| 资源响应 | 单资源直接返回对象；集合使用 items、next_cursor、has_more；不以 HTTP 200 包装业务失败 |
+| 分页 | 默认 limit=20，最大 100；cursor 不透明且绑定租户、资源、过滤与排序，参数变化不能沿用旧 cursor |
+| 顺序 | 普通列表默认 created_at、id 倒序；messages 与 events 按 seq 正序；排序字段只允许文档声明的白名单 |
+| 元数据 | metadata 是有大小与深度限制的 JSON 对象；不能覆盖身份、工具策略、密钥或执行限制 |
+| 创建与异步 | 201 表示资源已创建，202 表示输入或操作可靠接收；响应携带资源 ID 与可查询 Location |
+| 配置修改 | PATCH 使用 application/merge-patch+json；null 表示清除可选字段；数组整体替换，不能删除必填字段 |
+| 并发修改 | 配置 GET 返回 ETag；PATCH、DELETE、密钥轮换和依赖配置的动作要求 If-Match；缺失 428，过期 412 |
+| 追踪 | 服务返回 X-Request-ID；入站请求 ID 校验后保留或重建；支持 traceparent 贯通诊断 |
+| 缓存 | 秘密、运行状态与 SSE 默认 Cache-Control: no-store；明确支持的内容下载独立设置 |
+| 未知字段 | v1 写请求拒绝未声明字段，扩展放入受限 metadata 或类型化 config；读取方容忍新增可选字段 |
 
-平台配置管理监听、数据库、存储、全局并发、Provider 工厂和 Secret 主密钥引用；租户配置管理默认模型、知识源、环境、CLI / MCP / Skill 范围；AgentDefinition 配置任务指令、模型引用、能力集合、压缩策略和预算；ChannelBinding 配置入口、消息选择和投递目标；Schedule 配置触发时间、输入模板及会话策略。
+DELETE 配置资源表示从有效配置中退役，保留历史版本和运行引用；被当前启用配置引用时返回 409，并列出阻塞引用。PATCH enabled=false 用于停用，历史版本不可原地修改。首版不开放租户物理级联删除、历史消息篡改或任意宿主文件操作。
 
-普通参数可以按明确层次继承，限制取有效交集或更严格值；租户不能借“覆盖默认值”提高到平台上限之外。配置查询应能显示某个有效值来自哪里，Run 保留最终快照指纹，便于解释一次历史任务为什么使用那套能力。
+### 18.4 幂等、异步与错误
 
-### 18.4 单个应用配置示例的含义
+所有创建资源、触发检查、提交任务、取消、处置、轮换、撤销和重投递的 POST 均要求 Idempotency-Key，除遵循自身协议的飞书 / Webhook 入站。键在凭证所属租户、调用主体、方法和规范路径内唯一，保存载荷指纹、响应引用与状态；同键同载荷返回原资源或原操作，不重复执行；不同载荷返回 409 IDEMPOTENCY_CONFLICT。无租户的 P 操作按平台主体隔离。JSON 使用规范化语义载荷计算指纹，上传使用文件内容校验值与声明元数据，不受 multipart 边界变化影响；原请求尚未完成登记时返回可重试的 409 REQUEST_IN_PROGRESS 与 Retry-After。
 
-“飞书问答助手”租户引用名为 `company-deepseek` 的模型配置，可自行设置兼容端点、Key 引用与模型 ID；Agent 使用 `answer-with-sources` 指令和资料检索 Skill，开放已授权知识源，选择预装 Lark CLI 的执行镜像；渠道绑定指定一个飞书应用；工作区按 Conversation 创建。
+通用幂等键至少保留 24 小时，并在接口能力信息中公布实际期限。输入 source_request_id、计划 firing 唯一键和 Delivery 事件唯一键是独立持久约束，不因通用幂等缓存过期而失效。任务输入必填 source_request_id；同一次重试的 Idempotency-Key 与 source_request_id 均保持不变。
 
-“文档站助手”使用另一个租户，可引用不同模型或同一平台模型服务，配置网页 API 绑定和独立知识源。二者共享运行代码，但不会因为使用同一个供应商就共享模型 Key 记录、会话、MCP 客户端或工作目录。
+请求先校验当前凭证与资源范围，再判断是否为已完成的幂等重放；合法重放返回原结果，不因该次写入已经推进版本而被旧 If-Match 再次拒绝。首次执行仍必须检查当前 ETag。幂等占位、实际资源创建与结果引用必须通过同库事务或等价可恢复协议关联，不能只在进程内缓存“已处理”。
+
+凭证明文只在首次创建或轮换响应中返回一次；幂等重放返回原凭证的元数据并标记 secret_available=false，不重新显示明文。丢失首次响应时应查询元数据后显式创建新凭证并撤销旧凭证，不能假设能够读取旧 Key。模型及 CLI Secret 无任何返回明文的读取接口。
+
+异步操作统一为 Operation：id、kind、status、target_ref、result_ref、error、created_at、started_at、finished_at。状态为 queued、running、succeeded、failed、canceling、canceled；与 Run 分开，不创建第二套 Agent 循环。202 响应可直接返回 Run、Operation 或已登记的取消状态，表格逐项注明。
+
+错误采用 [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) 的 application/problem+json，字段为 type、title、status、detail、instance；扩展 code、request_id、stage、retryable、可选 run_id、field_errors。错误体不嵌套在 success/data 中，不回传供应商 Key、原始认证头或内部堆栈。
+
+| HTTP 状态 | 典型语义 |
+| --- | --- |
+| 400 | JSON、路径、游标或签名格式无效 |
+| 401 / 403 | 凭证缺失或无效 / 有效凭证无该操作范围 |
+| 404 | 资源不存在或不属于可见范围，跨租户资源统一按不可见处理 |
+| 409 | 幂等载荷冲突、运行状态冲突、资源仍被引用、外部结果不明 |
+| 410 | 已保留策略清理的事件游标或临时文件失效，需重新读取快照 |
+| 412 / 428 | If-Match 版本过期 / 未提供必要条件 |
+| 413 / 415 / 422 | 超出请求限制 / 媒体类型不支持 / 字段与业务约束校验失败 |
+| 429 | 接入限流或队列容量达到配置上限，提供 Retry-After；单纯 Run 排队正常返回 202 |
+| 500 / 503 | 核心内部失败 / 必要依赖暂不可用；只在确实安全时标记 retryable |
+
+### 18.5 平台与凭证接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /admin/v1/tenants | P | 201 Tenant；创建独立 AI 应用租户及初始限额 |
+| GET | /admin/v1/tenants | P | 200 Tenant 列表；过滤 enabled、name |
+| GET | /admin/v1/tenants/{tenant_id} | P | 200 Tenant 与 ETag |
+| PATCH | /admin/v1/tenants/{tenant_id} | P | 200 Tenant；修改默认值、限额、启停状态 |
+| POST | /admin/v1/tenants/{tenant_id}/access-keys | P | 201 AccessKey；发放 tenant_config 或 app_runtime 用途凭证 |
+| GET | /admin/v1/tenants/{tenant_id}/access-keys | P | 200 凭证元数据列表，不含明文或哈希 |
+| GET | /admin/v1/tenants/{tenant_id}/access-keys/{key_id} | P | 200 凭证元数据及限制范围 |
+| POST | /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/rotations | P | 201 新凭证；旧凭证按显式过渡期限失效 |
+| POST | /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/revocations | P | 200 已撤销状态；重复撤销不改变结果 |
+
+租户创建输入为 name、description、limits、defaults；AccessKey 输入为 purpose、name、allowed_agent_ids、allowed_binding_ids、expires_at。平台限额为上限，租户配置不能放宽。停用租户阻止新输入和新工具启动，已启动的任务登记取消并按第 9 章收尾，不能把业务副作用描述为已回滚。
+
+### 18.6 租户配置、版本与校验接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| GET | /v1/config/tenant | T | 200 当前租户配置、继承来源、有效限额与 ETag |
+| PATCH | /v1/config/tenant | T | 200 更新后的租户默认模型、默认预算与描述 |
+| GET | /v1/config/revisions | T | 200 不可变版本列表；过滤 resource_kind、resource_id |
+| GET | /v1/config/revisions/{revision_id} | T | 200 脱敏配置历史及内容指纹 |
+| POST | /v1/config/validations | T | 200 字段、依赖、冲突与限制检查；不调用业务工具 |
+
+所有配置资源具有 id、kind、name、enabled、version、created_at、updated_at；每次修改产生不可变版本。Run 记录解析后的组合快照及引用版本。validations 输入 resource_kind 和候选 config，只进行本地验证；外部连通性或能力检查使用资源的 checks 接口，避免一次“保存配置”隐式执行远程调用。
+
+### 18.7 模型与秘密接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /v1/config/model-profiles | T | 201 ModelProfile；登记协议、端点、模型与 Secret 引用 |
+| GET | /v1/config/model-profiles | T | 200 模型配置列表，秘密仅返回引用与掩码 |
+| GET | /v1/config/model-profiles/{model_profile_id} | T | 200 配置与 ETag |
+| PATCH | /v1/config/model-profiles/{model_profile_id} | T | 200 新配置版本 |
+| DELETE | /v1/config/model-profiles/{model_profile_id} | T | 204 退役；存在有效依赖时 409 |
+| POST | /v1/config/model-profiles/{model_profile_id}/checks | T | 202 Operation；显式连通或最小工具调用能力验证 |
+| POST | /v1/config/secrets | T | 201 Secret 元数据；写入加密值或外部引用 |
+| GET | /v1/config/secrets | T | 200 Secret 元数据列表 |
+| GET | /v1/config/secrets/{secret_id} | T | 200 用途、版本、引用方式和掩码 |
+| PATCH | /v1/config/secrets/{secret_id} | T | 200 新 Secret 版本；只写 value，不回显 |
+| DELETE | /v1/config/secrets/{secret_id} | T | 204 退役；仍有有效引用时 409 |
+
+ModelProfile 包含 protocol、endpoint、model_id、api_key_ref、context_window、max_output_tokens、timeouts、parameters 和 capabilities。端点及 protocol 显式声明；兼容端点不能被当作自动支持所有协议。checks 指定 mode，允许明确触发供应商请求，返回模型能力与错误分类，不输出认证值。
+
+Secret 用途至少区分 model、cli、mcp、retrieval、channel 和 webhook。Secret 引用解析与轮换策略按用途实现，强制撤销立即生效；普通轮换默认供下一次实际外部调用解析当前有效版本，正在建立的单次调用使用已解析版本并记录 secret_version_id。Secret 明文不进入 Run 配置快照、模型上下文或日志。
+
+### 18.8 执行环境、CLI 与 Skill 接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /v1/config/environments | T | 201 Environment 配置；镜像、资源、挂载、网络和运行身份 |
+| GET | /v1/config/environments | T | 200 环境配置列表 |
+| GET | /v1/config/environments/{environment_id} | T | 200 环境配置与 ETag |
+| PATCH | /v1/config/environments/{environment_id} | T | 200 新环境版本 |
+| DELETE | /v1/config/environments/{environment_id} | T | 204 退役；不自动删除工作区或运行容器 |
+| POST | /v1/config/environments/{environment_id}/checks | T | 202 Operation；检查镜像、运行时与最小隔离能力 |
+| POST | /v1/config/cli-bindings | T | 201 CLIBinding；登记 CLI 路径、所属环境、配置及 Secret 引用 |
+| GET | /v1/config/cli-bindings | T | 200 CLI 绑定列表 |
+| GET | /v1/config/cli-bindings/{cli_binding_id} | T | 200 CLI 配置与 ETag |
+| PATCH | /v1/config/cli-bindings/{cli_binding_id} | T | 200 新 CLI 绑定版本 |
+| DELETE | /v1/config/cli-bindings/{cli_binding_id} | T | 204 退役绑定，不删除业务账号 |
+| POST | /v1/config/skills | T | 201 Skill；登记受管理资源来源与版本 |
+| GET | /v1/config/skills | T | 200 Skill 名称、描述、来源、有效版本与冲突状态 |
+| GET | /v1/config/skills/{skill_id} | T | 200 Skill 元数据与资源清单 |
+| PATCH | /v1/config/skills/{skill_id} | T | 200 新登记配置版本 |
+| DELETE | /v1/config/skills/{skill_id} | T | 204 退役 Skill，不篡改已发生调用 |
+| POST | /v1/config/skills/{skill_id}/refreshes | T | 202 Operation；重新索引受管理 Skill 资源并生成内容版本 |
+
+CLI 和 Skill 资源配置由租户管理方提供；模型在任务中按需生成的脚本直接写入会话工作区，无须先调用以上登记接口。checks 不执行租户的真实业务命令；CLI 授权仍使用该 CLI 既有流程。Skill refresh 不自动执行附带脚本，也不自动从任意 URL 拉取并运行代码。
+
+### 18.9 MCP、检索与进程工具接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /v1/config/mcp-servers | T | 201 MCPServer；登记 stdio 或远程 HTTP、认证与允许工具 |
+| GET | /v1/config/mcp-servers | T | 200 服务配置列表及连接摘要 |
+| GET | /v1/config/mcp-servers/{mcp_server_id} | T | 200 脱敏配置与 ETag |
+| PATCH | /v1/config/mcp-servers/{mcp_server_id} | T | 200 新配置版本 |
+| DELETE | /v1/config/mcp-servers/{mcp_server_id} | T | 204 退役，连接按调用生命周期收尾 |
+| POST | /v1/config/mcp-servers/{mcp_server_id}/checks | T | 202 Operation；建立连接并进行能力发现，不执行业务工具 |
+| GET | /v1/config/mcp-servers/{mcp_server_id}/tools | T | 200 最近发现的工具、Schema、版本与 discovered_at |
+| POST | /v1/config/knowledge-sources | T | 201 KnowledgeSource；登记外部检索适配与授权知识源 |
+| GET | /v1/config/knowledge-sources | T | 200 已配置知识源列表 |
+| GET | /v1/config/knowledge-sources/{knowledge_source_id} | T | 200 脱敏配置与 ETag |
+| PATCH | /v1/config/knowledge-sources/{knowledge_source_id} | T | 200 新检索配置版本 |
+| DELETE | /v1/config/knowledge-sources/{knowledge_source_id} | T | 204 退役，不删除外部文档或索引 |
+| POST | /v1/config/knowledge-sources/{knowledge_source_id}/checks | T | 202 Operation；显式只读检索探测，结果含来源 |
+| POST | /v1/config/process-tools | T | 201 ProcessTool；登记工具 Schema、程序入口与环境引用 |
+| GET | /v1/config/process-tools | T | 200 进程工具列表 |
+| GET | /v1/config/process-tools/{process_tool_id} | T | 200 工具声明与 ETag |
+| PATCH | /v1/config/process-tools/{process_tool_id} | T | 200 新工具版本 |
+| DELETE | /v1/config/process-tools/{process_tool_id} | T | 204 退役工具，保留历史调用 |
+
+这些接口管理能力接入，不对普通调用方开放一个“任意 tool_name + arguments”执行网关。实际工具调用经过 Agent Runtime 的作用域、预算、意图持久化和结果提交。知识源接口只配置检索连接，不包含文档采集、切片、Embedding 或索引管理。
+
+### 18.10 Agent、渠道与回调目标接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /v1/config/agents | T | 201 AgentDefinition；指令、模型、能力集合、压缩与预算 |
+| GET | /v1/config/agents | T | 200 完整 Agent 配置列表 |
+| GET | /v1/config/agents/{agent_id} | T | 200 Agent 配置与 ETag |
+| PATCH | /v1/config/agents/{agent_id} | T | 200 新 Agent 版本 |
+| DELETE | /v1/config/agents/{agent_id} | T | 204 退役，有启用绑定或计划引用时 409 |
+| GET | /v1/catalog/agents | A / T | 200 调用方获准使用的 Agent 摘要，不返回秘密与内部指令 |
+| GET | /v1/catalog/agents/{agent_id} | A / T | 200 展示名、输入能力、有效限制与支持的事件类型 |
+| POST | /v1/config/channel-bindings | T | 201 ChannelBinding；绑定 api、webhook 或 feishu 入口 |
+| GET | /v1/config/channel-bindings | T | 200 本租户渠道绑定列表 |
+| GET | /v1/config/channel-bindings/{binding_id} | T | 200 脱敏绑定、映射与回复策略 |
+| PATCH | /v1/config/channel-bindings/{binding_id} | T | 200 新绑定版本 |
+| DELETE | /v1/config/channel-bindings/{binding_id} | T | 204 退役，拒绝后续入站，不删除历史会话 |
+| POST | /v1/config/channel-bindings/{binding_id}/checks | T | 202 Operation；配置与连接检查，不向真实聊天发送测试消息 |
+| POST | /v1/config/webhook-endpoints | T | 201 WebhookEndpoint；预登记出站 URL、签名 Secret 与事件范围 |
+| GET | /v1/config/webhook-endpoints | T | 200 出站回调目标列表 |
+| GET | /v1/config/webhook-endpoints/{endpoint_id} | T | 200 目标配置与 ETag |
+| PATCH | /v1/config/webhook-endpoints/{endpoint_id} | T | 200 新回调目标版本 |
+| DELETE | /v1/config/webhook-endpoints/{endpoint_id} | T | 204 退役，保留已创建 Delivery 的原始记录 |
+
+ChannelBinding 固定租户、默认 Agent、输入选择、上下文映射与允许的输出目标；API 类型绑定也用于网页会话。Agent 的工具集合、模型和指令在 Run 创建时解析版本。应用不能在提交 Run 时传入任意 system_prompt、工具实现、模型 Key 或 callback_url；只能引用获准资源。
+
+出站目标是独立配置资源，便于多个绑定复用与轮换。已创建 Delivery 固定目标 URL 和载荷版本；秘密按有效引用解析，禁用目标立即阻止后续发送并标记 blocked，待明确启用或处置，不把未发送误记为成功。
+
+### 18.11 会话、输入与运行接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /v1/conversations | A / T | 201 Conversation；绑定、可选 external_context_key 与 metadata |
+| GET | /v1/conversations | A / T | 200 可见会话列表；过滤 binding_id、agent_id、status、external_context_key |
+| GET | /v1/conversations/{conversation_id} | A / T | 200 会话摘要、当前阻塞状态、有效版本与 ETag |
+| PATCH | /v1/conversations/{conversation_id} | A / T | 200 更新 title、metadata 或 active / archived 状态，要求 If-Match |
+| GET | /v1/conversations/{conversation_id}/messages | A / T | 200 已接纳的持久消息投影，按 seq 正序分页 |
+| GET | /v1/conversations/{conversation_id}/snapshot | A / T | 200 运行快照、近期消息、待运行摘要、up_to_seq 与 last_event_id |
+| POST | /v1/conversations/{conversation_id}/runs | A / T | 202 Run；输入可靠入库后返回，后台执行 |
+| GET | /v1/runs | A / T | 200 Run 列表；过滤 conversation_id、status、trigger_type、created_after / before |
+| GET | /v1/runs/{run_id} | A / T | 200 Run 快照、最终结果、错误、用量、产物引用与 ETag |
+| POST | /v1/runs/{run_id}/cancellations | A / T | 202 Run；登记取消意图，不承诺外部操作回滚 |
+| GET | /v1/runs/{run_id}/model-attempts | T | 200 模型尝试摘要、错误分类、上下文边界及用量 |
+| GET | /v1/runs/{run_id}/tool-invocations | A / T | 200 脱敏工具调用摘要、状态、耗时及结果引用 |
+| GET | /v1/tool-invocations/{invocation_id} | A / T | 200 脱敏调用详情、确认状态及产物引用 |
+| GET | /v1/tool-invocations/{invocation_id}/logs | T | 200 有界结构化日志页，按 offset / next_offset 增量读取 |
+| POST | /v1/runs/{run_id}/resolutions | T | 202 Operation；针对 needs_attention 登记明确处置 |
+| GET | /v1/runs/{run_id}/resolutions | T | 200 处置历史及其关联的执行尝试 |
+
+创建 Conversation 必须引用调用方获准的 api ChannelBinding，可显式选择其允许的 Agent；缺省使用绑定默认 Agent。相同 external_context_key 在同绑定下返回原会话，若现有不可变绑定参数冲突则返回 409。PATCH 不能把会话改到另一绑定、租户或 Agent；archived 只停止新输入，不取消已接收任务。
+
+Run 输入为 source_request_id、input、metadata 和可选 delivery_endpoint_id；input 的 content 为类型化块，首版支持 text 与 file_ref。会话绑定决定 Agent 和有效配置，普通输入不接收权限覆盖。source_request_id 的唯一范围为租户、绑定和来源请求，同 ID 不同内容返回冲突。
+
+同会话排队消息在其 Run 被接纳前不会进入模型可见历史；snapshot 的 pending_runs 可以展示排队状态，不把它伪装成当前步骤已消费消息。Run 返回 id、conversation_id、status、trigger、config_revision、timestamps、progress、usage、final_message_ids、artifact_ids、error 和可选 attention_reason。
+
+取消接口对已进入取消流程的 Run 返回同一状态；已成功或已失败的 Run 返回 200 当前终态，不将其改为 canceled。resolutions 的 action 仅允许 confirm_result、terminate、authorize_retry，必须给出原因、待处置 invocation_id 和运行版本，接口要求 If-Match；authorize_retry 可能重复产生副作用，应留下显式调用记录。首版不提供无条件 resume 或自动重跑任意失败任务的接口。
+
+### 18.12 压缩与异步维护接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /v1/conversations/{conversation_id}/compactions | A / T | 202 Operation；排队执行显式压缩，可附关注说明 |
+| GET | /v1/conversations/{conversation_id}/compactions | A / T | 200 已提交摘要记录、覆盖范围与策略版本 |
+| GET | /v1/conversations/{conversation_id}/compactions/{compaction_id} | A / T | 200 本会话摘要正文与记录，按调用方范围授权 |
+| GET | /v1/operations | T | 200 本租户异步操作列表；过滤 kind、status、target_ref |
+| GET | /v1/operations/{operation_id} | A / T | 200 调用方有权观察的操作状态、结果引用或错误 |
+| POST | /v1/operations/{operation_id}/cancellations | A / T | 202 Operation；只取消该主体有权操作且支持取消的操作 |
+
+自动压缩记录归属正在执行的 Run；手动压缩返回 Operation 并取得同会话执行权。A 只能观察或取消其可访问会话的压缩操作，不能利用 Operation ID 读取模型检查、环境诊断或其他配置操作。压缩成功以 summary 和覆盖边界原子提交为准，取消不删除原始历史。
+
+### 18.13 持久事件与 SSE 接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| GET | /v1/conversations/{conversation_id}/events | A / T | 200 JSON 事件页；after_event_id、limit，严格按会话 seq 正序 |
+| GET | /v1/conversations/{conversation_id}/events/stream | A / T | 200 text/event-stream；持久事实与瞬态进度 |
+
+持久事件信封为 schema_version、id、type、tenant_id、conversation_id、run_id、seq、occurred_at、data。seq 在该会话中单调；id 格式为 conversation_id 与 seq 的稳定组合。snapshot 同时返回 up_to_seq 和对应的 last_event_id；客户端以 last_event_id 续订，空历史使用该会话的序号 0 标记。服务端用持久事件补齐边界，实时订阅与重放不能留下丢事件的间隙。
+
+SSE 的持久事件携带 id，支持 Last-Event-ID；首次连接也可传 after_event_id，两者同时存在时必须指向同一位置，否则 400。服务端验证事件 ID 中的 conversation_id 与 URL 一致，拒绝跨会话游标；不接受无法辨认来源会话的裸 after_seq。JSON events 的下一页游标为 next_after_event_id；不与普通列表 cursor 混用。重连允许重复交付，客户端按 id 去重。
+
+瞬态事件不分配 SSE id 或持久 seq，包含 attempt_id、message_id、delta_index 和 data。重试尝试切换后丢弃旧尝试未提交文本，最终 message.committed 替换临时文本。心跳使用 SSE comment，不推进游标；错误发生在响应头之前用 Problem Details，之后发送 stream.error 控制事件并关闭连接。断线不取消 Run。
+
+| 持久事件 type | data 的主要内容 |
+| --- | --- |
+| run.queued / run.started / run.status_changed | Run ID、前后状态、原因与时间 |
+| input.admitted | 被本 Run 接纳的 source_request_id 与消息 ID |
+| message.committed | 完整消息、角色、内容块与来源引用 |
+| tool.invocation_started / tool.invocation_finished | Invocation ID、工具名、状态、结果或产物引用 |
+| context.compacted | Compaction ID、覆盖边界与策略版本，不默认广播敏感摘要全文 |
+| run.completed / run.failed / run.canceled / run.needs_attention | 终态或异常状态、结果引用与错误分类 |
+| delivery.status_changed | Delivery ID、发送状态与脱敏目标摘要 |
+
+瞬态 type 包括 assistant.delta、tool.progress、stream.ready、stream.error；它们不进入历史重放。进度值是工具实际报告或模型当前阶段，未知进度使用不确定状态，不能虚构百分比。SSE 流未被客户端消费时采用有界缓冲，溢出后通知重连，持久事实始终可从 Store 重读。
+
+### 18.14 输入文件、产物与工作区接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /v1/files | A / T | 201 File；multipart/form-data 上传输入文件 |
+| GET | /v1/files | A / T | 200 当前凭证可见文件元数据列表 |
+| GET | /v1/files/{file_id} | A / T | 200 文件元数据、大小、校验值、状态与过期时间 |
+| GET | /v1/files/{file_id}/content | A / T | 200 文件内容，权限检查后下载 |
+| DELETE | /v1/files/{file_id} | A / T | 204 取消未使用输入文件；被任务或历史引用时 409 |
+| GET | /v1/artifacts | A / T | 200 产物列表；过滤 conversation_id、run_id、media_type |
+| GET | /v1/artifacts/{artifact_id} | A / T | 200 产物元数据与归属 |
+| GET | /v1/artifacts/{artifact_id}/content | A / T | 200 / 206 文件内容；支持受控 Range，使用安全文件名 |
+| GET | /v1/workspaces | T | 200 工作区元数据与占用统计 |
+| GET | /v1/workspaces/{workspace_id} | T | 200 归属、环境版本、恢复状态与资源摘要 |
+
+上传输入文件不等于要求租户预上传脚本。模型生成脚本通过内部文件工具创建，不必调用 files 上传接口。input 中的 file_ref 仅接受所属租户且调用方可访问的 ready 文件；提交 Run 时原子确认引用，避免上传、删除与接纳并发导致丢文件。
+
+File / Artifact 返回逻辑 ID，不暴露宿主绝对路径、Docker 挂载路径或可推导的存储密钥。首版不开放任意 URL 取文件、公开永久下载、任意工作区 Shell HTTP 端点；文件读写与执行通过内部受控工具进行。历史清理与工作区物理删除暂由显式运维流程完成，不隐含在 DELETE Conversation 中。
+
+### 18.15 定时计划接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /v1/schedules | T | 201 Schedule；登记触发规则、目标、输入模板与策略 |
+| GET | /v1/schedules | T | 200 计划列表；过滤 enabled、agent_id、binding_id |
+| GET | /v1/schedules/{schedule_id} | T | 200 计划、next_run_at、最近触发与 ETag |
+| PATCH | /v1/schedules/{schedule_id} | T | 200 新版本；通过 enabled 启停，不取消已创建 Run |
+| DELETE | /v1/schedules/{schedule_id} | T | 204 退役并停止后续触发，保留 firing 历史 |
+| POST | /v1/schedules/{schedule_id}/triggers | T | 202 Run；显式手动触发，不消费或改变正常计划触发点 |
+| GET | /v1/schedules/{schedule_id}/firings | T | 200 触发历史、scheduled_for、结果或跳过原因及 Run 引用 |
+
+Schedule 包含 trigger.type=cron 或 interval、expression 或 interval_seconds、timezone、binding_id、agent_id、conversation_policy、input_template、misfire_policy、overlap_policy、enabled。Cron 首版采用标准五字段，分钟级规则；固定间隔允许秒单位，其最小值受平台限制。默认时区 Asia/Shanghai，UTC 保存触发时刻。
+
+时间计算使用 robfig/cron/v3 的解析与 Next 能力，扫描器查询 MySQL 的 next_run_at。firing、Run 创建及下一触发点更新在同一短事务内完成；唯一 scheduled_for 防重。misfire_policy 首版支持 coalesce / skip，默认 coalesce；overlap_policy 首版支持 skip，默认 skip，后续新增枚举以能力信息声明。
+
+独立会话是默认 conversation_policy，也可指定本租户允许的既有 Conversation；绑定与 Agent 必须一致。手动 trigger 同样服从停用、重叠、配额与幂等限制；与计划触发并发时在计划执行权内判定，不能绕过同计划重叠策略。
+
+手动触发登记 trigger_type=manual 的 firing，以幂等请求关联 Run，不占用正常 scheduled_for 唯一触发点。既有计划 firing 以 trigger_type=scheduled 标识；跳过触发也记录 skipped 与原因，便于解释为什么没有 Run。
+
+### 18.16 渠道入站与结果投递接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| POST | /ingress/v1/webhooks/{binding_id}/events | W | 202 Run；标准输入信封，完成验证与持久化后确认 |
+| POST | /ingress/v1/feishu/{binding_id}/events | W | 200；按飞书事件协议返回 challenge 或接收确认 |
+| GET | /v1/deliveries | T | 200 投递记录列表；过滤 run_id、status、binding_id、endpoint_id |
+| GET | /v1/deliveries/{delivery_id} | T | 200 投递详情、目标摘要、次数、下次时间与错误 |
+| GET | /v1/deliveries/{delivery_id}/attempts | T | 200 每次发送的时间、脱敏响应及结果 |
+| POST | /v1/deliveries/{delivery_id}/redeliveries | T | 202 Operation；重投相同结果事件，不重建或重跑 Agent |
+
+标准 Webhook 输入为 source_request_id、conversation_key、input 和 metadata；不接受任意 tenant_id 或 Agent 权限覆盖。外部载荷转成标准输入由适配器完成。飞书签名、加密、challenge 与确认格式遵守飞书协议，不强套核心 JSON 信封；绑定和租户仍由服务端配置确定。
+
+标准入站 X-Cclow-Event-Id 与 source_request_id 必须一致，不一致返回 400；验证后的事件 ID 作为输入去重身份。飞书使用其协议事件标识，由适配器归一化，不要求发送 Cclow 自定义 Header。
+
+通用入站和出站 Webhook 使用 X-Cclow-Event-Id、X-Cclow-Timestamp、X-Cclow-Key-Id、X-Cclow-Signature。时间戳为 Unix 秒；签名为 v1= 加上 HMAC-SHA256 十六进制值，输入按 timestamp、点号、event_id、点号、原始请求体字节拼接。接收方校验时间窗、Key 与原始字节，建议默认容差 300 秒；不能先反序列化再重新生成 JSON 验签。
+
+出站事件含 schema_version、event_id、type、occurred_at、tenant_id、conversation_id、run_id、data。首版投递 run.completed、run.failed、run.canceled、run.needs_attention；进度走事件查询与 SSE。重试沿用 event_id 和载荷，重新生成时间戳与签名；接收方以 event_id 去重。首版按 2xx 视为接收成功，网络失败、408、429、5xx 有限退避，其他 4xx 进入失败待检查；Retry-After 在平台上限内遵守。
+
+redeliveries 是同一 Delivery 下的新发送尝试，保留完整历史；不能并发启动两个相同 Delivery 的发送者。投递重试预算耗尽与 Run 的成功状态分开。SSE 客户端连接不是 Delivery，不为每个 token 建立投递记录。
+
+### 18.17 能力发现、文档与运维接口
+
+| 方法 | 路径 | 权限 | 正常响应与用途 |
+| --- | --- | --- | --- |
+| GET | /v1/info | A / T | 200 API 版本、功能、事件版本、分页上限、幂等期限、上传限制与可用策略 |
+| GET | /openapi.json | A / T | 200 应用接入与本租户配置 API 的 OpenAPI 描述，不包含秘密或真实配置 |
+| GET | /admin/v1/openapi.json | P | 200 平台管理 API 描述 |
+| GET | /healthz | 无或 O | 200 存活；只返回最小状态 |
+| GET | /readyz | O | 200 / 503；必要依赖就绪，不输出连接串 |
+| GET | /metrics | O | 200 指标；禁止公开租户秘密与高基数载荷 |
+
+接口权限表表达必要用途，实际还要校验资源范围与 enabled 状态；T 也不能越过平台限制。CORS 明确允许来源，OPTIONS 由框架中间件处理，不是一项业务接口；核心不因此新增登录、用户管理或跨租户浏览能力。
+
+### 18.18 关键资源的最小请求与响应
+
+| 对象 | 必填与关键字段 | 契约说明 |
+| --- | --- | --- |
+| ConversationCreate | binding_id；可选 agent_id、external_context_key、title、metadata | binding 与 Agent 必须位于调用方获准集合 |
+| RunCreate | source_request_id、input.content；可选 metadata、delivery_endpoint_id | content 为有序类型化块，至少一个有效块；不接收模型与工具实现覆盖 |
+| TextBlock | type=text、text | 受长度预算限制，普通文本不能声明宿主身份 |
+| FileRefBlock | type=file_ref、file_id；可选用途说明 | 引用 ready 文件，授权与引用建立在提交时检查 |
+| Message | id、conversation_id、run_id、role、content、seq、created_at | role 首版为 user、assistant、tool；工具结果保留 invocation 关联 |
+| Run | id、conversation_id、status、trigger、config_revision、timestamps | progress、usage、result、error 可选；错误不与 succeeded 混用 |
+| ToolInvocation | id、run_id、tool_name、status、source_attempt_id、result_ref | 参数与输出脱敏；不可由客户端 PATCH 状态 |
+| Compaction | id、covered_until_seq、first_kept_seq、strategy_version、summary_ref | 历史不删除；正文读取按会话授权 |
+| Artifact | id、conversation_id、run_id、name、media_type、size、checksum | 下载路径引用逻辑 ID；发布后内容含义稳定 |
+| ResolutionCreate | action、invocation_id、reason；confirm_result 时附有类型结果引用 | 只处理 needs_attention；需匹配当前运行版本 |
+| Operation | id、kind、status、target_ref、result_ref、error、timestamps | A 仅能访问其获准目标的维护操作 |
+
+提交 Run 的成功响应至少提供 id、conversation_id、status=queued、created_at、links.self 与 links.events，Location 指向 /v1/runs/{run_id}。同一幂等请求重放仍引用原 Run，并返回 Idempotency-Replayed: true；不能因为原 Run 已结束而新建任务。读取 Run 时可得到原任务最新状态。
+
+列表过滤统一由每组表格声明；不接受任意 SQL、动态排序表达式或自由过滤 DSL。Run 与 Delivery 的状态由宿主维护，外部不能通过 PATCH 伪造完成；配置 API 与业务工具执行 API 不混用。
+
+### 18.19 配置、扩展和版本兼容
+
+平台负责硬限制、运行时、Secret 主密钥引用和 Provider 工厂；租户负责模型、环境、能力与渠道；AgentDefinition 组合这些版本；ChannelBinding 限定输入和输出；Schedule 只产生标准输入。完整有效配置可以由租户默认值、资源引用和 Run 快照解释，限制取有效交集或更严格值。
+
+新增租户使用相同 /v1 协议与资源，不创建 /tenant-a/chat 一类业务路由。新业务能力以有类型的 process-tool、MCP、CLI 或 RetrievalProvider 接入；新的输入协议通过 ChannelAdapter 转换。v1 不宣称 OpenAI Chat Completions 兼容，不把可执行长任务伪装成一次同步模型请求；未来可添加独立兼容适配器。
+
+兼容演进允许新增可选响应字段和可发现能力；新的必填请求字段、已有字段含义改变、事件排序与幂等语义变化进入新主版本。新增枚举在 info 的能力中公布，客户端对未知终态或操作能力安全停止并提示升级；不能把未知状态当作成功。首版不增加批量任意工具执行、跨渠道接续、浏览器自动化或多 Agent 团队接口。
+
+### 18.20 接口交付与验收要求
+
+实施前按本章完整方法和路径建立 OpenAPI 3.1 契约；这里选择 3.1 作为工具兼容基线，不宣称它是最新版本。每项定义唯一 operationId、请求与响应 Schema、凭证要求、HTTP 错误、分页、幂等和示例。JSON Schema 与运行时验证使用同一语义，避免文档允许而服务拒绝。
+
+SSE 的持久与瞬态事件 Schema、Webhook 入站和出站信封作为独立协议对象放入契约与文档。OpenAPI 不能替代本文的任务提交、外部副作用与恢复语义；SDK 生成后仍需进行这些行为的契约测试。[OpenAPI 3.1 规范](https://spec.openapis.org/oas/v3.1.1.html) 和 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) 是接口格式依据，本文业务资源和路径为本项目设计。
+
+验收必须包含方法与路径无冲突、每路由都声明凭证用途、所有租户资源校验归属、同键同载荷只创建一次任务、同键异载荷返回冲突、配置 If-Match 冲突、SSE 快照到订阅无缺口、跨会话游标拒绝、文件下载范围检查、Secret 不回显、回调重试不重跑 Agent、计划重复 tick 不重建 firing。协议清单完整不代表所有功能已实现，发布时 info 只公布真实可用能力。
 
 ## 19. 从参考架构吸收哪些经验
 
@@ -798,6 +1136,10 @@ cclow 当前规模小、后端语言是 Go，主要扩展需求已有 CLI、Skil
 - [MCP Architecture](https://modelcontextprotocol.io/docs/learn/architecture)：作为协议接入参考，具体 SDK 与能力覆盖在实现时确认。
 - [Anthropic Managed Agents](https://www.anthropic.com/research/managed-agents)：作为计算、持久会话和执行环境分离的公开参考，不据此推定本项目已经具备分布式能力。
 
+- [Hertz SSE](https://www.cloudwego.io/docs/hertz/tutorials/basic-feature/sse/)：HTTP 框架及其内置 SSE 的使用边界。
+- [robfig/cron/v3](https://pkg.go.dev/github.com/robfig/cron/v3)：Cron 解析、时区和下一触发时刻；持久任务调度由本项目实现。
+- [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.1.html)：机器可读 HTTP 接口的格式基线。
+- [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)：HTTP Problem Details 错误格式。
 - [用户提供的微信文章](https://mp.weixin.qq.com/s/zoS7GlReWPhfCjENGxXCdg)：用于记录讨论来源；本次无法直接读取，未作为技术细节的核验依据。
 
 以上只是设计依据。本文新增的默认执行环境、API 边界和恢复协议均为本项目设计建议；架构 A 与已确认需求不因详细版扩写而改变。Go / MySQL / SDK 的最终版本及各类默认限额在实施计划中确认。

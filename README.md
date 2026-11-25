@@ -6,7 +6,7 @@
 
 ## 设计方向
 
-- 模块化单体部署，明确分离计算、持久状态和执行环境。
+- 使用 Hertz 提供 HTTP 接口，模块化单体部署，明确分离计算、持久状态和执行环境。
 - 支持自定义模型 Endpoint、API Key 和模型参数，首个模型适配为 DeepSeek。
 - 接入 CLI、Skills、MCP 和外部知识检索服务。
 - Agent 按需生成并执行脚本，读写工作文件并交付产物。
@@ -15,6 +15,6 @@
 
 ## 架构设计
 
-完整需求、模块边界、恢复语义、接口建议及实施阶段见[飞书架构设计文档（详细版）](https://insi-way.feishu.cn/docx/UKhDdcO6GoxjW5xdaP5cdsIlnKe)。仓库保留[设计正文副本](docs/superpowers/specs/2026-11-26-cclow-agent-core-design.md)。
+完整需求、模块边界、恢复语义、完整 HTTP 接口契约及实施阶段见[飞书架构设计文档（详细版）](https://insi-way.feishu.cn/docx/UKhDdcO6GoxjW5xdaP5cdsIlnKe)。第 18 章列出 131 项 HTTP 方法与路径，以及凭证、分页、幂等、错误和 SSE 约定。仓库保留[设计正文副本](docs/superpowers/specs/2026-11-26-cclow-agent-core-design.md)。
 
 默认分支为 `master`。
