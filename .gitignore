@@ -14,3 +14,6 @@
 /artifacts/
 .superpowers/
 config.local.json
+
+bin/
+/cclow

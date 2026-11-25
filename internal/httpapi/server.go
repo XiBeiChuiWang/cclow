@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	apicontract "github.com/XiBeiChuiWang/cclow/docs/api"
 	"github.com/XiBeiChuiWang/cclow/internal/agent"
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
@@ -50,6 +51,10 @@ func New(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg 
 			return
 		}
 		writeJSON(c, 200, map[string]string{"status": "ready"})
+	})
+	h.GET("/openapi.json", func(_ context.Context, c *app.RequestContext) {
+		c.Response.Header.SetContentType("application/json")
+		c.Response.SetBody(apicontract.OpenAPI)
 	})
 	h.GET("/v1/info", a.wrap(a.info))
 	h.GET("/v1/catalog/agents", a.wrap(a.catalog))

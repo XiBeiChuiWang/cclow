@@ -1,0 +1,19 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: cclow
+      MYSQL_USER: cclow
+      MYSQL_PASSWORD: ${CCLOW_DB_PASSWORD:?set CCLOW_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${CCLOW_DB_ROOT_PASSWORD:?set CCLOW_DB_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  mysql-data:

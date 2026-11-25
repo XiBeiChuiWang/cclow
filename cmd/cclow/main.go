@@ -1,0 +1,86 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/XiBeiChuiWang/cclow/internal/agent"
+	"github.com/XiBeiChuiWang/cclow/internal/auth"
+	"github.com/XiBeiChuiWang/cclow/internal/config"
+	"github.com/XiBeiChuiWang/cclow/internal/httpapi"
+	"github.com/XiBeiChuiWang/cclow/internal/model"
+	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
+	"github.com/cloudwego/hertz/pkg/app/server"
+	hzconfig "github.com/cloudwego/hertz/pkg/common/config"
+)
+
+func main() {
+	path := flag.String("config", "config.local.json", "JSON configuration file")
+	flag.Parse()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if e := run(ctx, *path, nil); e != nil {
+		slog.Error("service stopped", "error", e.Error())
+		os.Exit(1)
+	}
+}
+func run(ctx context.Context, path string, listener net.Listener) error {
+	cfg, e := config.Load(path)
+	if e != nil {
+		return e
+	}
+	resolver, e := auth.New(cfg.AccessKeys)
+	if e != nil {
+		return e
+	}
+	dsn, e := cfg.DSN()
+	if e != nil {
+		return e
+	}
+	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	store, e := storemysql.Open(startup, dsn)
+	if e != nil {
+		return fmt.Errorf("database connection failed")
+	}
+	defer store.Close()
+	if e = store.Migrate(startup); e != nil {
+		return fmt.Errorf("database migration failed")
+	}
+	runtime := agent.New(store, model.New(nil), agent.Options{MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
+	runtime.Start(ctx)
+	var opts []hzconfig.Option
+	if listener != nil {
+		opts = append(opts, server.WithListener(listener))
+	}
+	h := httpapi.New(store, runtime, resolver, cfg, opts...)
+	done := make(chan error, 1)
+	go func() { done <- h.Run() }()
+	select {
+	case e = <-done:
+	case <-ctx.Done():
+	}
+	shutdown, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	// Stop computation and close subscriptions before draining HTTP streams. Durable runs remain recoverable.
+	runtimeErr := runtime.Close(shutdown)
+	httpErr := h.Shutdown(shutdown)
+	_ = h.Engine.Close()
+	if e != nil {
+		return fmt.Errorf("HTTP listener stopped: %w", e)
+	}
+	if runtimeErr != nil {
+		return fmt.Errorf("runtime shutdown timed out")
+	}
+	if httpErr != nil && ctx.Err() == nil {
+		return fmt.Errorf("HTTP shutdown failed")
+	}
+	return nil
+}
