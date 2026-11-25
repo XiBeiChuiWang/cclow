@@ -36,28 +36,39 @@ type api struct {
 type endpoint func(context.Context, *app.RequestContext, core.Principal) error
 
 // Options let the host supply a listener without changing transport-independent core types.
-func New(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg *config.Config, opts ...hzconfig.Option) *server.Hertz {
+func New(store core.Store, runtime *agent.Runtime, resolver core.IdentityResolver, cfg *config.Config, opts ...hzconfig.Option) *server.Hertz {
 	return NewWithArtifacts(store, runtime, resolver, cfg, nil, opts...)
 }
-func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg *config.Config, artifacts core.ArtifactStore, opts ...hzconfig.Option) *server.Hertz {
+func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver core.IdentityResolver, cfg *config.Config, artifacts core.ArtifactStore, opts ...hzconfig.Option) *server.Hertz {
+	return NewManaged(store, runtime, resolver, cfg, artifacts, nil, opts...)
+}
+
+// NewManaged shares configuration hooks with the runtime and check worker.
+func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.IdentityResolver, cfg *config.Config, artifacts core.ArtifactStore, manager *control.Manager, opts ...hzconfig.Option) *server.Hertz {
 	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize((20 << 20) + (64 << 10)), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
 	h := server.New(append(options, opts...)...)
 	a := &api{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts, channels: channel.New(store, cfg)}
 	if sqlStore, ok := store.(*storemysql.Store); ok {
-		a.control, a.controlErr = control.New(context.Background(), sqlStore, cfg)
+		sqlStore.SetRuntimeLimits(cfg.Limits)
+		a.control = manager
+		if a.control == nil {
+			a.control, a.controlErr = control.New(context.Background(), sqlStore, cfg)
+		}
 		if a.controlErr == nil {
 			cfg.Source = a.control.Source
 			a.channels.WithSecrets(a.control.Secrets)
-			for _, k := range resolver.BootstrapCredentials() {
-				if e := sqlStore.EnsureCredential(context.Background(), k); e != nil {
-					a.controlErr = e
-					break
+			if bootstrap, ok := resolver.(*auth.Resolver); ok {
+				for _, k := range bootstrap.BootstrapCredentials() {
+					if e := sqlStore.EnsureCredential(context.Background(), k); e != nil {
+						a.controlErr = e
+						break
+					}
 				}
-			}
-			resolver.UseRepository(sqlStore)
-			if cfg.PlatformKeyEnv != "" {
-				if e := resolver.SetPlatformKey(os.Getenv(cfg.PlatformKeyEnv)); e != nil {
-					a.controlErr = e
+				bootstrap.UseRepository(sqlStore)
+				if cfg.PlatformKeyEnv != "" {
+					if e := bootstrap.SetPlatformKey(os.Getenv(cfg.PlatformKeyEnv)); e != nil {
+						a.controlErr = e
+					}
 				}
 			}
 		}
@@ -72,11 +83,15 @@ func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.R
 		c.Response.Header.Set("Cache-Control", "no-store")
 		c.Next(ctx)
 	})
+	h.Use(a.cors)
+	h.OPTIONS("/*path", func(_ context.Context, c *app.RequestContext) { c.SetStatusCode(204) })
+	a.registerChecks(h)
 	a.registerControl(h)
 	a.registerFiles(h)
 	a.registerDiagnostics(h)
 	a.registerSchedules(h)
 	a.registerResolutions(h)
+	h.GET("/metrics", a.wrap(a.metrics))
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) { writeJSON(c, 200, map[string]string{"status": "ok"}) })
 	h.GET("/readyz", func(ctx context.Context, c *app.RequestContext) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -136,7 +151,7 @@ func (a *api) wrap(fn endpoint) app.HandlerFunc {
 
 		var p core.Principal
 		var e error
-		purpose := core.PurposeTenantConfig
+		purpose := core.PurposeAppRuntime
 		if resolver, ok := a.resolver.(core.PurposeIdentityResolver); ok {
 			p, purpose, e = resolver.ResolveCredential(ctx, key)
 		} else {
@@ -166,6 +181,9 @@ func writeJSON(c *app.RequestContext, status int, v any) {
 }
 func problem(c *app.RequestContext, e error) {
 	p := core.AsError(e)
+	if p.HTTPStatus == 429 {
+		c.Response.Header.Set("Retry-After", "1")
+	}
 	if p.HTTPStatus == 401 {
 		c.Response.Header.Set("WWW-Authenticate", `Bearer realm="cclow"`)
 	}

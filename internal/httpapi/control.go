@@ -142,7 +142,11 @@ func (a *api) configResource(ctx context.Context, c *app.RequestContext, p core.
 				return e
 			}
 			c.Response.Header.Set("ETag", control.ETag(r))
-			writeJSON(c, 200, resourceView(r))
+			view, e := a.managedResourceView(ctx, r)
+			if e != nil {
+				return e
+			}
+			writeJSON(c, 200, view)
 			return nil
 		}
 		all, e := a.control.Store.ListResources(ctx, p.TenantID)
@@ -155,7 +159,7 @@ func (a *api) configResource(ctx context.Context, c *app.RequestContext, p core.
 				items = append(items, r)
 			}
 		}
-		return controlPage(c, items)
+		return controlPage(c, items, func(r core.ControlResource) (map[string]any, error) { return a.managedResourceView(ctx, r) })
 	}
 	key, e := commandKey(c)
 	if e != nil {
@@ -217,7 +221,7 @@ func (a *api) configResource(ctx context.Context, c *app.RequestContext, p core.
 	}
 	return nil
 }
-func controlPage(c *app.RequestContext, all []core.ControlResource) error {
+func controlPage(c *app.RequestContext, all []core.ControlResource, views ...func(core.ControlResource) (map[string]any, error)) error {
 	n, e := limit(c)
 	if e != nil {
 		return e
@@ -240,13 +244,21 @@ func controlPage(c *app.RequestContext, all []core.ControlResource) error {
 	end := min(start+n, len(all))
 	out := []map[string]any{}
 	for _, r := range all[start:end] {
-		out = append(out, resourceView(r))
+		v := resourceView(r)
+		if len(views) > 0 {
+			var e error
+			v, e = views[0](r)
+			if e != nil {
+				return e
+			}
+		}
+		out = append(out, v)
 	}
 	next := ""
 	if end < len(all) {
 		next = all[end-1].ID
 	}
-	writeJSON(c, 200, core.Page[map[string]any]{Items: out, NextCursor: next})
+	writeJSON(c, 200, core.Page[map[string]any]{Items: out, NextCursor: next, HasMore: next != ""})
 	return nil
 }
 func (a *api) tenantControl(ctx context.Context, c *app.RequestContext, p core.Principal) error {
@@ -322,7 +334,7 @@ func (a *api) tenantControl(ctx context.Context, c *app.RequestContext, p core.P
 	if !admin {
 		var patch map[string]json.RawMessage
 		json.Unmarshal(c.Request.Body(), &patch)
-		for _, field := range []string{"id", "enabled"} {
+		for _, field := range []string{"id", "enabled", "limits"} {
 			if _, ok := patch[field]; ok {
 				return core.Forbidden()
 			}
@@ -514,7 +526,7 @@ func (a *api) accessKeys(ctx context.Context, c *app.RequestContext, p core.Prin
 	return nil
 }
 func purposeAllows(purpose, path, method string, p core.Principal) bool {
-	if strings.HasPrefix(path, "/admin/") {
+	if strings.HasPrefix(path, "/admin/") || path == "/metrics" {
 		return purpose == core.PurposePlatform
 	}
 	if purpose == core.PurposePlatform {

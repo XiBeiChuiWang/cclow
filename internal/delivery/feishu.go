@@ -141,3 +141,18 @@ func (s *Sender) feishu(ctx context.Context, claim core.DeliveryClaim) (core.Del
 	}
 	return core.DeliveryOutcome{Status: "delivered", HTTPStatus: status, RemoteID: response.Data.MessageID}, nil
 }
+
+// CheckFeishu obtains a tenant token without sending any chat message.
+func (s *Sender) CheckFeishu(ctx context.Context, tenant string, f *core.FeishuConfig) error {
+	token, _, out, e := s.getFeishuToken(ctx, tenant, f)
+	if e != nil {
+		return e
+	}
+	if out.Error != nil {
+		return out.Error
+	}
+	if token == "" {
+		return deliveryError("FEISHU_AUTH_FAILED", "Feishu credential check failed", false)
+	}
+	return nil
+}

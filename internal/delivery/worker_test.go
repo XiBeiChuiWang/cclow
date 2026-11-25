@@ -97,3 +97,18 @@ func TestDeliveryWorkerRetriesAcrossReopenAndBlocksDisabledTarget(t *testing.T) 
 		t.Fatal("disabled target was sent", saved, calls.Load())
 	}
 }
+
+func TestDeliveryPolicyFailureRetriesWithoutSendingOrBlocking(t *testing.T) {
+	var calls atomic.Int32
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(204) }))
+	defer host.Close()
+	s, _, d := queuedDelivery(t, host.URL)
+	worker := delivery.NewWorker(s, delivery.NewSender(nil), delivery.Options{Policy: func(context.Context, core.DeliveryClaim) (bool, error) { return false, core.ErrLeaseLost }})
+	if _, e := worker.Once(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	saved, e := s.GetDelivery(t.Context(), "a", d.ID)
+	if e != nil || saved.Status != "pending" || calls.Load() != 0 {
+		t.Fatal(saved, e, calls.Load())
+	}
+}

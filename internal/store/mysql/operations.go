@@ -39,6 +39,9 @@ func (s *Store) SubmitCompaction(ctx context.Context, p core.Principal, conv, fo
 		if c.value.AgentID != cfg.AgentID || c.value.BindingID != cfg.BindingID {
 			return core.NotFound()
 		}
+		if e = s.admitRun(ctx, tx, p.TenantID, cfg.BindingID); e != nil {
+			return e
+		}
 		at := now()
 		run := core.Run{ID: core.NewID("run"), TenantID: p.TenantID, ConversationID: conv, AgentID: cfg.AgentID, BindingID: cfg.BindingID, Status: "queued", Trigger: "compaction", SourceRequestID: core.NewID("maintenance"), ConfigRevision: cfg.Version, InitiatedBy: p, Input: core.Input{Content: []core.ContentBlock{{Type: "text", Text: focus}}}, FinalMessageIDs: []string{}, ArtifactIDs: []string{}, CreatedAt: at}
 		if _, e = tx.ExecContext(ctx, "INSERT INTO runs (tenant_id,id,conversation_id,status,created_at,data,config) VALUES (?,?,?,?,?,?,?)", p.TenantID, run.ID, conv, run.Status, at, jsonData(run), jsonData(cfg)); e != nil {
@@ -111,6 +114,9 @@ func (s *Store) ListOperations(ctx context.Context, tenant string, o core.ListOp
 	query := `SELECT data FROM (SELECT o.tenant_id,o.id,o.conversation_id,o.created_at,JSON_SET(o.data,'$.status',r.status) AS data,r.status FROM operations o JOIN runs r ON r.tenant_id=o.tenant_id AND r.id=o.run_id UNION ALL SELECT tenant_id,id,conversation_id,created_at,data,JSON_UNQUOTE(JSON_EXTRACT(data,'$.status')) AS status FROM async_operations) AS all_operations WHERE tenant_id=?`
 	args := []any{tenant}
 	query, args = constrainList(query, args, o)
+	if o.ExcludeConfiguration {
+		query += " AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.kind')) NOT IN ('resource_check','skill_refresh')"
+	}
 	if o.ConversationID != "" {
 		query += " AND conversation_id=?"
 		args = append(args, o.ConversationID)

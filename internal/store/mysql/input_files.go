@@ -57,6 +57,20 @@ func (s *Store) RegisterInputFile(ctx context.Context, p core.Principal, f core.
 			out.ContentID = stored.ContentID
 			return e
 		}
+		if e = lockAdmission(ctx, tx); e != nil {
+			return e
+		}
+		limits, e := s.tenantLimitsTx(ctx, tx, p.TenantID)
+		if e != nil {
+			return e
+		}
+		var total, local int
+		if e = tx.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(tenant_id=?),0) FROM input_files WHERE state='ready'", p.TenantID).Scan(&total, &local); e != nil {
+			return e
+		}
+		if total >= s.RuntimeLimits().MaxReadyFiles || local >= limits.MaxReadyFiles {
+			return core.Capacity("INPUT_FILE_LIMIT")
+		}
 		if f.ID == "" || f.ContentID == "" || f.Size < 0 || f.Size > 20<<20 {
 			return core.Invalid("INVALID_FILE", "invalid file metadata")
 		}

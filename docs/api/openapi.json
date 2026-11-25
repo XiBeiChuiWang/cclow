@@ -14690,6 +14690,908 @@
           }
         }
       }
+    },
+    "/v1/config/model-profiles/{resource_id}/checks": {
+      "post": {
+        "summary": "Check model-profiles",
+        "description": "Requires unrestricted tenant_config purpose. Minimal inference, optionally observe a tool call without executing it. May incur model cost. Durable leased Operation; poll /v1/operations/{id}, cancellation supported. Crash recovery is bounded to three claims and may repeat the read-only probe.",
+        "operationId": "post_model_profiles_checks",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Durable check accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/config/environments/{resource_id}/checks": {
+      "post": {
+        "summary": "Check environments",
+        "description": "Requires unrestricted tenant_config purpose. Fixed isolated non-root/read-only probe with CLI credentials and mounts removed. Does not invoke business commands. Durable leased Operation; poll /v1/operations/{id}, cancellation supported. Crash recovery is bounded to three claims and may repeat the read-only probe.",
+        "operationId": "post_environments_checks",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Durable check accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/config/mcp-servers/{resource_id}/checks": {
+      "post": {
+        "summary": "Check mcp-servers",
+        "description": "Requires unrestricted tenant_config purpose. Initialize and discover declarations only; no business tools/resources/prompts invoked. Durable leased Operation; poll /v1/operations/{id}, cancellation supported. Crash recovery is bounded to three claims and may repeat the read-only probe.",
+        "operationId": "post_mcp_servers_checks",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Durable check accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/config/knowledge-sources/{resource_id}/checks": {
+      "post": {
+        "summary": "Check knowledge-sources",
+        "description": "Requires unrestricted tenant_config purpose. Read-only source-scoped search, top_k=1; returns safe source references, no indexing. Durable leased Operation; poll /v1/operations/{id}, cancellation supported. Crash recovery is bounded to three claims and may repeat the read-only probe.",
+        "operationId": "post_knowledge_sources_checks",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Durable check accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/config/channel-bindings/{resource_id}/checks": {
+      "post": {
+        "summary": "Check channel-bindings",
+        "description": "Requires unrestricted tenant_config purpose. Webhook credential/config validation or Feishu tenant-token fetch; never sends a chat message. Durable leased Operation; poll /v1/operations/{id}, cancellation supported. Crash recovery is bounded to three claims and may repeat the read-only probe.",
+        "operationId": "post_channel_bindings_checks",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Durable check accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/config/skills/{resource_id}/refreshes": {
+      "post": {
+        "summary": "Refresh Skill",
+        "description": "Requires unrestricted tenant_config purpose. Immutable package/content version and file manifest refresh; never executes bundled code. Durable leased Operation; poll /v1/operations/{id}, cancellation supported. Crash recovery is bounded to three claims and may repeat the read-only probe.",
+        "operationId": "post_skills_refreshes",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Durable check accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem; 429 includes Retry-After",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/config/mcp-servers/{resource_id}/tools": {
+      "get": {
+        "summary": "Read cached discovered MCP declarations",
+        "description": "Requires unrestricted tenant_config purpose. No network discovery on GET. Submit a check first; returns 404 before first successful discovery. Cursor binds to cache revision, stale reports changed resource definition.",
+        "operationId": "get_mcp_discovered_tools",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cached declarations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ToolDefinition"
+                      }
+                    },
+                    "resource_revision": {
+                      "type": "string"
+                    },
+                    "discovered_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "stale": {
+                      "type": "boolean"
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "next_cursor": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "resource_revision",
+                    "discovered_at",
+                    "stale",
+                    "has_more"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource or successful discovery unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Operator status gauges",
+        "description": "Requires platform credential. Aggregated run/delivery/check status counts, no tenant labels or user payloads. Not an accounting ledger.",
+        "operationId": "get_metrics",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prometheus text format",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Platform purpose required"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15433,7 +16335,12 @@
       },
       "Info": {
         "type": "object",
-        "description": "Actual enabled capabilities and configured limits; does not advertise unimplemented design APIs."
+        "description": "Actual enabled capabilities and configured limits; does not advertise unimplemented design APIs.",
+        "properties": {
+          "runtime_limits": {
+            "$ref": "#/components/schemas/RuntimeLimits"
+          }
+        }
       },
       "Artifact": {
         "additionalProperties": false,
@@ -15652,7 +16559,8 @@
           "initiated_by",
           "created_at"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Compaction, delivery redelivery, explicit reconciliation or durable resource check/Skill refresh. Check/refresh results require unrestricted tenant_config access, even for direct GET by ID."
       },
       "CompactionPage": {
         "type": "object",
@@ -17098,9 +18006,6 @@
           "override": {
             "type": "boolean"
           },
-          "path": {
-            "type": "string"
-          },
           "id": {
             "type": "string"
           },
@@ -17123,6 +18028,27 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "managed"
+            ]
+          },
+          "content_version": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -17270,6 +18196,9 @@
               }
             },
             "type": "object"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/RuntimeLimits"
           }
         },
         "additionalProperties": false
@@ -17350,6 +18279,9 @@
               }
             },
             "type": "object"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/RuntimeLimits"
           }
         },
         "additionalProperties": false
@@ -18817,6 +19749,107 @@
           "start_authorized",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "CheckCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "probe": {
+            "type": "string",
+            "enum": [
+              "tool_call"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 8192
+          }
+        },
+        "type": "object"
+      },
+      "RuntimeLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "max_active_checks": {
+            "type": "integer"
+          },
+          "max_active_runs": {
+            "type": "integer"
+          },
+          "max_check_jobs": {
+            "type": "integer"
+          },
+          "max_environment_cpu_millis": {
+            "type": "integer"
+          },
+          "max_environment_memory_mib": {
+            "type": "integer"
+          },
+          "max_environment_pids": {
+            "type": "integer"
+          },
+          "max_environment_seconds": {
+            "type": "integer"
+          },
+          "max_queued_runs": {
+            "type": "integer"
+          },
+          "max_ready_files": {
+            "type": "integer"
+          },
+          "max_schedules": {
+            "type": "integer"
+          },
+          "min_interval_seconds": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "ToolDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parameters": {},
+          "route": {
+            "additionalProperties": false,
+            "properties": {
+              "adapter": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "server_id": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "adapter",
+              "server_id",
+              "name",
+              "kind",
+              "version"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "parameters"
         ],
         "type": "object"
       }

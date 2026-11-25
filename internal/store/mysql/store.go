@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
@@ -19,7 +20,10 @@ import (
 //go:embed schema.sql
 var schema string
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db     *sql.DB
+	limits atomic.Pointer[core.RuntimeLimits]
+}
 
 var _ core.Store = (*Store)(nil)
 
@@ -45,7 +49,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("connect MySQL: %w", err)
 	}
-	return &Store{db}, nil
+	return &Store{db: db}, nil
 }
 func (s *Store) Close() error                   { return s.db.Close() }
 func (s *Store) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }

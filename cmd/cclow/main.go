@@ -79,6 +79,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 			return e
 		}
 	}
+	store.SetRuntimeLimits(cfg.Limits)
 	manager, e := control.New(startup, store, cfg)
 	if e != nil {
 		return fmt.Errorf("management setup failed: %w", e)
@@ -118,6 +119,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		return err
 	}
 	defer mcpManager.Close()
+	manager.OnStop = func(tenant string) { mcpManager.Refresh(tenant, "") }
 	router := toolrouter.New(tools, processtool.New(dockerExecutor), registry, mcpManager, retrieval.NewTools(retrieval.NewHTTP(nil).WithSecrets(manager.Secrets)))
 	for _, tenant := range cfg.Tenants {
 		for _, binding := range tenant.Bindings {
@@ -143,8 +145,12 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		defer cancel()
 		_ = schedules.Close(closeCtx)
 	}()
-	deliveries := delivery.NewWorker(store, delivery.NewSender(nil).WithSecrets(manager.Secrets), delivery.Options{Enabled: func(v core.DeliveryClaim) bool {
-		return cfg.DeliveryEnabled(v.TenantID, v.BindingID, v.TargetKind, v.EndpointID)
+	deliveries := delivery.NewWorker(store, delivery.NewSender(nil).WithSecrets(manager.Secrets), delivery.Options{Policy: func(ctx context.Context, v core.DeliveryClaim) (bool, error) {
+		live, e := manager.Snapshot(ctx)
+		if e != nil {
+			return false, e
+		}
+		return live.DeliveryEnabled(v.TenantID, v.BindingID, v.TargetKind, v.EndpointID), nil
 	}})
 	deliveries.Start(ctx)
 	defer func() {
@@ -156,7 +162,19 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	if listener != nil {
 		opts = append(opts, server.WithListener(listener))
 	}
-	h := httpapi.NewWithArtifacts(store, runtime, resolver, cfg, files, opts...)
+	checkRunner, e := control.NewCheckRunner(ctx, manager)
+	if e != nil {
+		return fmt.Errorf("check worker setup failed")
+	}
+	defer checkRunner.Close()
+	checks := control.NewCheckWorker(store, checkRunner, control.CheckWorkerOptions{})
+	checks.Start(ctx)
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		checks.Close(closeCtx)
+	}()
+	h := httpapi.NewManaged(store, runtime, resolver, cfg, files, manager, opts...)
 	done := make(chan error, 1)
 	go func() { done <- h.Run() }()
 	select {
@@ -166,6 +184,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	shutdown, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	// Stop computation and close subscriptions before draining HTTP streams. Durable runs remain recoverable.
+	checkErr := checks.Close(shutdown)
 	scheduleErr := schedules.Close(shutdown)
 	runtimeErr := runtime.Close(shutdown)
 	deliveryErr := deliveries.Close(shutdown)
@@ -173,6 +192,9 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	_ = h.Engine.Close()
 	if e != nil {
 		return fmt.Errorf("HTTP listener stopped: %w", e)
+	}
+	if checkErr != nil {
+		return fmt.Errorf("check worker shutdown timed out")
 	}
 	if scheduleErr != nil {
 		return fmt.Errorf("schedule shutdown timed out")

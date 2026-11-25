@@ -175,6 +175,9 @@ func (s *Store) CreateSchedule(ctx context.Context, p core.Principal, d core.Sch
 			replay = true
 			return json.Unmarshal(cached, &out)
 		}
+		if e = s.admitSchedule(ctx, tx, p.TenantID, d, false); e != nil {
+			return e
+		}
 		if e = validateScheduleTarget(ctx, tx, p, d, cfg, allowTenantFiles); e != nil {
 			return e
 		}
@@ -263,6 +266,9 @@ func (s *Store) UpdateSchedule(ctx context.Context, p core.Principal, id, expect
 		if retired {
 			out.Enabled = false
 		} else {
+			if e = s.admitSchedule(ctx, tx, p.TenantID, d, true); e != nil {
+				return e
+			}
 			if e = validateScheduleTarget(ctx, tx, p, d, cfg, allowTenantFiles); e != nil {
 				return e
 			}
@@ -369,4 +375,28 @@ func (s *Store) GetScheduleForMutation(ctx context.Context, p core.Principal, id
 		return core.Schedule{}, core.NotFound()
 	}
 	return v, e
+}
+
+func (s *Store) admitSchedule(ctx context.Context, tx *sql.Tx, tenant string, d core.ScheduleDefinition, existing bool) error {
+	if e := lockAdmission(ctx, tx); e != nil {
+		return e
+	}
+	limits, e := s.tenantLimitsTx(ctx, tx, tenant)
+	if e != nil {
+		return e
+	}
+	if d.Trigger.Type == "interval" && d.Trigger.IntervalSeconds < limits.MinIntervalSeconds {
+		return core.Invalid("SCHEDULE_INTERVAL_TOO_SHORT", "schedule interval is below tenant minimum")
+	}
+	if existing {
+		return nil
+	}
+	var total, local int
+	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(tenant_id=?),0) FROM schedules WHERE retired=FALSE", tenant).Scan(&total, &local); e != nil {
+		return e
+	}
+	if total >= s.RuntimeLimits().MaxSchedules || local >= limits.MaxSchedules {
+		return core.Capacity("SCHEDULE_LIMIT")
+	}
+	return nil
 }

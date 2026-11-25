@@ -247,7 +247,7 @@ func (a *api) catalog(_ context.Context, c *app.RequestContext, p core.Principal
 	writeJSON(c, 200, core.Page[map[string]any]{Items: items})
 	return nil
 }
-func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *api) info(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	features := []string{"conversations", "async_runs", "cancellation", "durable_events", "sse", "snapshot", "automatic_compaction", "manual_compaction", "operations"}
 	if a.artifacts != nil {
 		features = append(features, "artifacts", "input_files")
@@ -257,7 +257,7 @@ func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) e
 		return e
 	}
 	if a.control != nil && a.controlErr == nil {
-		features = append(features, "configuration", "execution_diagnostics", "schedules", "explicit_resolutions")
+		features = append(features, "configuration", "execution_diagnostics", "schedules", "explicit_resolutions", "resource_checks")
 		if a.control.Vault != nil {
 			features = append(features, "managed_secrets")
 		}
@@ -281,6 +281,13 @@ func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) e
 		}
 	}
 
-	writeJSON(c, 200, map[string]any{"api_version": "v1", "event_schema_version": 1, "features": features, "subject_types": []string{"application"}, "pagination": map[string]int{"default_limit": 20, "max_limit": 100}, "idempotency_retention": "until_explicit_cleanup", "limits": map[string]int{"request_bytes": 1 << 20, "upload_bytes": 20 << 20, "text_bytes": 256 << 10, "max_active_runs": a.cfg.MaxActive}})
+	limits := live.Limits.WithDefaults()
+	if a.control != nil {
+		limits, e = a.control.Store.TenantRuntimeLimits(ctx, p.TenantID)
+		if e != nil {
+			return e
+		}
+	}
+	writeJSON(c, 200, map[string]any{"api_version": "v1", "event_schema_version": 1, "features": features, "subject_types": []string{"application"}, "pagination": map[string]int{"default_limit": 20, "max_limit": 100}, "idempotency_retention": "until_explicit_cleanup", "runtime_limits": limits, "limits": map[string]int{"request_bytes": 1 << 20, "upload_bytes": 20 << 20, "text_bytes": 256 << 10, "max_active_runs": limits.MaxActiveRuns}})
 	return nil
 }

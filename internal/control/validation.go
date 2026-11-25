@@ -22,6 +22,7 @@ func (m *Manager) validateResource(ctx context.Context, tenant, kind string, raw
 			DefaultMaxAttempts   int                `json:"default_max_attempts,omitempty"`
 			DefaultMaxRunSeconds int                `json:"default_max_run_seconds,omitempty"`
 			DefaultContext       core.ContextPolicy `json:"default_context,omitempty"`
+			Limits               core.TenantLimits  `json:"limits,omitempty"`
 		}{}
 	case "model-profiles":
 		target = &core.ModelConfig{}

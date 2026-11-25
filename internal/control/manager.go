@@ -20,6 +20,8 @@ import (
 )
 
 type Manager struct {
+	// OnStop retires idle adapter sessions after the durable stop has committed. Set before serving.
+	OnStop  func(string)
 	Store   *storemysql.Store
 	Vault   *secret.Vault
 	Secrets *secret.Resolver
@@ -97,7 +99,7 @@ func New(ctx context.Context, s *storemysql.Store, cfg *config.Config) (*Manager
 		var data map[string]json.RawMessage
 		json.Unmarshal(traw, &data)
 		meta := map[string]any{"id": t.ID, "enabled": true}
-		for _, k := range []string{"name", "description", "enabled", "default_model_profile_id", "default_max_steps", "default_max_attempts", "default_max_run_seconds", "default_context"} {
+		for _, k := range []string{"name", "description", "enabled", "default_model_profile_id", "default_max_steps", "default_max_attempts", "default_max_run_seconds", "default_context", "limits"} {
 			if v, ok := data[k]; ok {
 				meta[k] = v
 			}
@@ -369,7 +371,7 @@ func (m *Manager) Mutate(ctx context.Context, p core.Principal, kind, id string,
 		}
 	}
 	body := j(value)
-	return m.Store.MutateResource(ctx, p, core.ResourceMutation{Kind: kind, ID: id, Body: body, Private: private, ExpectedVersion: expected, Retired: retired, Key: key, RequestHash: requestHash, Validate: func(ctx context.Context, resources []core.ControlResource) error {
+	result, replayed, e := m.Store.MutateResource(ctx, p, core.ResourceMutation{Kind: kind, ID: id, Body: body, Private: private, ExpectedVersion: expected, Retired: retired, Key: key, RequestHash: requestHash, Validate: func(ctx context.Context, resources []core.ControlResource) error {
 		if len(resources) > 1024 {
 			return core.Invalid("RESOURCE_LIMIT", "at most 1024 managed resources per tenant")
 		}
@@ -438,6 +440,17 @@ func (m *Manager) Mutate(ctx context.Context, p core.Principal, kind, id string,
 		}
 		return e
 	}})
+	if e == nil && m.OnStop != nil && (kind == "tenant" || kind == "channel-bindings") {
+		var b struct {
+			Enabled  *bool `json:"enabled"`
+			Disabled bool  `json:"disabled"`
+		}
+		json.Unmarshal(result.Body, &b)
+		if retired || kind == "tenant" && b.Enabled != nil && !*b.Enabled || kind == "channel-bindings" && b.Disabled {
+			m.OnStop(p.TenantID)
+		}
+	}
+	return result, replayed, e
 }
 func validPurpose(v string) bool {
 	switch v {

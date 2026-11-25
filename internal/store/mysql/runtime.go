@@ -18,7 +18,17 @@ func (s *Store) Claim(ctx context.Context, owner string, duration time.Duration)
 		var tenant, id string
 		var active sql.NullString
 		var epoch int64
-		err := tx.QueryRowContext(ctx, `SELECT c.tenant_id,c.id,c.active_run_id,c.execution_epoch FROM conversations c WHERE c.blocked=FALSE AND ((c.active_run_id IS NOT NULL AND c.lease_until<=UTC_TIMESTAMP(6)) OR (c.active_run_id IS NULL AND EXISTS (SELECT 1 FROM runs r WHERE r.tenant_id=c.tenant_id AND r.conversation_id=c.id AND r.status IN ('queued','canceling')))) ORDER BY c.updated_at,c.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&tenant, &id, &active, &epoch)
+		if e := lockAdmission(ctx, tx); e != nil {
+			return e
+		}
+		var activeCount int
+		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM conversations WHERE active_run_id IS NOT NULL AND lease_until>UTC_TIMESTAMP(6)").Scan(&activeCount); e != nil {
+			return e
+		}
+		if activeCount >= s.RuntimeLimits().MaxActiveRuns {
+			return nil
+		}
+		err := tx.QueryRowContext(ctx, `SELECT c.tenant_id,c.id,c.active_run_id,c.execution_epoch FROM conversations c WHERE c.blocked=FALSE AND ((c.active_run_id IS NOT NULL AND c.lease_until<=UTC_TIMESTAMP(6)) OR (c.active_run_id IS NULL AND EXISTS (SELECT 1 FROM runs r WHERE r.tenant_id=c.tenant_id AND r.conversation_id=c.id AND r.status IN ('queued','canceling')))) AND (SELECT COUNT(*) FROM conversations owned WHERE owned.tenant_id=c.tenant_id AND owned.active_run_id IS NOT NULL AND owned.lease_until>UTC_TIMESTAMP(6)) < LEAST(?,COALESCE(NULLIF(CAST(JSON_UNQUOTE(JSON_EXTRACT((SELECT config.data FROM control_resources config WHERE config.tenant_id=c.tenant_id AND config.kind='tenant' AND config.id=c.tenant_id),'$.configuration.limits.max_active_runs')) AS UNSIGNED),0),?)) ORDER BY c.updated_at,c.id LIMIT 1 FOR UPDATE SKIP LOCKED`, s.RuntimeLimits().MaxActiveRuns, s.RuntimeLimits().MaxActiveRuns).Scan(&tenant, &id, &active, &epoch)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

@@ -162,6 +162,9 @@ func (s *Store) MutateResource(ctx context.Context, p core.Principal, m core.Res
 		if e != nil {
 			return e
 		}
+		if e = s.applyResourceStop(ctx, tx, p, result); e != nil {
+			return e
+		}
 		return saveKey(ctx, tx, p, "control:"+m.Kind+":"+m.ID, m.Key, result)
 	})
 	return result, replay, e
@@ -201,4 +204,58 @@ func (s *Store) TenantEnabled(ctx context.Context, tenant string) (bool, error) 
 		return false, e
 	}
 	return !r.Retired && (b.Enabled == nil || *b.Enabled), nil
+}
+
+// Configuration stop and cancellation intents share one commit, including delivery outbox facts.
+func (s *Store) applyResourceStop(ctx context.Context, tx *sql.Tx, p core.Principal, r core.ControlResource) error {
+	if r.Kind != "tenant" && r.Kind != "channel-bindings" {
+		return nil
+	}
+	var body struct {
+		Enabled  *bool `json:"enabled"`
+		Disabled bool  `json:"disabled"`
+	}
+	if e := json.Unmarshal(r.Body, &body); e != nil {
+		return e
+	}
+	stopped := r.Retired || r.Kind == "tenant" && body.Enabled != nil && !*body.Enabled || r.Kind == "channel-bindings" && body.Disabled
+	if !stopped {
+		return nil
+	}
+	if e := lockAdmission(ctx, tx); e != nil {
+		return e
+	}
+	query := "SELECT id FROM runs WHERE tenant_id=? AND status NOT IN ('succeeded','failed','canceled')"
+	args := []any{r.TenantID}
+	if r.Kind == "channel-bindings" {
+		query += " AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.binding_id'))=?"
+		args = append(args, r.ID)
+	}
+	query += " ORDER BY conversation_id,order_id"
+	rows, e := tx.QueryContext(ctx, query, args...)
+	if e != nil {
+		return e
+	}
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if e = rows.Scan(&id); e != nil {
+			rows.Close()
+			return e
+		}
+		ids = append(ids, id)
+	}
+	e = rows.Err()
+	rows.Close()
+	if e != nil {
+		return e
+	}
+	p.AllowedAgentIDs = nil
+	p.AllowedBindingIDs = nil
+	for _, id := range ids {
+		if _, e = s.requestCancelInTx(ctx, tx, p, id); e != nil {
+			return e
+		}
+	}
+	return nil
 }

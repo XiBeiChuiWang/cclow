@@ -138,6 +138,9 @@ func (s *Store) submitRunInTx(ctx context.Context, tx *sql.Tx, p core.Principal,
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		if err = s.admitRun(ctx, tx, p.TenantID, cfg.BindingID); err != nil {
+			return err
+		}
 		target, err := cfg.ResolveDelivery(cmd.DeliveryEndpointID, cmd.Reply)
 		if err != nil {
 			return err
@@ -187,45 +190,10 @@ func (s *Store) RequestCancel(ctx context.Context, p core.Principal, id, key str
 			replayed = true
 			return json.Unmarshal(cached, &result)
 		}
-		r, err := readRun(ctx, tx, p.TenantID, id)
+		result, err = s.requestCancelInTx(ctx, tx, p, id)
 		if err != nil {
 			return err
 		}
-		if !p.Allows(r.value.AgentID, r.value.BindingID) {
-			return core.NotFound()
-		}
-		c, err := s.lockConversation(ctx, tx, p.TenantID, r.value.ConversationID)
-		if err != nil {
-			return err
-		}
-		r, err = readRun(ctx, tx, p.TenantID, id)
-		if err != nil {
-			return err
-		}
-		if !r.value.Terminal() {
-			r.value.CancelRequested = true
-			kind := "run.status_changed"
-			if r.value.Status == "queued" && !r.admitted && r.value.StartedAt == nil {
-				r.value.Status = "canceled"
-				at := now()
-				r.value.FinishedAt = &at
-				kind = "run.canceled"
-			} else if r.value.Status != "needs_attention" {
-				r.value.Status = "canceling"
-			}
-			if err = s.saveRun(ctx, tx, r); err != nil {
-				return err
-			}
-			if err = s.appendEvent(ctx, tx, &c, id, kind, map[string]any{"run_id": id, "status": r.value.Status, "cancel_requested": r.value.CancelRequested, "initiated_by": p}); err != nil {
-				return err
-			}
-			if r.value.Status == "canceled" {
-				if err = s.enqueueDelivery(ctx, tx, &c, r, kind); err != nil {
-					return err
-				}
-			}
-		}
-		result = r.value
 		return saveKey(ctx, tx, p, op, key, result)
 	})
 	return result, replayed, e
@@ -251,4 +219,46 @@ func ensureProtocolEvent(ctx context.Context, tx *sql.Tx, tenant, binding, event
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO protocol_event_receipts (tenant_id,binding_id,event_hash,payload_hash,run_id) VALUES (?,?,?,?,?)", tenant, binding, digest(event), hash, run)
 	return retryConcurrentInsert(err)
+}
+
+func (s *Store) requestCancelInTx(ctx context.Context, tx *sql.Tx, p core.Principal, id string) (core.Run, error) {
+	r, err := readRun(ctx, tx, p.TenantID, id)
+	if err != nil {
+		return core.Run{}, err
+	}
+	if !p.Allows(r.value.AgentID, r.value.BindingID) {
+		return core.Run{}, core.NotFound()
+	}
+	c, err := s.lockConversation(ctx, tx, p.TenantID, r.value.ConversationID)
+	if err != nil {
+		return core.Run{}, err
+	}
+	r, err = readRun(ctx, tx, p.TenantID, id)
+	if err != nil {
+		return core.Run{}, err
+	}
+	if !r.value.Terminal() {
+		r.value.CancelRequested = true
+		kind := "run.status_changed"
+		if r.value.Status == "queued" && !r.admitted && r.value.StartedAt == nil {
+			r.value.Status = "canceled"
+			at := now()
+			r.value.FinishedAt = &at
+			kind = "run.canceled"
+		} else if r.value.Status != "needs_attention" {
+			r.value.Status = "canceling"
+		}
+		if err = s.saveRun(ctx, tx, r); err != nil {
+			return core.Run{}, err
+		}
+		if err = s.appendEvent(ctx, tx, &c, id, kind, map[string]any{"run_id": id, "status": r.value.Status, "cancel_requested": r.value.CancelRequested, "initiated_by": p}); err != nil {
+			return core.Run{}, err
+		}
+		if r.value.Status == "canceled" {
+			if err = s.enqueueDelivery(ctx, tx, &c, r, kind); err != nil {
+				return core.Run{}, err
+			}
+		}
+	}
+	return r.value, nil
 }

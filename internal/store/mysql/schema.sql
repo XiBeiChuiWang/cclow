@@ -293,3 +293,22 @@ CREATE TABLE IF NOT EXISTS run_resolutions (
  data JSON NOT NULL,private_snapshot JSON NOT NULL,
  UNIQUE KEY resolution_identity(tenant_id,id),KEY run_dispositions(tenant_id,run_id,order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS runtime_admission (id TINYINT NOT NULL PRIMARY KEY) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS check_jobs (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ status VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ created_at DATETIME(6) NOT NULL,
+ lease_owner VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ lease_until DATETIME(6) NULL,epoch BIGINT NOT NULL DEFAULT 0,
+ attempts INT NOT NULL DEFAULT 0,cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
+ private_snapshot JSON NOT NULL,
+ PRIMARY KEY(tenant_id,id),KEY pending_checks(status,lease_until,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS capability_cache (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ kind VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ resource_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY(tenant_id,kind,resource_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

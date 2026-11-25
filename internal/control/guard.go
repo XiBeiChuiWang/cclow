@@ -25,5 +25,17 @@ func (m *Manager) Guard(ctx context.Context, cfg core.AgentConfig) error {
 	if json.Unmarshal(r.Body, &binding) != nil || r.Retired || binding.Disabled {
 		return core.Conflict("BINDING_DISABLED", "channel binding no longer accepts execution")
 	}
+	limits, e := m.Store.TenantRuntimeLimits(ctx, cfg.TenantID)
+	if e != nil {
+		return e
+	}
+	if !limits.AllowsEnvironment(cfg.Execution) {
+		return core.Conflict("ENVIRONMENT_LIMIT", "execution exceeds current resource ceiling")
+	}
+	for _, server := range cfg.MCPServers {
+		if !limits.AllowsEnvironment(server.Execution) {
+			return core.Conflict("ENVIRONMENT_LIMIT", "MCP execution exceeds current resource ceiling")
+		}
+	}
 	return nil
 }

@@ -189,7 +189,7 @@ func (m *Manager) Refresh(tenant, conversation string) {
 	m.mu.Lock()
 	var retired []*entry
 	for k, e := range m.entries {
-		if e.tenant == tenant && e.conversation == conversation {
+		if e.tenant == tenant && (conversation == "" || e.conversation == conversation) {
 			e.stale = true
 			if e.refs == 0 {
 				delete(m.entries, k)

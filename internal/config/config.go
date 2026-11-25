@@ -54,6 +54,7 @@ type Binding struct {
 	AllowedAgentIDs  []string             `json:"allowed_agent_ids,omitempty"`
 }
 type Tenant struct {
+	Limits                core.TenantLimits      `json:"limits,omitempty"`
 	DefaultMaxSteps       int                    `json:"default_max_steps,omitempty"`
 	DefaultMaxAttempts    int                    `json:"default_max_attempts,omitempty"`
 	DefaultMaxRunSeconds  int                    `json:"default_max_run_seconds,omitempty"`
@@ -77,6 +78,8 @@ type Tenant struct {
 	Bindings              []Binding              `json:"bindings"`
 }
 type Config struct {
+	Limits         core.RuntimeLimits      `json:"limits,omitempty"`
+	CORSOrigins    []string                `json:"cors_origins,omitempty"`
 	Source         func() (*Config, error) `json:"-"`
 	PlatformKeyEnv string                  `json:"platform_key_env,omitempty"`
 	MasterKeyEnv   string                  `json:"master_key_env,omitempty"`
@@ -126,6 +129,23 @@ func Parse(raw []byte) (*Config, error) {
 	if c.MaxActive < 1 || c.MaxActive > 1000 || c.PollMillis < 10 || c.PollMillis > 60000 {
 		return nil, fmt.Errorf("invalid runtime limits")
 	}
+	if c.Limits.MaxActiveRuns == 0 {
+		c.Limits.MaxActiveRuns = c.MaxActive
+	}
+	c.Limits = c.Limits.WithDefaults()
+	if e := c.Limits.Validate(); e != nil {
+		return nil, e
+	}
+	if len(c.CORSOrigins) > 32 {
+		return nil, fmt.Errorf("too many CORS origins")
+	}
+	for _, origin := range c.CORSOrigins {
+		u, e := url.Parse(origin)
+		if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || (u.Scheme != "https" && u.Scheme != "http") {
+			return nil, fmt.Errorf("CORS requires exact HTTP(S) origins")
+		}
+	}
+
 	if c.Database.DSNEnv == "" || len(c.Tenants) == 0 || len(c.AccessKeys) == 0 {
 		return nil, fmt.Errorf("database, tenants and access_keys are required")
 	}
@@ -136,6 +156,9 @@ func Parse(raw []byte) (*Config, error) {
 			return nil, fmt.Errorf("invalid or duplicate tenant id")
 		}
 		tenantIDs[t.ID] = true
+		if _, e := t.Limits.Effective(c.Limits); e != nil {
+			return nil, e
+		}
 		models := map[string]bool{}
 		for mi := range t.Models {
 			m := &t.Models[mi]
@@ -436,6 +459,7 @@ func (c *Config) validateExecution() error {
 		return fmt.Errorf("Docker socket must be absolute")
 	}
 	for i := range c.Tenants {
+		limits, _ := c.Tenants[i].Limits.Effective(c.Limits)
 		policies := []*core.ExecutionConfig{c.Tenants[i].Execution}
 		for j := range c.Tenants[i].Environments {
 			policies = append(policies, &c.Tenants[i].Environments[j].ExecutionConfig)
@@ -502,6 +526,9 @@ func (c *Config) validateExecution() error {
 			}
 			if x.UID < 1 || x.GID < 0 || x.MemoryMiB < 32 || x.MemoryMiB > 65536 || x.CPUMillis < 100 || x.CPUMillis > 64000 || x.PIDs < 8 || x.PIDs > 4096 || x.TimeoutSeconds < 1 || x.TimeoutSeconds > 86400 {
 				return fmt.Errorf("invalid execution resource limits")
+			}
+			if !limits.AllowsEnvironment(x) {
+				return fmt.Errorf("environment exceeds tenant resource ceiling")
 			}
 			for name, ref := range x.CLIEnv {
 				if !validEnvName(name) || !validSecretRef(ref) || reserved[ref] {

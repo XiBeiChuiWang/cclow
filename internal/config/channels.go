@@ -21,6 +21,7 @@ func (c *Config) validateChannels() error {
 	}
 	validRef := func(v string) bool { return validSecretRef(v) && !reserved[v] }
 	ingress := map[string]bool{}
+	feishuTenants := map[string]string{}
 	for ti := range c.Tenants {
 		t := &c.Tenants[ti]
 		endpoints := map[string]bool{}
@@ -72,6 +73,10 @@ func (c *Config) validateChannels() error {
 				if f == nil || b.Webhook != nil || f.AppID == "" || !validRef(f.AppSecretEnv) || !validRef(f.VerificationTokenEnv) || (f.EncryptKeyEnv != "" && !validRef(f.EncryptKeyEnv)) || b.DefaultOutputID != "" {
 					return fmt.Errorf("invalid Feishu binding credentials or default output")
 				}
+				if prior := feishuTenants[f.AppID]; prior != "" && prior != t.ID {
+					return fmt.Errorf("Feishu app ID must belong to one AI tenant")
+				}
+				feishuTenants[f.AppID] = t.ID
 				if f.APIBase == "" {
 					f.APIBase = "https://open.feishu.cn"
 				}

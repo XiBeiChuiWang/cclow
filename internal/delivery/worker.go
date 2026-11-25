@@ -15,6 +15,7 @@ type DeliverySender interface {
 type Options struct {
 	PollInterval time.Duration
 	Enabled      func(core.DeliveryClaim) bool
+	Policy       func(context.Context, core.DeliveryClaim) (bool, error)
 }
 type Worker struct {
 	store    core.DeliveryStore
@@ -42,7 +43,15 @@ func (w *Worker) Once(ctx context.Context) (bool, error) {
 		return false, e
 	}
 	outcome := core.DeliveryOutcome{Status: "blocked", Error: core.Conflict("DELIVERY_TARGET_DISABLED", "delivery destination is disabled or retired")}
-	if w.options.Enabled == nil || w.options.Enabled(*claim) {
+	enabled := w.options.Enabled == nil || w.options.Enabled(*claim)
+	var policyErr error
+	if w.options.Policy != nil {
+		enabled, policyErr = w.options.Policy(ctx, *claim)
+	}
+	if policyErr != nil {
+		outcome = core.DeliveryOutcome{Status: "retry", Error: &core.Error{Code: "DELIVERY_POLICY_UNAVAILABLE", Message: "delivery policy could not be read", HTTPStatus: 503, Retryable: true, Stage: "delivery"}}
+	}
+	if policyErr == nil && enabled {
 		call, cancel := context.WithTimeout(ctx, 15*time.Second)
 		outcome, e = w.sender.Send(call, *claim)
 		cancel()

@@ -71,6 +71,9 @@ func (a *api) operation(ctx context.Context, p core.Principal, id string) (core.
 }
 func (a *api) getOperation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	v, e := a.operation(ctx, p, c.Param("operation_id"))
+	if e == nil && (v.Kind == "resource_check" || v.Kind == "skill_refresh") && !configurationOperationAllowed(c, p) {
+		return core.NotFound()
+	}
 	if e != nil {
 		return e
 	}
@@ -88,6 +91,7 @@ func (a *api) listOperations(ctx context.Context, c *app.RequestContext, p core.
 		o.TargetRef = target
 	}
 	o.Kind = c.Query("kind")
+	o.ExcludeConfiguration = !configurationOperationAllowed(c, p)
 	if o.ConversationID != "" {
 		if _, e = a.conversation(ctx, p, o.ConversationID); e != nil {
 			return e
@@ -110,8 +114,23 @@ func (a *api) cancelOperation(ctx context.Context, c *app.RequestContext, p core
 		}
 	}
 	v, e := a.operation(ctx, p, c.Param("operation_id"))
+	if e == nil && (v.Kind == "resource_check" || v.Kind == "skill_refresh") && !configurationOperationAllowed(c, p) {
+		return core.NotFound()
+	}
 	if e != nil {
 		return e
+	}
+	if v.Kind == "resource_check" || v.Kind == "skill_refresh" {
+		if e := a.management(); e != nil {
+			return e
+		}
+		v, dup, e := a.control.Store.CancelCheck(ctx, p, v.ID, key)
+		if e != nil {
+			return e
+		}
+		replay(c, dup)
+		writeJSON(c, 202, v)
+		return nil
 	}
 	if v.Kind != "compaction" {
 		return core.Conflict("OPERATION_NOT_CANCELLABLE", "operation does not support cancellation")
@@ -127,4 +146,9 @@ func (a *api) cancelOperation(ctx context.Context, c *app.RequestContext, p core
 		writeJSON(c, 202, v)
 	}
 	return e
+}
+
+func configurationOperationAllowed(c *app.RequestContext, p core.Principal) bool {
+	purpose, _ := c.Get("credential_purpose")
+	return purpose == core.PurposeTenantConfig && p.AllowedAgentIDs == nil && p.AllowedBindingIDs == nil
 }

@@ -56,3 +56,20 @@ func TestChannelTargetScopeAndValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestFeishuApplicationCannotSpanAITenants(t *testing.T) {
+	var doc map[string]any
+	json.Unmarshal([]byte(valid), &doc)
+	first := doc["tenants"].([]any)[0].(map[string]any)
+	first["bindings"] = []any{map[string]any{"id": "callback_a", "kind": "feishu", "agent_id": "agent_a", "feishu": map[string]any{"app_id": "same_app", "app_secret_env": "FEISHU_SECRET", "verification_token_env": "FEISHU_TOKEN", "group_policy": "all"}}}
+	raw, _ := json.Marshal(first)
+	var second map[string]any
+	json.Unmarshal(raw, &second)
+	second["id"] = "tenant_b"
+	second["bindings"].([]any)[0].(map[string]any)["id"] = "callback_b"
+	doc["tenants"] = []any{first, second}
+	raw, _ = json.Marshal(doc)
+	if _, e := load(t, string(raw)); e == nil {
+		t.Fatal("same vendor identity accepted in different AI tenants")
+	}
+}

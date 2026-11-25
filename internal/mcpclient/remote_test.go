@@ -1,12 +1,14 @@
 package mcpclient_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/mcpclient"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -318,5 +320,38 @@ func TestMCPSecretRotationRetiresPreviousSession(t *testing.T) {
 	}
 	if deletes.Load() != 1 {
 		t.Fatal("rotated session retained", deletes.Load())
+	}
+}
+
+func TestTenantStopRetiresIdleConnections(t *testing.T) {
+	var initialized atomic.Int32
+	s := mcp.NewServer(&mcp.Implementation{Name: "stop", Version: "1"}, nil)
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{JSONResponse: true})
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		if bytes.Contains(raw, []byte(`"method":"initialize"`)) {
+			initialized.Add(1)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		h.ServeHTTP(w, r)
+	}))
+	defer host.Close()
+	m := manager(t)
+	cfg := config(host.URL)
+	cfg.MCPServers[0].ResourceURIs = nil
+	cfg.MCPServers[0].PromptNames = nil
+	for _, conv := range []string{"one", "two"} {
+		if _, e := m.ResolveDefinitions(t.Context(), cfg, conv); e != nil {
+			t.Fatal(e)
+		}
+	}
+	m.Refresh("a", "")
+	for _, conv := range []string{"one", "two"} {
+		if _, e := m.ResolveDefinitions(t.Context(), cfg, conv); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if initialized.Load() != 4 {
+		t.Fatal("tenant-wide refresh did not retire sessions", initialized.Load())
 	}
 }
