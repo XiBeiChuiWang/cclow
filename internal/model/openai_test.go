@@ -126,3 +126,16 @@ func TestProviderCancellationStopsHTTPRead(t *testing.T) {
 		t.Fatal("provider ignored cancellation")
 	}
 }
+
+func TestProviderClassifiesContextOverflowWithoutEchoingBody(t *testing.T) {
+	t.Setenv("MODEL_TEST_KEY", "private-key")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(400)
+		fmt.Fprint(w, `{"error":{"code":"context_length_exceeded","message":"private prompt content"}}`)
+	}))
+	defer srv.Close()
+	_, e := model.New(srv.Client()).Generate(context.Background(), request(srv.URL), nil)
+	if core.AsError(e).Code != "MODEL_CONTEXT_OVERFLOW" || strings.Contains(e.Error(), "private prompt") {
+		t.Fatal(e)
+	}
+}

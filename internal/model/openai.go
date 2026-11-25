@@ -139,7 +139,18 @@ func (c *Client) Generate(parent context.Context, request core.ModelRequest, emi
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		errorBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		if resp.StatusCode == 400 || resp.StatusCode == 413 {
+			var envelope struct {
+				Error struct {
+					Code string `json:"code"`
+					Type string `json:"type"`
+				}
+			}
+			if json.Unmarshal(errorBody, &envelope) == nil && (envelope.Error.Code == "context_length_exceeded" || envelope.Error.Type == "context_length_exceeded" || envelope.Error.Code == "context_window_exceeded") {
+				return out, failure("MODEL_CONTEXT_OVERFLOW", "model context window exceeded", false)
+			}
+		}
 		switch resp.StatusCode {
 		case 401, 403:
 			return out, failure("MODEL_AUTH_FAILED", "model provider rejected its credential or permissions", false)

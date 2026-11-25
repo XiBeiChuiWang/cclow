@@ -8,29 +8,31 @@ import (
 	"sync/atomic"
 	"time"
 
+	contextbuilder "github.com/XiBeiChuiWang/cclow/internal/context"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
-	"github.com/XiBeiChuiWang/cclow/internal/skills"
 )
 
 type Options struct {
+	TokenCounter  contextbuilder.TokenCounter
 	Tools         core.ToolExecutor
 	MaxActive     int
 	PollInterval  time.Duration
 	LeaseDuration time.Duration
 }
 type Runtime struct {
-	store     core.Store
-	provider  core.ModelProvider
-	options   Options
-	owner     string
-	ctx       context.Context
-	cancel    context.CancelFunc
-	startOnce sync.Once
-	closeOnce sync.Once
-	wg        sync.WaitGroup
-	stopped   chan struct{}
-	wake      chan struct{}
-	bus       eventBus
+	contextBuilder *contextbuilder.Builder
+	store          core.Store
+	provider       core.ModelProvider
+	options        Options
+	owner          string
+	ctx            context.Context
+	cancel         context.CancelFunc
+	startOnce      sync.Once
+	closeOnce      sync.Once
+	wg             sync.WaitGroup
+	stopped        chan struct{}
+	wake           chan struct{}
+	bus            eventBus
 }
 
 func New(store core.Store, provider core.ModelProvider, options Options) *Runtime {
@@ -44,7 +46,7 @@ func New(store core.Store, provider core.ModelProvider, options Options) *Runtim
 		options.LeaseDuration = 10 * time.Second
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Runtime{store: store, provider: provider, options: options, owner: core.NewID("instance"), ctx: ctx, cancel: cancel, stopped: make(chan struct{}), wake: make(chan struct{}, 1)}
+	return &Runtime{contextBuilder: contextbuilder.New(options.TokenCounter), store: store, provider: provider, options: options, owner: core.NewID("instance"), ctx: ctx, cancel: cancel, stopped: make(chan struct{}), wake: make(chan struct{}, 1)}
 }
 func (r *Runtime) Start(parent context.Context) {
 	r.startOnce.Do(func() {
@@ -189,7 +191,7 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 			finish("failed", deadlineError())
 			return
 		}
-		history, err := r.store.Admit(r.ctx, claim.Lease)
+		_, err = r.store.Admit(r.ctx, claim.Lease)
 		if err != nil {
 			if core.AsError(err).Code == "RUN_CANCELING" {
 				continue
@@ -211,19 +213,24 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 			finish("failed", core.Conflict("STEP_BUDGET_EXCEEDED", "model step budget exhausted"))
 			return
 		}
-		request := core.ModelRequest{Config: claim.Config.Model, Messages: []core.ModelMessage{}}
-		system := claim.Config.SystemPrompt
-		if index := skills.Index(claim.Config.Skills); index != "" {
-			system += "\n\n" + index
-		}
-		if system != "" {
-			request.Messages = append(request.Messages, core.ModelMessage{Role: "system", Content: system})
-		}
-		for _, m := range history {
-			request.Messages = append(request.Messages, core.ModelMessage{Role: m.Role, Content: core.Input{Content: m.Content}.Text(), ReasoningContent: m.ReasoningContent, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID})
-		}
+		var definitions []core.ToolDefinition
 		if r.options.Tools != nil {
-			request.Tools = r.options.Tools.Definitions(claim.Config)
+			definitions = r.options.Tools.Definitions(claim.Config)
+		}
+		request, _, err := r.prepareContext(ctx, claim, definitions, false, "")
+		if err != nil {
+			if r.ctx.Err() != nil || guardFailed.Load() {
+				return
+			}
+			if userCanceled.Load() || core.AsError(err).Code == "RUN_CANCELING" {
+				continue
+			}
+			if ctx.Err() != nil {
+				finish("failed", deadlineError())
+			} else {
+				finish("failed", core.AsError(err))
+			}
+			return
 		}
 		maxAttempts := claim.Config.MaxAttempts
 		if maxAttempts <= 0 {
@@ -292,6 +299,17 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 			problem := core.AsError(err)
 			if failErr := r.store.FailAttempt(r.ctx, claim.Lease, attempt.ID, problem); failErr != nil {
 				return
+			}
+			if problem.Code == "MODEL_CONTEXT_OVERFLOW" {
+				if markErr := r.store.MarkContextOverflow(r.ctx, claim.Lease); markErr != nil {
+					if core.AsError(markErr).Code == "RUN_CANCELING" {
+						break
+					}
+					finish("failed", core.AsError(markErr))
+					return
+				}
+				advance = true
+				break
 			}
 			if !problem.Retryable || used+1 >= maxAttempts {
 				finish("failed", problem)

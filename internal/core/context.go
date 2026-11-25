@@ -54,18 +54,19 @@ type ContextState struct {
 	Focus          string
 }
 type Compaction struct {
-	ID                   string    `json:"id"`
-	TenantID             string    `json:"tenant_id"`
-	ConversationID       string    `json:"conversation_id"`
-	RunID                string    `json:"run_id"`
-	Summary              string    `json:"summary"`
-	CoveredUntilSeq      string    `json:"covered_until_seq"`
-	FirstKeptSeq         string    `json:"first_kept_seq"`
-	BaseCompactionID     string    `json:"base_compaction_id,omitempty"`
-	SourceConfigVersion  string    `json:"source_config_version"`
-	ModelAttemptID       string    `json:"model_attempt_id"`
-	StrategyVersion      string    `json:"strategy_version"`
-	Usage                Usage     `json:"usage"`
-	EstimatedInputTokens int       `json:"estimated_input_tokens"`
-	CreatedAt            time.Time `json:"created_at"`
+	ID                     string    `json:"id"`
+	TenantID               string    `json:"tenant_id"`
+	ConversationID         string    `json:"conversation_id"`
+	RunID                  string    `json:"run_id"`
+	Summary                string    `json:"summary"`
+	CoveredUntilSeq        string    `json:"covered_until_seq"`
+	FirstKeptSeq           string    `json:"first_kept_seq"`
+	BaseCompactionID       string    `json:"base_compaction_id,omitempty"`
+	SourceConfigVersion    string    `json:"source_config_version"`
+	ModelAttemptID         string    `json:"model_attempt_id"`
+	StrategyVersion        string    `json:"strategy_version"`
+	Usage                  Usage     `json:"usage"`
+	EstimatedSummaryTokens int       `json:"estimated_summary_tokens"`
+	EstimatedInputTokens   int       `json:"estimated_input_tokens"`
+	CreatedAt              time.Time `json:"created_at"`
 }

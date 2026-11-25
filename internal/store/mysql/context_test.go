@@ -1,6 +1,8 @@
 package mysql_test
 
 import (
+	"encoding/json"
+	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
 	"strings"
 	"testing"
 	"time"
@@ -128,5 +130,45 @@ func TestCanceledCompactionDoesNotChangeProjection(t *testing.T) {
 	state, e := s.ContextState(ctx, claim.Lease)
 	if e != nil || state.Compaction != nil {
 		t.Fatal("cancel changed context", state, e)
+	}
+}
+
+func TestSummaryAttemptsAndOverflowRecoverySurviveStoreReopen(t *testing.T) {
+	s, dsn := setup(t)
+	c := conversation(t, s, "a", "")
+	r := submit(t, s, c, "question", "first")
+	claim, e := s.Claim(ctx, "one", time.Second)
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.Admit(ctx, claim.Lease)
+	summary, e := s.StartAttempt(ctx, claim.Lease, core.ModelRequest{Purpose: "compaction"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.FailAttempt(ctx, claim.Lease, summary.ID, core.Conflict("SUMMARY_FAILED", "fixture")); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.StartAttempt(ctx, claim.Lease, core.ModelRequest{}); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.MarkContextOverflow(ctx, claim.Lease); e != nil {
+		t.Fatal(e)
+	}
+	reopened, e := storemysql.Open(ctx, dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reopened.Close()
+	saved, e := reopened.GetRun(ctx, "a", r.ID)
+	if e != nil || saved.StepAttemptCount != 1 || saved.SummaryAttemptCount != 1 || saved.AttemptCount != 2 || !saved.ForceContextCompaction {
+		t.Fatal("attempt budgets or overflow control lost", saved, e)
+	}
+	raw, _ := json.Marshal(saved)
+	if strings.Contains(string(raw), "force_context_compaction") {
+		t.Fatal("internal recovery flag leaked to public API")
+	}
+	if e = reopened.MarkContextOverflow(ctx, claim.Lease); core.AsError(e).Code != "MODEL_CONTEXT_OVERFLOW" {
+		t.Fatal("overflow could be retried indefinitely after restart", e)
 	}
 }

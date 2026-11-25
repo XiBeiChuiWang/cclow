@@ -156,9 +156,12 @@ func scanRun(row scanner) (runRecord, error) {
 	if e := row.Scan(&raw, &cfg, &r.admitted); e != nil {
 		return r, noRows(e)
 	}
-	if e := json.Unmarshal(raw, &r.value); e != nil {
+	var saved persistedRun
+	if e := json.Unmarshal(raw, &saved); e != nil {
 		return r, e
 	}
+	r.value = saved.Run
+	r.value.ForceContextCompaction = saved.ForceContextCompaction
 	e := json.Unmarshal(cfg, &r.config)
 	return r, e
 }
@@ -166,7 +169,7 @@ func readRun(ctx context.Context, tx *sql.Tx, tenant, id string) (runRecord, err
 	return scanRun(tx.QueryRowContext(ctx, "SELECT data,config,admitted FROM runs WHERE tenant_id=? AND id=?", tenant, id))
 }
 func (s *Store) saveRun(ctx context.Context, tx *sql.Tx, r runRecord) error {
-	_, e := tx.ExecContext(ctx, "UPDATE runs SET data=?,status=?,admitted=?,cancel_requested=?,attempt_count=? WHERE tenant_id=? AND id=?", jsonData(r.value), r.value.Status, r.admitted, r.value.CancelRequested, r.value.AttemptCount, r.value.TenantID, r.value.ID)
+	_, e := tx.ExecContext(ctx, "UPDATE runs SET data=?,status=?,admitted=?,cancel_requested=?,attempt_count=? WHERE tenant_id=? AND id=?", jsonData(persistedRun{Run: r.value, ForceContextCompaction: r.value.ForceContextCompaction}), r.value.Status, r.admitted, r.value.CancelRequested, r.value.AttemptCount, r.value.TenantID, r.value.ID)
 	return e
 }
 func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, c *convRecord, runID, kind string, payload any) error {
@@ -227,4 +230,9 @@ func retryConcurrentInsert(err error) error {
 		return errConcurrentInsert
 	}
 	return err
+}
+
+type persistedRun struct {
+	core.Run
+	ForceContextCompaction bool `json:"_force_context_compaction,omitempty"`
 }

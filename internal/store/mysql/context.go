@@ -108,7 +108,7 @@ func (s *Store) CommitCompaction(ctx context.Context, l core.Lease, v core.Compa
 		if e != nil {
 			return e
 		}
-		if strings.TrimSpace(v.Summary) == "" || len(v.Summary) > policy.SummaryTokens || v.Summary != response.Text || response.FinishReason != "stop" || len(response.ToolCalls) > 0 {
+		if strings.TrimSpace(v.Summary) == "" || len(v.Summary) > 1<<20 || v.EstimatedSummaryTokens > policy.SummaryTokens || v.EstimatedSummaryTokens == 0 && len(v.Summary) > policy.SummaryTokens || v.Summary != response.Text || response.FinishReason != "stop" || len(response.ToolCalls) > 0 {
 			return core.Invalid("INVALID_SUMMARY", "summary must be complete and fit the configured budget")
 		}
 		res, e := tx.ExecContext(ctx, "UPDATE model_attempts SET status='succeeded',finished_at=?,response_json=? WHERE tenant_id=? AND run_id=? AND id=? AND status='running'", now(), jsonData(response), l.TenantID, l.RunID, v.ModelAttemptID)
@@ -128,10 +128,31 @@ func (s *Store) CommitCompaction(ctx context.Context, l core.Lease, v core.Compa
 		if _, e = tx.ExecContext(ctx, "INSERT INTO compactions (tenant_id,id,conversation_id,run_id,covered_until_seq,created_at,data) VALUES (?,?,?,?,?,?,?)", v.TenantID, v.ID, v.ConversationID, v.RunID, covered, v.CreatedAt, jsonData(v)); e != nil {
 			return e
 		}
+		r.value.CompactionCount++
+		r.value.SummaryAttemptCount = 0
+		r.value.ForceContextCompaction = false
 		addUsage(&r.value, response.Usage)
 		if e = s.saveRun(ctx, tx, r); e != nil {
 			return e
 		}
 		return s.appendEvent(ctx, tx, &c, l.RunID, "context.compacted", map[string]any{"compaction_id": v.ID, "covered_until_seq": v.CoveredUntilSeq, "first_kept_seq": v.FirstKeptSeq, "strategy_version": v.StrategyVersion})
+	})
+}
+
+func (s *Store) MarkContextOverflow(ctx context.Context, l core.Lease) error {
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		_, r, e := s.checkLease(ctx, tx, l)
+		if e != nil {
+			return e
+		}
+		if r.value.CancelRequested {
+			return core.Conflict("RUN_CANCELING", "run is being canceled")
+		}
+		if r.value.ContextOverflowRecoveries >= 1 {
+			return core.Conflict("MODEL_CONTEXT_OVERFLOW", "context overflow persisted after one compaction recovery")
+		}
+		r.value.ContextOverflowRecoveries++
+		r.value.ForceContextCompaction = true
+		return s.saveRun(ctx, tx, r)
 	})
 }

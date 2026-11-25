@@ -25,10 +25,13 @@ func New(counter TokenCounter) *Builder {
 	return &Builder{counter}
 }
 
+func (b *Builder) Count(text string) int { return b.counter.Count(text) }
+
 type Plan struct {
 	Request, SummaryRequest                                                 core.ModelRequest
 	NeedsCompaction                                                         bool
 	CoveredUntilSeq, FirstKeptSeq, BaseCompactionID, ExpectedLastMessageSeq string
+	EstimatedSummaryInputTokens                                             int
 	EstimatedInputTokens                                                    int
 }
 
@@ -141,6 +144,7 @@ func (b *Builder) Plan(cfg core.AgentConfig, state core.ContextState, tools []co
 	if accepted == 0 {
 		return out, core.Conflict("CONTEXT_GROUP_TOO_LARGE", "oldest complete message group cannot fit summarization budget")
 	}
+	out.EstimatedSummaryInputTokens = b.countRequest(summaryReq)
 	out.NeedsCompaction = true
 	out.SummaryRequest = summaryReq
 	out.CoveredUntilSeq = groups[accepted-1][len(groups[accepted-1])-1].Seq
