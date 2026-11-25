@@ -1,0 +1,21 @@
+[Unit]
+Description=cclow Agent core
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cclow
+Group=cclow
+SupplementaryGroups=docker
+WorkingDirectory=/opt/cclow
+EnvironmentFile=/etc/cclow/environment
+ExecStart=/opt/cclow/bin/cclow -config /etc/cclow/config.json
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -2,7 +2,7 @@
 
 Go + MySQL 的轻量多租户 Agent 服务核心。每个 AI 应用作为独立租户，使用 Hertz 提供接口，计算、持久状态与执行环境分开演进。
 
-目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；已支持本地/远程 MCP 与外部知识检索；已支持飞书 / Webhook 和可靠结果投递；已支持持久配置管理与加密 Secret；Cron 和输入文件生命周期正在实现。完整范围见[实现状态](docs/implementation-status.md)。
+目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；已支持本地/远程 MCP 与外部知识检索；已支持飞书 / Webhook 和可靠结果投递；已支持持久配置管理与加密 Secret；已支持 Cron / interval、输入文件、异常处置、异步资源检查和共享容量限制。完整范围见[实现状态](docs/implementation-status.md)。
 
 ## 本地启动
 
@@ -182,3 +182,5 @@ firing、Run 和下一触发点同事务提交，同一 scheduled_for 唯一；�
 `limits` 配置全局活跃 Run、排队 Run、输入文件、计划、检查队列和环境 CPU/内存/PID/时长上限。默认全局 20 个活跃 Run、1000 个排队 Run、1024 个 ready 输入文件、100 个计划、100 个未结束检查和 2 个活跃检查。MySQL 事务让多个进程共享容量；每个进程的 `max_active` 只是本地工作池大小。P 可通过租户 PATCH 设置更低的限额，T 无权提高；`/v1/info.runtime_limits` 返回生效值。达到接收上限返回 429 和 Retry-After；相同幂等请求仍返回原结果。`min_interval_seconds` 限制 interval 计划的最小间隔。停用租户或 Binding 与任务取消意图一起提交；已发生的外部业务操作由 CLI 核对，未知结果仍需显式处置。
 
 `cors_origins` 可配置精确的 HTTP(S) Origin 白名单，不支持通配符和 Cookie 身份。网页应用建议由自己的 BFF 持有应用 Key，浏览器只连接 BFF。`/metrics` 需要平台用途凭证，仅输出无租户标签的 Run、投递和检查状态数量；健康、就绪返回最小状态。实现自己的 `core.IdentityResolver` 可注入身份映射；不实现用途扩展时默认只能访问应用运行接口。
+
+完整操作、API 请求示例和部署步骤见[部署与使用指南](docs/operations.md)；131 项接口与实际 Hertz 路由/OpenAPI 的一致性由契约测试检查。开发验收运行 `scripts/acceptance.sh`，需要真实 MySQL 和已准备镜像的 Docker；GitHub Actions 会运行同一脚本。

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "cclow runtime API",
-    "version": "0.6.0-dev",
-    "description": "Durable multi-tenant Agent kernel with isolated execution, Skills, MCP/retrieval, reliable channels and versioned tenant management. Scheduling/files/operational completion is in progress."
+    "version": "0.7.0-dev",
+    "description": "Lightweight multi-tenant Go/Hertz Agent core: durable model/tool computation, isolated Docker execution, Skills/context compaction, MCP/retrieval, Feishu/Webhook deliveries, versioned management, files, schedules, explicit reconciliation and read-only checks. All 131 approved operations are implemented; live vendor integration is deployment-specific."
   },
   "servers": [
     {
@@ -16335,12 +16335,66 @@
       },
       "Info": {
         "type": "object",
-        "description": "Actual enabled capabilities and configured limits; does not advertise unimplemented design APIs.",
         "properties": {
+          "api_version": {
+            "type": "string",
+            "enum": [
+              "v1"
+            ]
+          },
+          "event_schema_version": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "subject_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "default_limit": {
+                "type": "integer"
+              },
+              "max_limit": {
+                "type": "integer"
+              }
+            }
+          },
+          "idempotency_retention": {
+            "type": "string"
+          },
+          "limits": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
           "runtime_limits": {
             "$ref": "#/components/schemas/RuntimeLimits"
           }
-        }
+        },
+        "required": [
+          "api_version",
+          "event_schema_version",
+          "features",
+          "subject_types",
+          "pagination",
+          "idempotency_retention",
+          "limits",
+          "runtime_limits"
+        ],
+        "additionalProperties": false
       },
       "Artifact": {
         "additionalProperties": false,
