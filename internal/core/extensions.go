@@ -10,7 +10,7 @@ type MCPServer struct {
 	BearerTokenEnv string           `json:"bearer_token_env,omitempty"`
 	Command        []string         `json:"command,omitempty"`
 	Execution      *ExecutionConfig `json:"execution,omitempty"`
-	AllowedTools   []string         `json:"allowed_tools,omitempty"`
+	AllowedTools   []string         `json:"allowed_tools"`
 	ResourceURIs   []string         `json:"resource_uris,omitempty"`
 	PromptNames    []string         `json:"prompt_names,omitempty"`
 	TimeoutSeconds int              `json:"timeout_seconds,omitempty"`

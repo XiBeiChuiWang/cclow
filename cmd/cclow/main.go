@@ -18,6 +18,7 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/environment"
 	"github.com/XiBeiChuiWang/cclow/internal/httpapi"
+	"github.com/XiBeiChuiWang/cclow/internal/mcpclient"
 	"github.com/XiBeiChuiWang/cclow/internal/model"
 	"github.com/XiBeiChuiWang/cclow/internal/skills"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
@@ -84,7 +85,12 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	if err != nil {
 		return fmt.Errorf("Skill registry setup failed")
 	}
-	router := toolrouter.New(tools, registry)
+	mcpManager, err := mcpclient.New(ctx, mcpclient.Options{DataRoot: cfg.Environment.DataRoot, DockerSocket: cfg.Environment.DockerSocket})
+	if err != nil {
+		return err
+	}
+	defer mcpManager.Close()
+	router := toolrouter.New(tools, registry, mcpManager)
 	for _, tenant := range cfg.Tenants {
 		for _, binding := range tenant.Bindings {
 			for _, id := range append([]string{binding.AgentID}, binding.AllowedAgentIDs...) {
