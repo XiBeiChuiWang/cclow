@@ -168,3 +168,9 @@ Assessment: Ready with fixes. Reviewer did not rerun tests; supplied candidate l
 
 
 - Final: Ruling: CI runs on PR changes and master pushes, with runner-compatible double-quoted MySQL health command — verify actual remote execution and avoid duplicate private-runner work — feature branches without a PR have no automatic run until opened as a PR.
+
+
+Linux 的一次完整验收 `45713234839` 通过，只有文档变化的后继运行 `45713469550` 在脚本测试的固定错误码断言失败，未记录实际工具结果；因此不能断言那次失败的具体错误码。保留诊断后的运行 `45714276655` 通过，本地原断言连续二十次也通过。最终断言按实际核心契约解析对应 execute 调用的 JSON 并要求非零退出码；零、错误调用 ID 和非 JSON 仍失败。没有通过改生产逻辑隐藏错误。最新本地未缓存全量 race、vet、构建再次通过，PR 检查用于确认最终远程版本。
+
+
+- Final: Ruling: The Docker correction fixture now decodes the intended execute tool's JSON and requires a nonzero exit rather than substring-matching exactly 1 — the Agent contract exposes arbitrary CLI exit codes, including OS signals, and must preserve the correct call identity — this fixture permits an environmental nonzero failure before subsequent correction; zero, wrong-call or malformed feedback still fails. No production behavior changed; diagnostics retained for any future failure.
