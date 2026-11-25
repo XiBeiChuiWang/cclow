@@ -140,3 +140,7 @@ Skill API 的新来源必须位于 `data_root/tenant-resources/<SHA256(tenant_id
 GET `/v1/files/{id}/content` 下载，DELETE `/v1/files/{id}` 取消未使用输入（带 Idempotency-Key）；已被任务或历史引用时返回 409。引用和提交在一个 SQL 事务内，避免删除与提交同时成功。每个会话最多保留 128 个已接纳文件；取消且尚未接纳的排队输入不会进入后续任务的执行文件集。删除元数据后，未引用的物理 blob 仍需运维按存储保留策略清理。
 
 会话可以用带 If-Match 的 PATCH 修改 title、metadata 或 active/archived 状态；归档阻止新输入，现有任务仍可取消。诊断接口包括 Run 的 model-attempts、tool-invocations，以及 tool-invocations/{id}/logs 和 workspaces。它们返回有界摘要与持久事件投影，不返回私有推理、工具原始参数或主机路径；日志按 offset/next_offset 增量查询。工作区占用是有预算的逻辑字节估算，partial 表示未扫描完或扫描中发生变化。
+
+声明式进程工具通过 `/v1/config/process-tools` 登记 id、name、description、input_schema、可选 output_schema、command argv 和 environment_id。程序预装在指定镜像内，通过 stdin 读取一个 JSON 对象，stdout 输出一个 JSON 值；命令不会在 Go 宿主执行。Agent 的 process_tool_ids 缺省选择本租户全部声明，`[]` 禁用。对模型展示稳定的 process_ 名称及描述，调用固定程序和环境版本，输入校验后才准备执行。
+
+输出 JSON 最多 64 KiB；输出无效或不匹配 Schema 时，记录“已执行但结果不符合协议”，不自动重跑。进程中断沿用 Docker 的核对恢复；不能确认的调用进入 needs_attention。CLI 绑定可以向选定环境补充 env_refs 和只读 mounts；Agent 用 environment_id、cli_binding_ids 选择，命令入口作为提示传给模型。不同绑定不能静默覆盖同名密钥或挂载；模型、数据库、平台和应用认证凭证不能通过 CLI 环境传入容器。

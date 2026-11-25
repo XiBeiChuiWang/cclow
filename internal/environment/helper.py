@@ -64,7 +64,7 @@ def result(): return dict(stdout='',stderr='',exit_code=0,timed_out=False,cancel
 r=result()
 try:
     request=json.loads(sys.argv[1]);name=request['name'];a=request['arguments'];timeout=request['timeout_seconds']
-    if name=='shell':
+    if name in ('shell','process_exec'):
         cwd=a.get('cwd','.')
         if cwd=='.': cwd_fd=os.dup(root)
         else:
@@ -73,8 +73,12 @@ try:
             finally: os.close(fd)
         try:
             with open('/out/stdout','wb') as out, open('/out/stderr','wb') as err:
-                p=subprocess.Popen(['/bin/sh','-c',a['command']],cwd='/proc/self/fd/'+str(cwd_fd),pass_fds=(cwd_fd,),stdin=subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
-                try: r['exit_code']=p.wait(timeout=timeout)
+                command=['/bin/sh','-c',a['command']] if name=='shell' else a['command']
+                p=subprocess.Popen(command,cwd='/proc/self/fd/'+str(cwd_fd),pass_fds=(cwd_fd,),stdin=subprocess.PIPE if name=='process_exec' else subprocess.DEVNULL,stdout=out,stderr=err,start_new_session=True)
+                try:
+                    if name=='process_exec':
+                        p.communicate((json.dumps(a['input'])+'\n').encode('utf-8'),timeout=timeout);r['exit_code']=p.returncode
+                    else:r['exit_code']=p.wait(timeout=timeout)
                 except subprocess.TimeoutExpired:
                     r['timed_out']=True
                     os.killpg(p.pid,signal.SIGTERM)
@@ -85,6 +89,13 @@ try:
                 path='/out/'+field;size=os.stat(path).st_size;r['total_bytes']+=size
                 with open(path,'rb') as stream:r[field]=stream.read(VISIBLE).decode('utf-8','replace')
                 r['truncated']=r['truncated'] or size>VISIBLE
+            if name=='process_exec' and r['exit_code']==0:
+                size=os.stat('/out/stdout').st_size
+                if size>65536:r['error']={'code':'PROCESS_OUTPUT_TOO_LARGE','message':'process completed; JSON output exceeds 64 KiB; it was not retried','status':400,'retryable':False}
+                else:
+                    try:
+                        with open('/out/stdout','rb') as stream:r['data']=json.loads(stream.read().decode('utf-8'))
+                    except Exception:r['error']={'code':'PROCESS_OUTPUT_INVALID','message':'process completed; stdout is not valid JSON; it was not retried','status':400,'retryable':False}
         finally:os.close(cwd_fd)
     elif name=='read_file':
         data=read(a['path']);

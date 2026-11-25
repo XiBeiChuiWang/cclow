@@ -14475,7 +14475,8 @@
             "items": {
               "type": "string"
             },
-            "type": "array"
+            "type": "array",
+            "description": "Absent: all tenant process tools; []: none. New Run snapshots pin definitions."
           },
           "skill_names": {
             "items": {
@@ -15447,7 +15448,8 @@
           "command",
           "environment_id"
         ],
-        "type": "object"
+        "type": "object",
+        "description": "Pinned container argv with object JSON stdin and one JSON stdout value (max 64 KiB), local schema references only. Execution/secret policy comes from same-tenant environment_id."
       },
       "ProcessTool": {
         "additionalProperties": false,

@@ -55,13 +55,23 @@ func (c *Config) resolveExecution(t Tenant, a Agent) (*core.ExecutionConfig, err
 				continue
 			}
 			found = true
-			if cli.EnvironmentID != "" && cli.EnvironmentID != a.EnvironmentID {
+			expectedEnvironment := a.EnvironmentID
+			if expectedEnvironment == "" {
+				expectedEnvironment = "default"
+			}
+			if cli.EnvironmentID != "" && cli.EnvironmentID != expectedEnvironment {
 				return nil, fmt.Errorf("CLI binding environment mismatch")
 			}
 			for k, v := range cli.EnvRefs {
+				if previous, ok := copy.CLIEnv[k]; ok && previous != v {
+					return nil, fmt.Errorf("conflicting CLI secret environment names")
+				}
 				copy.CLIEnv[k] = v
 			}
 			for k, v := range cli.Mounts {
+				if previous, ok := copy.CLIMounts[k]; ok && previous != v {
+					return nil, fmt.Errorf("conflicting CLI mount targets")
+				}
 				copy.CLIMounts[k] = v
 			}
 		}

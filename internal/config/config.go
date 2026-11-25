@@ -139,7 +139,7 @@ func Parse(raw []byte) (*Config, error) {
 		models := map[string]bool{}
 		for mi := range t.Models {
 			m := &t.Models[mi]
-			if !validID(m.ID) || models[m.ID] || m.ModelID == "" || !validSecretRef(m.APIKeyEnv) {
+			if !validID(m.ID) || models[m.ID] || m.ModelID == "" || !validSecretRef(m.APIKeyEnv) || c.deploymentReferences()[m.APIKeyEnv] {
 				return nil, fmt.Errorf("invalid or duplicate model configuration")
 			}
 			models[m.ID] = true
@@ -273,6 +273,9 @@ func Parse(raw []byte) (*Config, error) {
 			}
 		}
 	}
+	if err := c.validateProcesses(); err != nil {
+		return nil, err
+	}
 	if err := c.validateExecution(); err != nil {
 		return nil, err
 	}
@@ -352,7 +355,11 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 					if err != nil {
 						return core.AgentConfig{}, err
 					}
-					resolved := core.AgentConfig{BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
+					processes, err := resolveProcesses(t, a)
+					if err != nil {
+						return core.AgentConfig{}, err
+					}
+					resolved := core.AgentConfig{ProcessTools: processes, CLICommands: resolveCLICommands(t, a), BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
 					raw, _ := json.Marshal(resolved)
 					sum := sha256.Sum256(raw)
 					resolved.Version = hex.EncodeToString(sum[:])
@@ -383,27 +390,39 @@ func (c *Config) validateExecution() error {
 	if e := c.validateExtensions(); e != nil {
 		return e
 	}
-	reserved := map[string]bool{c.Database.DSNEnv: true}
+	reserved := c.deploymentReferences()
 	for _, key := range c.AccessKeys {
 		reserved[key.KeyEnv] = true
 	}
 	for _, t := range c.Tenants {
 		for _, m := range t.Models {
-			reserved[m.APIKeyEnv] = true
+			if !strings.HasPrefix(m.APIKeyEnv, "secret:") {
+				reserved[m.APIKeyEnv] = true
+			}
 		}
 		for _, e := range t.WebhookEndpoints {
-			reserved[e.SigningKeyEnv] = true
+			if !strings.HasPrefix(e.SigningKeyEnv, "secret:") {
+				reserved[e.SigningKeyEnv] = true
+			}
 		}
 		for _, b := range t.Bindings {
 			if b.Webhook != nil {
 				for _, ref := range b.Webhook.Keys {
-					reserved[ref] = true
+					if !strings.HasPrefix(ref, "secret:") {
+						reserved[ref] = true
+					}
 				}
 			}
 			if b.Feishu != nil {
-				reserved[b.Feishu.AppSecretEnv] = true
-				reserved[b.Feishu.VerificationTokenEnv] = true
-				reserved[b.Feishu.EncryptKeyEnv] = true
+				if !strings.HasPrefix(b.Feishu.AppSecretEnv, "secret:") {
+					reserved[b.Feishu.AppSecretEnv] = true
+				}
+				if !strings.HasPrefix(b.Feishu.VerificationTokenEnv, "secret:") {
+					reserved[b.Feishu.VerificationTokenEnv] = true
+				}
+				if !strings.HasPrefix(b.Feishu.EncryptKeyEnv, "secret:") {
+					reserved[b.Feishu.EncryptKeyEnv] = true
+				}
 			}
 		}
 	}
@@ -422,9 +441,25 @@ func (c *Config) validateExecution() error {
 			policies = append(policies, &c.Tenants[i].Environments[j].ExecutionConfig)
 		}
 		for _, a := range c.Tenants[i].Agents {
-			if _, e := c.resolveExecution(c.Tenants[i], a); e != nil {
+			x, e := c.resolveExecution(c.Tenants[i], a)
+			if e != nil {
 				return e
 			}
+			if x != nil {
+				policies = append(policies, x)
+			}
+		}
+		for _, cli := range c.Tenants[i].CLIBindings {
+			environment, e := environmentProfile(c.Tenants[i], cli.EnvironmentID)
+			if e != nil {
+				return e
+			}
+			raw, _ := json.Marshal(environment)
+			copy := new(core.ExecutionConfig)
+			json.Unmarshal(raw, copy)
+			copy.CLIEnv = cli.EnvRefs
+			copy.CLIMounts = cli.Mounts
+			policies = append(policies, copy)
 		}
 		for _, s := range c.Tenants[i].MCPServers {
 			policies = append(policies, s.Execution)

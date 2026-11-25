@@ -8,7 +8,13 @@ import (
 )
 
 func ensureWorkspace(ctx context.Context, tx *sql.Tx, cfg core.AgentConfig, conversation string) error {
-	if cfg.Execution == nil {
+	hasWorkspace := cfg.Execution != nil || len(cfg.ProcessTools) > 0
+	for _, server := range cfg.MCPServers {
+		if server.Transport == "stdio" {
+			hasWorkspace = true
+		}
+	}
+	if !hasWorkspace {
 		return nil
 	}
 	at := now()

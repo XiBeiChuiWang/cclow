@@ -64,6 +64,10 @@ func (b *Builder) Plan(cfg core.AgentConfig, state core.ContextState, tools []co
 	model := normalizedModel(cfg.Model)
 	out.Request = core.ModelRequest{TenantID: cfg.TenantID, Config: model, Tools: tools, Messages: []core.ModelMessage{}}
 	system := cfg.SystemPrompt
+	if len(cfg.CLICommands) > 0 {
+		manifest, _ := json.Marshal(cfg.CLICommands)
+		system += "\n\nConfigured CLI entrypoints inside the execution environment (use shell; business authorization is enforced by each CLI):\n" + string(manifest)
+	}
 	if index := skills.Index(cfg.Skills); index != "" {
 		system += "\n\n" + index
 	}

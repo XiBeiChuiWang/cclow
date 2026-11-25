@@ -139,3 +139,21 @@ func TestInvalidContextBudgetAndSummaryModelRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIBindingSecretsCannotExposeDeploymentOrModelCredentials(t *testing.T) {
+	image := "python@sha256:" + strings.Repeat("a", 64)
+	base := strings.Replace(valid, `"id":"tenant_a",`, `"id":"tenant_a","environments":[{"id":"python","image":"`+image+`"}],"cli_bindings":[{"id":"lark","environment_id":"python","command":["/usr/local/bin/lark"],"env_refs":{"CLI_TOKEN":"CLI_KEY"}}],`, 1)
+	base = strings.Replace(base, `"id":"agent_a",`, `"id":"agent_a","environment_id":"python","cli_binding_ids":["lark"],`, 1)
+	if _, e := load(t, base); e != nil {
+		t.Fatal(e)
+	}
+	for _, ref := range []string{"MODEL_KEY", "APP_KEY", "TEST_DSN", "MASTER", "PLATFORM"} {
+		t.Run(ref, func(t *testing.T) {
+			body := strings.Replace(base, `"database":`, `"master_key_env":"MASTER","platform_key_env":"PLATFORM","database":`, 1)
+			body = strings.Replace(body, `"CLI_KEY"`, `"`+ref+`"`, 1)
+			if _, e := load(t, body); e == nil {
+				t.Fatal("CLI binding exposed reserved credential", ref)
+			}
+		})
+	}
+}

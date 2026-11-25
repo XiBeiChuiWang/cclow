@@ -22,6 +22,7 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/httpapi"
 	"github.com/XiBeiChuiWang/cclow/internal/mcpclient"
 	"github.com/XiBeiChuiWang/cclow/internal/model"
+	"github.com/XiBeiChuiWang/cclow/internal/processtool"
 	"github.com/XiBeiChuiWang/cclow/internal/retrieval"
 	"github.com/XiBeiChuiWang/cclow/internal/skills"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
@@ -87,6 +88,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		return fmt.Errorf("artifact storage setup failed")
 	}
 	var tools core.ToolExecutor
+	var dockerExecutor *environment.Docker
 	{
 		docker, err := environment.NewDocker(environment.Options{Secrets: manager.Secrets, Artifacts: files, DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket})
 		if err != nil {
@@ -104,6 +106,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 			}
 		}
 		tools = docker
+		dockerExecutor = docker
 	}
 	registry, err := skills.NewRegistry(cfg.Environment.DataRoot)
 	if err != nil {
@@ -114,7 +117,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		return err
 	}
 	defer mcpManager.Close()
-	router := toolrouter.New(tools, registry, mcpManager, retrieval.NewTools(retrieval.NewHTTP(nil).WithSecrets(manager.Secrets)))
+	router := toolrouter.New(tools, processtool.New(dockerExecutor), registry, mcpManager, retrieval.NewTools(retrieval.NewHTTP(nil).WithSecrets(manager.Secrets)))
 	for _, tenant := range cfg.Tenants {
 		for _, binding := range tenant.Bindings {
 			for _, id := range append([]string{binding.AgentID}, binding.AllowedAgentIDs...) {

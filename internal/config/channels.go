@@ -8,13 +8,15 @@ import (
 )
 
 func (c *Config) validateChannels() error {
-	reserved := map[string]bool{c.Database.DSNEnv: true}
+	reserved := c.deploymentReferences()
 	for _, k := range c.AccessKeys {
 		reserved[k.KeyEnv] = true
 	}
 	for _, t := range c.Tenants {
 		for _, m := range t.Models {
-			reserved[m.APIKeyEnv] = true
+			if !strings.HasPrefix(m.APIKeyEnv, "secret:") {
+				reserved[m.APIKeyEnv] = true
+			}
 		}
 	}
 	validRef := func(v string) bool { return validSecretRef(v) && !reserved[v] }

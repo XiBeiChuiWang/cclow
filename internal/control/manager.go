@@ -65,6 +65,16 @@ func New(ctx context.Context, s *storemysql.Store, cfg *config.Config) (*Manager
 				}
 			}
 		}
+		for _, profile := range t.Environments {
+			for _, ref := range profile.CLIEnv {
+				m.allow(t.ID, "cli", ref)
+			}
+		}
+		for _, cli := range t.CLIBindings {
+			for _, ref := range cli.EnvRefs {
+				m.allow(t.ID, "cli", ref)
+			}
+		}
 		for _, source := range t.KnowledgeSources {
 			m.allow(t.ID, "retrieval", source.APIKeyEnv)
 		}

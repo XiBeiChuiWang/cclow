@@ -32,6 +32,19 @@ func (*Docker) Definitions(cfg core.AgentConfig) []core.ToolDefinition {
 	return out
 }
 func validateCall(call core.ToolCall) error {
+	if call.Name == "process_exec" {
+		var request core.ProcessRequest
+		if len(call.Arguments) > 1<<20 || json.Unmarshal([]byte(call.Arguments), &request) != nil || len(request.Command) == 0 || len(request.Command) > 64 || !strings.HasPrefix(request.Command[0], "/") || len(request.Input) == 0 || !json.Valid(request.Input) {
+			return fmt.Errorf("invalid process request")
+		}
+		for _, a := range request.Command {
+			if strings.ContainsRune(a, 0) || len(a) > 65536 {
+				return fmt.Errorf("invalid process argument")
+			}
+		}
+		return nil
+	}
+
 	var schema map[string]any
 	for _, d := range (*Docker)(nil).Definitions(core.AgentConfig{Execution: &core.ExecutionConfig{}}) {
 		if d.Name == call.Name {

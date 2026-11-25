@@ -24,7 +24,7 @@ func (d *Docker) importArtifacts(ctx context.Context, v core.ToolInvocation, cfg
 		outputs = append(outputs, struct{ path, kind, filename string }{"artifact", "published", metadata.Filename})
 	}
 	if result.Truncated {
-		if v.ToolCall.Name == "shell" {
+		if v.ToolCall.Name == "shell" || v.ToolCall.Name == "process_exec" {
 			for _, field := range []string{"stdout", "stderr"} {
 				outputs = append(outputs, struct{ path, kind, filename string }{field, "log-" + field, field + ".txt"})
 			}

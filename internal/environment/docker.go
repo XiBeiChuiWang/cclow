@@ -293,7 +293,9 @@ func (d *Docker) containerDefinition(ctx context.Context, v core.ToolInvocation,
 		env = append(env, key+"="+credential.Value)
 	}
 	var args map[string]any
-	_ = json.Unmarshal([]byte(v.ToolCall.Arguments), &args)
+	decoder := json.NewDecoder(strings.NewReader(v.ToolCall.Arguments))
+	decoder.UseNumber()
+	_ = decoder.Decode(&args)
 	payload, _ := json.Marshal(map[string]any{"name": v.ToolCall.Name, "arguments": args, "timeout_seconds": x.TimeoutSeconds})
 	network := x.Network
 	if network == "" {
