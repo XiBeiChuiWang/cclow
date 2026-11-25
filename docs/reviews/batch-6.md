@@ -161,3 +161,10 @@ Assessment: Ready with fixes. Reviewer did not rerun tests; supplied candidate l
 ## 延后小项
 
 - Final: minor (deferred): none.
+
+## 发布记录
+
+实现分支 `codex/agent-core` 已发布，草稿 [PR #1](https://github.com/XiBeiChuiWang/cclow/pull/1) 以 `master` 为目标。GitHub 首次运行在 MySQL 服务启动时失败，尚未执行测试；Actions runner 不按 shell 规则处理单引号，已改为双引号。PR 的实时检查状态为远程验收依据。
+
+
+- Final: Ruling: CI runs on PR changes and master pushes, with runner-compatible double-quoted MySQL health command — verify actual remote execution and avoid duplicate private-runner work — feature branches without a PR have no automatic run until opened as a PR.
