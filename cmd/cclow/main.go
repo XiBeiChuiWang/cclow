@@ -65,6 +65,17 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	if e = store.Migrate(startup); e != nil {
 		return fmt.Errorf("database migration failed")
 	}
+	for _, credential := range resolver.BootstrapCredentials() {
+		if e = store.EnsureCredential(startup, credential); e != nil {
+			return fmt.Errorf("credential bootstrap failed")
+		}
+	}
+	resolver.UseRepository(store)
+	if cfg.PlatformKeyEnv != "" {
+		if e = resolver.SetPlatformKey(os.Getenv(cfg.PlatformKeyEnv)); e != nil {
+			return e
+		}
+	}
 	files, err := artifact.NewLocal(cfg.Environment.DataRoot)
 	if err != nil {
 		return fmt.Errorf("artifact storage setup failed")

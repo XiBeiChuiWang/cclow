@@ -185,3 +185,33 @@ CREATE TABLE IF NOT EXISTS protocol_event_receipts (
  run_id VARCHAR(96) NOT NULL,
  PRIMARY KEY (tenant_id,binding_id,event_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS control_tenant_locks (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS control_resources (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ kind VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ version BIGINT NOT NULL,
+ data JSON NOT NULL,
+ private_value MEDIUMBLOB NULL,
+ PRIMARY KEY(tenant_id,kind,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS control_revisions (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ kind VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ resource_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ version BIGINT NOT NULL,
+ data JSON NOT NULL,
+ private_value MEDIUMBLOB NULL,
+ PRIMARY KEY(tenant_id,id), UNIQUE KEY resource_version(tenant_id,kind,resource_id,version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS access_credentials (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ digest BINARY(32) NOT NULL,
+ data JSON NOT NULL,
+ private_value MEDIUMBLOB NULL,
+ PRIMARY KEY(tenant_id,id), UNIQUE KEY credential_digest(digest)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

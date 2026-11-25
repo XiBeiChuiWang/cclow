@@ -15,6 +15,7 @@ import (
 )
 
 type AccessKey struct {
+	Purpose           string   `json:"purpose,omitempty"`
 	TenantID          string   `json:"tenant_id"`
 	SubjectID         string   `json:"subject_id"`
 	KeyEnv            string   `json:"key_env"`
@@ -61,6 +62,8 @@ type Tenant struct {
 	Bindings         []Binding              `json:"bindings"`
 }
 type Config struct {
+	PlatformKeyEnv string             `json:"platform_key_env,omitempty"`
+	MasterKeyEnv   string             `json:"master_key_env,omitempty"`
 	BuiltinSkills  []core.SkillSource `json:"builtin_skills,omitempty"`
 	skillsPrepared bool
 	Environment    Environment `json:"environment,omitempty"`
