@@ -16,6 +16,7 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/delivery"
 	"github.com/XiBeiChuiWang/cclow/internal/environment"
 	"github.com/XiBeiChuiWang/cclow/internal/httpapi"
 	"github.com/XiBeiChuiWang/cclow/internal/mcpclient"
@@ -107,6 +108,15 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	}
 	runtime := agent.New(store, model.New(nil), agent.Options{Tools: router, MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
 	runtime.Start(ctx)
+	deliveries := delivery.NewWorker(store, delivery.NewSender(nil), delivery.Options{Enabled: func(v core.DeliveryClaim) bool {
+		return cfg.DeliveryEnabled(v.TenantID, v.BindingID, v.TargetKind, v.EndpointID)
+	}})
+	deliveries.Start(ctx)
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = deliveries.Close(closeCtx)
+	}()
 	var opts []hzconfig.Option
 	if listener != nil {
 		opts = append(opts, server.WithListener(listener))
@@ -122,10 +132,14 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	defer stop()
 	// Stop computation and close subscriptions before draining HTTP streams. Durable runs remain recoverable.
 	runtimeErr := runtime.Close(shutdown)
+	deliveryErr := deliveries.Close(shutdown)
 	httpErr := h.Shutdown(shutdown)
 	_ = h.Engine.Close()
 	if e != nil {
 		return fmt.Errorf("HTTP listener stopped: %w", e)
+	}
+	if deliveryErr != nil {
+		return fmt.Errorf("delivery shutdown timed out")
 	}
 	if runtimeErr != nil {
 		return fmt.Errorf("runtime shutdown timed out")
