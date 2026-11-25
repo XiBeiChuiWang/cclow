@@ -211,7 +211,11 @@ func (a *api) snapshot(ctx context.Context, c *app.RequestContext, p core.Princi
 }
 func (a *api) catalog(_ context.Context, c *app.RequestContext, p core.Principal) error {
 	items := []map[string]any{}
-	for _, t := range a.cfg.Tenants {
+	live, e := a.cfg.Current()
+	if e != nil {
+		return e
+	}
+	for _, t := range live.Tenants {
 		if t.ID != p.TenantID {
 			continue
 		}
@@ -247,7 +251,11 @@ func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) e
 	if a.artifacts != nil {
 		features = append(features, "artifacts")
 	}
-	for _, t := range a.cfg.Tenants {
+	live, e := a.cfg.Current()
+	if e != nil {
+		return e
+	}
+	for _, t := range live.Tenants {
 		if t.ID == p.TenantID && len(t.SkillPackages) > 0 {
 			features = append(features, "skills")
 		}

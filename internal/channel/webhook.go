@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	"github.com/XiBeiChuiWang/cclow/internal/webhook"
 	"io"
 	"net/http"
-	"os"
 	"time"
 )
 
@@ -21,7 +21,8 @@ func (s *Service) Webhook(ctx context.Context, bindingID string, headers http.He
 	if binding.Webhook != nil {
 		ref = binding.Webhook.Keys[headers.Get("X-Cclow-Key-Id")]
 	}
-	if ref == "" || !webhook.VerifyIngress(bindingID, headers.Get("X-Cclow-Timestamp"), headers.Get("X-Cclow-Event-Id"), headers.Get("X-Cclow-Signature"), raw, os.Getenv(ref), time.Now()) {
+	credential, secretErr := secret.Resolve(ctx, s.secrets, tenant.ID, "webhook", ref)
+	if secretErr != nil || ref == "" || !webhook.VerifyIngress(bindingID, headers.Get("X-Cclow-Timestamp"), headers.Get("X-Cclow-Event-Id"), headers.Get("X-Cclow-Signature"), raw, credential.Value, time.Now()) {
 		return core.Run{}, false, authError()
 	}
 	var envelope Envelope

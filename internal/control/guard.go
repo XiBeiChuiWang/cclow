@@ -1,0 +1,29 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/XiBeiChuiWang/cclow/internal/core"
+)
+
+// Guard checks live stops without replacing the Run's pinned definition.
+func (m *Manager) Guard(ctx context.Context, cfg core.AgentConfig) error {
+	enabled, e := m.Store.TenantEnabled(ctx, cfg.TenantID)
+	if e != nil {
+		return e
+	}
+	if !enabled {
+		return core.Conflict("TENANT_DISABLED", "tenant no longer accepts execution")
+	}
+	r, e := m.Store.GetResource(ctx, cfg.TenantID, "channel-bindings", cfg.BindingID)
+	if e != nil {
+		return e
+	}
+	var binding struct {
+		Disabled bool `json:"disabled"`
+	}
+	if json.Unmarshal(r.Body, &binding) != nil || r.Retired || binding.Disabled {
+		return core.Conflict("BINDING_DISABLED", "channel binding no longer accepts execution")
+	}
+	return nil
+}

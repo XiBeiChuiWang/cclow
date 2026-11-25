@@ -47,8 +47,8 @@ type AccessCredential struct {
 	TenantID          string     `json:"tenant_id"`
 	SubjectID         string     `json:"subject_id"`
 	Purpose           string     `json:"purpose"`
-	AllowedAgentIDs   []string   `json:"allowed_agent_ids,omitempty"`
-	AllowedBindingIDs []string   `json:"allowed_binding_ids,omitempty"`
+	AllowedAgentIDs   []string   `json:"allowed_agent_ids"`
+	AllowedBindingIDs []string   `json:"allowed_binding_ids"`
 	CreatedAt         time.Time  `json:"created_at"`
 	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
 	RevokedAt         *time.Time `json:"revoked_at,omitempty"`
@@ -74,4 +74,31 @@ func Precondition(missing bool) *Error {
 }
 func Forbidden() *Error {
 	return &Error{Code: "FORBIDDEN", Message: "credential purpose does not allow this operation", HTTPStatus: 403}
+}
+
+type CallScope struct {
+	RunID        string `json:"run_id,omitempty"`
+	AttemptID    string `json:"attempt_id,omitempty"`
+	InvocationID string `json:"invocation_id,omitempty"`
+	OperationID  string `json:"operation_id,omitempty"`
+	DeliveryID   string `json:"delivery_id,omitempty"`
+}
+type callScopeKey struct{}
+
+func WithCallScope(ctx context.Context, s CallScope) context.Context {
+	return context.WithValue(ctx, callScopeKey{}, s)
+}
+func CurrentCallScope(ctx context.Context) CallScope {
+	s, _ := ctx.Value(callScopeKey{}).(CallScope)
+	return s
+}
+
+type SecretUse struct {
+	ID        string    `json:"id"`
+	TenantID  string    `json:"tenant_id"`
+	Purpose   string    `json:"purpose"`
+	Reference string    `json:"reference"`
+	Version   string    `json:"secret_version_id"`
+	Scope     CallScope `json:"scope"`
+	CreatedAt time.Time `json:"created_at"`
 }

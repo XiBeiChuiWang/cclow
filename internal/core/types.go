@@ -175,6 +175,7 @@ type ModelMessage struct {
 	ToolCallID       string     `json:"tool_call_id,omitempty"`
 }
 type ModelRequest struct {
+	TenantID string           `json:"tenant_id,omitempty"`
 	Purpose  string           `json:"purpose,omitempty"`
 	Config   ModelConfig      `json:"config"`
 	Messages []ModelMessage   `json:"messages"`

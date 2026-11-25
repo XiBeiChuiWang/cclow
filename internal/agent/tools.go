@@ -39,7 +39,13 @@ func (r *Runtime) settleTools(ctx context.Context, claim core.ClaimedRun, stop, 
 				return executionUnknown()
 			}
 			if !v.StartAuthorized {
-				if err = r.options.Tools.Prepare(ctx, v, claim.Config); err != nil {
+				if r.options.Guard != nil {
+					err = r.options.Guard(ctx, claim.Config)
+				}
+				if err == nil {
+					err = r.options.Tools.Prepare(core.WithCallScope(ctx, core.CallScope{RunID: claim.Run.ID, InvocationID: v.ID}), v, claim.Config)
+				}
+				if err != nil {
 					if r.ctx.Err() != nil || lost() {
 						return err
 					}
@@ -68,7 +74,12 @@ func (r *Runtime) settleTools(ctx context.Context, claim core.ClaimedRun, stop, 
 				}
 				// Only this owner has first-start authority. Recovered copies have StartAuthorized=true.
 			}
-			result, err = r.options.Tools.Execute(ctx, v, claim.Config)
+			if !v.StartAuthorized && r.options.Guard != nil {
+				if e := r.options.Guard(ctx, claim.Config); e != nil {
+					return executionUnknown()
+				}
+			}
+			result, err = r.options.Tools.Execute(core.WithCallScope(ctx, core.CallScope{RunID: claim.Run.ID, InvocationID: v.ID}), v, claim.Config)
 			if r.ctx.Err() != nil || lost() {
 				return context.Canceled
 			}

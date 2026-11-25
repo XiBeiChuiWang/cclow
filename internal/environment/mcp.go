@@ -32,7 +32,7 @@ func (d *Docker) MCPCommand(ctx context.Context, tenant, conversation string, s 
 	}
 	v := core.ToolInvocation{TenantID: tenant, ConversationID: conversation, RunID: "mcp-session", ID: core.NewID("mcp"), ToolCall: core.ToolCall{Name: s.ID, Arguments: `{}`}}
 	cfg := core.AgentConfig{TenantID: tenant, Execution: s.Execution}
-	definition, e := d.containerDefinition(v, cfg)
+	definition, e := d.containerDefinition(ctx, v, cfg)
 	if e != nil {
 		return nil, nil, e
 	}

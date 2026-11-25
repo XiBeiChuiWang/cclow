@@ -215,3 +215,9 @@ CREATE TABLE IF NOT EXISTS access_credentials (
  private_value MEDIUMBLOB NULL,
  PRIMARY KEY(tenant_id,id), UNIQUE KEY credential_digest(digest)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS secret_uses (
+ order_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ data JSON NOT NULL,
+ KEY tenant_uses(tenant_id,order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

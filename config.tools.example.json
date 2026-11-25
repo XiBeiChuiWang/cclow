@@ -73,5 +73,7 @@
     {
       "path": "./examples/skills/reports"
     }
-  ]
+  ],
+  "platform_key_env": "CCLOW_PLATFORM_KEY",
+  "master_key_env": "CCLOW_MASTER_KEY"
 }

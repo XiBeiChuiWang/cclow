@@ -14,7 +14,7 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/environment"
 )
 
-func realEnvironment(t *testing.T) (*environment.Docker, core.AgentConfig) {
+func realEnvironment(t *testing.T, resolvers ...core.SecretResolver) (*environment.Docker, core.AgentConfig) {
 	t.Helper()
 	socket := os.Getenv("CCLOW_TEST_DOCKER_SOCKET")
 	if socket == "" {
@@ -32,7 +32,11 @@ func realEnvironment(t *testing.T) (*environment.Docker, core.AgentConfig) {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { os.RemoveAll(root) })
-	env, e := environment.NewDocker(environment.Options{DataRoot: root, Socket: socket})
+	var resolver core.SecretResolver
+	if len(resolvers) > 0 {
+		resolver = resolvers[0]
+	}
+	env, e := environment.NewDocker(environment.Options{DataRoot: root, Socket: socket, Secrets: resolver})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -152,5 +156,32 @@ func TestRealDockerPublishedArtifactSurvivesWorkspaceMutation(t *testing.T) {
 	raw, e := io.ReadAll(file)
 	if e != nil || string(raw) != "original" {
 		t.Fatal("published bytes changed", string(raw), e)
+	}
+}
+
+type credentialFunc func(context.Context, string, string, string) (core.SecretValue, error)
+
+func (f credentialFunc) ResolveSecret(ctx context.Context, tenant, purpose, reference string) (core.SecretValue, error) {
+	return f(ctx, tenant, purpose, reference)
+}
+func TestRealDockerRevokedPreparedCredentialCannotStart(t *testing.T) {
+	active := true
+	resolver := credentialFunc(func(context.Context, string, string, string) (core.SecretValue, error) {
+		if !active {
+			return core.SecretValue{}, core.Forbidden()
+		}
+		return core.SecretValue{Value: "cli-value", Version: "v1"}, nil
+	})
+	env, cfg := realEnvironment(t, resolver)
+	cfg.Execution.CLIEnv = map[string]string{"CLI_KEY": "secret:cli"}
+	v := invocation(core.NewID("revoke"), "shell", `{"command":"printf side-effect-started"}`)
+	if e := env.Prepare(t.Context(), v, cfg); e != nil {
+		t.Fatal(e)
+	}
+	defer env.RemoveTask(context.Background(), v, cfg)
+	active = false
+	result, e := env.Execute(t.Context(), v, cfg)
+	if e != nil || result.Error == nil || strings.Contains(result.Stdout, "side-effect-started") {
+		t.Fatalf("revoked prepared task started: result=%+v error=%v", result, e)
 	}
 }

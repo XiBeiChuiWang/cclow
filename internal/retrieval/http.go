@@ -6,16 +6,19 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"time"
 )
 
-type HTTP struct{ client *http.Client }
+type HTTP struct {
+	client  *http.Client
+	secrets core.SecretResolver
+}
 
 func NewHTTP(client *http.Client) *HTTP {
 	c := http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 32, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 10 * time.Second}}
@@ -24,7 +27,7 @@ func NewHTTP(client *http.Client) *HTTP {
 	}
 	c.Timeout = 0
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &HTTP{&c}
+	return &HTTP{client: &c}
 }
 func problem(code, message string, status int, retry bool) error {
 	return &core.Error{Code: code, Message: message, HTTPStatus: status, Stage: "retrieval", Retryable: retry}
@@ -68,8 +71,12 @@ func (h *HTTP) Search(ctx context.Context, r core.RetrievalRequest) (core.Retrie
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	if r.Source.APIKeyEnv != "" {
-		key := os.Getenv(r.Source.APIKeyEnv)
-		if key == "" {
+		credential, secretErr := secret.Resolve(ctx, h.secrets, r.TenantScope, "retrieval", r.Source.APIKeyEnv)
+		key := credential.Value
+		if secretErr != nil {
+			if ctx.Err() != nil {
+				return result, ctx.Err()
+			}
 			return result, problem("RETRIEVAL_AUTH_FAILED", "retrieval credential is unavailable", 502, false)
 		}
 		req.Header.Set("Authorization", "Bearer "+key)
@@ -114,3 +121,5 @@ func (h *HTTP) Search(ctx context.Context, r core.RetrievalRequest) (core.Retrie
 	}
 	return result, nil
 }
+
+func (h *HTTP) WithSecrets(resolver core.SecretResolver) *HTTP { h.secrets = resolver; return h }

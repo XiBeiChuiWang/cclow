@@ -62,7 +62,7 @@ func (b *Builder) Plan(cfg core.AgentConfig, state core.ContextState, tools []co
 		return out, core.Invalid("INVALID_CONTEXT_POLICY", e.Error())
 	}
 	model := normalizedModel(cfg.Model)
-	out.Request = core.ModelRequest{Config: model, Tools: tools, Messages: []core.ModelMessage{}}
+	out.Request = core.ModelRequest{TenantID: cfg.TenantID, Config: model, Tools: tools, Messages: []core.ModelMessage{}}
 	system := cfg.SystemPrompt
 	if index := skills.Index(cfg.Skills); index != "" {
 		system += "\n\n" + index
@@ -133,7 +133,7 @@ func (b *Builder) Plan(cfg core.AgentConfig, state core.ContextState, tools []co
 			candidate = append(candidate, mm)
 		}
 		payload, _ := json.Marshal(map[string]any{"previous_summary": previous, "history": candidate, "focus": state.Focus})
-		req := core.ModelRequest{Purpose: "compaction", Config: summaryModel, Messages: []core.ModelMessage{{Role: "system", Content: systemSummary}, {Role: "user", Content: string(payload)}}}
+		req := core.ModelRequest{TenantID: cfg.TenantID, Purpose: "compaction", Config: summaryModel, Messages: []core.ModelMessage{{Role: "system", Content: systemSummary}, {Role: "user", Content: string(payload)}}}
 		if b.countRequest(req) > summaryModel.ContextWindow-summaryModel.MaxOutputTokens-policy.SafetyTokens {
 			break
 		}

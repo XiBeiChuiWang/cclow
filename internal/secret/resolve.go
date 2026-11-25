@@ -20,7 +20,29 @@ type Resolver struct {
 func NewResolver(r Repository, v *Vault, allowEnv func(string, string, string) bool) *Resolver {
 	return &Resolver{r, v, allowEnv}
 }
-func (r *Resolver) ResolveSecret(ctx context.Context, tenant, purpose, reference string) (core.SecretValue, error) {
+func (r *Resolver) ResolveSecret(ctx context.Context, tenant, purpose, reference string) (value core.SecretValue, err error) {
+	defer func() {
+		scope := core.CurrentCallScope(ctx)
+		if err == nil && (scope.RunID != "" || scope.OperationID != "" || scope.DeliveryID != "") {
+			if recorder, ok := r.repository.(interface {
+				RecordSecretUse(context.Context, core.SecretUse) error
+			}); ok {
+				if e := recorder.RecordSecretUse(ctx, core.SecretUse{TenantID: tenant, Purpose: purpose, Reference: reference, Version: value.Version, Scope: scope}); e != nil {
+					value = core.SecretValue{}
+					err = unavailable()
+				}
+			}
+		}
+	}()
+
+	if status, ok := r.repository.(interface {
+		TenantEnabled(context.Context, string) (bool, error)
+	}); ok {
+		enabled, e := status.TenantEnabled(ctx, tenant)
+		if e != nil || !enabled {
+			return core.SecretValue{}, unavailable()
+		}
+	}
 	if strings.HasPrefix(reference, "secret:") {
 		if r.vault == nil {
 			return core.SecretValue{}, unavailable()

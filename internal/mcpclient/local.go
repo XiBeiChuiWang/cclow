@@ -8,7 +8,7 @@ import (
 )
 
 func (m *Manager) localTransport(cfg core.AgentConfig, conversation string, s core.MCPServer) (mcp.Transport, func(), error) {
-	docker, e := environment.NewDocker(environment.Options{DataRoot: m.options.DataRoot, Socket: m.options.DockerSocket, DockerBinary: m.options.DockerBinary})
+	docker, e := environment.NewDocker(environment.Options{Secrets: m.options.Secrets, DataRoot: m.options.DataRoot, Socket: m.options.DockerSocket, DockerBinary: m.options.DockerBinary})
 	if e != nil {
 		return nil, nil, unavailable()
 	}

@@ -2,7 +2,7 @@
 
 Go + MySQL 的轻量多租户 Agent 服务核心。每个 AI 应用作为独立租户，使用 Hertz 提供接口，计算、持久状态与执行环境分开演进。
 
-目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；已支持本地/远程 MCP 与外部知识检索；已支持飞书 / Webhook 和可靠结果投递；后续接入 Cron 与配置管理。完整范围见[实现状态](docs/implementation-status.md)。
+目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；已支持本地/远程 MCP 与外部知识检索；已支持飞书 / Webhook 和可靠结果投递；已支持持久配置管理与加密 Secret；Cron 和输入文件生命周期正在实现。完整范围见[实现状态](docs/implementation-status.md)。
 
 ## 本地启动
 
@@ -15,6 +15,9 @@ docker compose up -d mysql
 cp config.example.json config.local.json
 export CCLOW_MYSQL_DSN="cclow:${CCLOW_DB_PASSWORD}@tcp(127.0.0.1:3306)/cclow?parseTime=true&loc=UTC"
 export CCLOW_APP_KEY='replace-with-a-random-application-key'
+export CCLOW_PLATFORM_KEY='replace-with-a-random-platform-key'
+# 仅首次生成并妥善保存；后续启动必须复用同一个主密钥。
+export CCLOW_MASTER_KEY="$(openssl rand -base64 32)"
 export DEEPSEEK_API_KEY='your-model-key'
 go run ./cmd/cclow -config config.local.json
 ```
@@ -123,3 +126,11 @@ make test-integration
 默认分支为 `master`。
 
 手工重投失败或阻塞的分段飞书回复时，从首个未确认分段续发；对已全部投递成功的事件主动重投，会重新发送全部分段。飞书入站同时登记 event_id 与 message_id，任一 ID 被复用于不同输入均拒绝。
+
+管理接口沿用同一个 Hertz 服务。部署可配置 `platform_key_env`（平台 P 凭证）和 `master_key_env`（Base64 编码的 32 字节 AES-GCM 主密钥）。现有文件 access_keys 默认 `purpose: "tenant_config"`，应用端应通过平台接口签发 `app_runtime` 凭证；轮换保留 subject_id，撤销及租户禁用在后续认证时立即生效。主密钥不写数据库，需要单独备份。
+
+首次启动把文件资源登记为数据库配置版本，此后数据库版本优先；文件保留部署连接、平台密钥引用和初始配置。配置 API 在 `/v1/config/*`，平台租户和凭证管理在 `/admin/v1/*`。PATCH 使用 `application/merge-patch+json` 和 GET 返回的 `If-Match: "vN"`；写命令带 `Idempotency-Key`。缺少版本返回 428，版本过旧返回 412，合法的幂等重试仍返回第一次结果。DELETE 退役资源；仍有有效依赖时返回 409。
+
+模型、MCP、检索、CLI 和渠道的凭证字段支持 `secret:<id>`，例如模型 `api_key_env: "secret:deepseek-key"`。通过 `/v1/config/secrets` 写入 `{ "id": "deepseek-key", "purpose": "model", "value": "..." }`；查询只返回用途、版本与掩码。受支持用途是 model、cli、mcp、retrieval、channel、webhook，不可跨租户或跨用途引用。Bootstrap 文件中的环境变量只能在原租户和原用途使用；API 不能读取任意主机环境变量。新任务固定配置版本，实际调用解析当前 Secret；MCP 凭证变化会建立新连接并收尾旧空闲会话。
+
+Skill API 的新来源必须位于 `data_root/tenant-resources/<SHA256(tenant_id)>/` 下，提交相对此目录的路径，不允许符号链接；平台预先维护这些资源目录。CLI 挂载继续使用 `data_root/cli/<SHA256(tenant_id)>/` 内的相对路径。租户默认模型及 default_max_steps/default_max_attempts/default_max_run_seconds/default_context 仅供未显式设置这些字段的 Agent 继承。

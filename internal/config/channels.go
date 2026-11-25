@@ -17,7 +17,7 @@ func (c *Config) validateChannels() error {
 			reserved[m.APIKeyEnv] = true
 		}
 	}
-	validRef := func(v string) bool { return validEnvName(v) && !reserved[v] }
+	validRef := func(v string) bool { return validSecretRef(v) && !reserved[v] }
 	ingress := map[string]bool{}
 	for ti := range c.Tenants {
 		t := &c.Tenants[ti]
@@ -105,7 +105,17 @@ func selectedOutputs(t Tenant, b Binding) []core.WebhookEndpoint {
 
 // LookupIngress does not infer scope from the request body.
 func (c *Config) LookupIngress(id, kind string) (Tenant, Binding, error) {
+	if c.Source != nil {
+		live, e := c.Source()
+		if e != nil {
+			return Tenant{}, Binding{}, e
+		}
+		return live.LookupIngress(id, kind)
+	}
 	for _, t := range c.Tenants {
+		if t.Enabled != nil && !*t.Enabled {
+			continue
+		}
 		for _, b := range t.Bindings {
 			if b.ID == id && b.Kind == kind && !b.Disabled {
 				return t, b, nil
@@ -115,8 +125,12 @@ func (c *Config) LookupIngress(id, kind string) (Tenant, Binding, error) {
 	return Tenant{}, Binding{}, core.NotFound()
 }
 func (c *Config) DeliveryEnabled(tenant, binding, kind, endpoint string) bool {
+	if c.Source != nil {
+		live, e := c.Source()
+		return e == nil && live.DeliveryEnabled(tenant, binding, kind, endpoint)
+	}
 	for _, t := range c.Tenants {
-		if t.ID != tenant {
+		if t.ID != tenant || t.Enabled != nil && !*t.Enabled {
 			continue
 		}
 		for _, b := range t.Bindings {

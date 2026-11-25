@@ -22,14 +22,17 @@ import (
 	"time"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/secret"
 )
 
 type Options struct {
+	Secrets                                 core.SecretResolver
 	Artifacts                               core.ArtifactStore
 	DataRoot, Socket, BaseURL, DockerBinary string
 	Client                                  *http.Client
 }
 type Docker struct {
+	secrets        core.SecretResolver
 	artifacts      core.ArtifactStore
 	root, base     string
 	socket, binary string
@@ -72,7 +75,7 @@ func NewDocker(o Options) (*Docker, error) {
 	if c == nil {
 		c = &http.Client{Timeout: 15 * time.Second}
 	}
-	return &Docker{root: root, base: strings.TrimRight(base, "/"), client: c, artifacts: o.Artifacts, socket: o.Socket, binary: o.DockerBinary}, nil
+	return &Docker{secrets: o.Secrets, root: root, base: strings.TrimRight(base, "/"), client: c, artifacts: o.Artifacts, socket: o.Socket, binary: o.DockerBinary}, nil
 }
 func scoped(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
@@ -212,7 +215,7 @@ func (d *Docker) Prepare(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 	if v.StartAuthorized {
 		return unknown()
 	}
-	definition, e := d.containerDefinition(v, cfg)
+	definition, e := d.containerDefinition(ctx, v, cfg)
 	if e != nil {
 		return e
 	}
@@ -233,7 +236,7 @@ func (d *Docker) Prepare(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 	return nil
 }
 
-func (d *Docker) containerDefinition(v core.ToolInvocation, cfg core.AgentConfig) (map[string]any, error) {
+func (d *Docker) containerDefinition(ctx context.Context, v core.ToolInvocation, cfg core.AgentConfig) (map[string]any, error) {
 	if cfg.Execution == nil || cfg.TenantID != v.TenantID {
 		return nil, core.NotFound()
 	}
@@ -276,11 +279,11 @@ func (d *Docker) containerDefinition(v core.ToolInvocation, cfg core.AgentConfig
 		if key == "" || strings.ContainsAny(key, "=\x00") {
 			return nil, core.Invalid("INVALID_CLI_ENV", "invalid environment name")
 		}
-		secret, ok := os.LookupEnv(x.CLIEnv[key])
-		if !ok {
+		credential, secretErr := secret.Resolve(ctx, d.secrets, v.TenantID, "cli", x.CLIEnv[key])
+		if secretErr != nil {
 			return nil, core.Invalid("CLI_SECRET_UNAVAILABLE", "CLI secret environment reference is unset")
 		}
-		env = append(env, key+"="+secret)
+		env = append(env, key+"="+credential.Value)
 	}
 	var args map[string]any
 	_ = json.Unmarshal([]byte(v.ToolCall.Arguments), &args)
@@ -315,6 +318,13 @@ func (d *Docker) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 	if c.State.Status == "created" {
 		if v.StartAuthorized {
 			return result, unknown()
+		}
+		if cfg.Execution != nil {
+			for _, ref := range cfg.Execution.CLIEnv {
+				if _, e := secret.Resolve(ctx, d.secrets, v.TenantID, "cli", ref); e != nil {
+					return core.ToolResult{ExitCode: 1, Error: core.Invalid("CLI_SECRET_UNAVAILABLE", "CLI credential was revoked before task start"), Stderr: "CLI credential unavailable; task did not start"}, nil
+				}
+			}
 		}
 		status, _, e := d.request(ctx, "POST", "/v1.47/containers/"+taskName(v)+"/start", nil)
 		if e != nil {

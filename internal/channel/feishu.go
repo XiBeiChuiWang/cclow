@@ -10,8 +10,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -119,7 +119,11 @@ func (s *Service) Feishu(ctx context.Context, bindingID string, headers http.Hea
 	if f == nil || len(raw) > 1<<20 {
 		return result, authError()
 	}
-	token := os.Getenv(f.VerificationTokenEnv)
+	credential, secretErr := secret.Resolve(ctx, s.secrets, tenant.ID, "channel", f.VerificationTokenEnv)
+	if secretErr != nil {
+		return result, authError()
+	}
+	token := credential.Value
 	if token == "" {
 		return result, authError()
 	}
@@ -132,7 +136,11 @@ func (s *Service) Feishu(ctx context.Context, bindingID string, headers http.Hea
 		return result, core.Invalid("INVALID_CHANNEL_INPUT", "invalid Feishu event JSON")
 	}
 	if f.EncryptKeyEnv != "" {
-		encryptKey := os.Getenv(f.EncryptKeyEnv)
+		credential, secretErr := secret.Resolve(ctx, s.secrets, tenant.ID, "channel", f.EncryptKeyEnv)
+		if secretErr != nil {
+			return result, authError()
+		}
+		encryptKey := credential.Value
 		if encryptKey == "" || wrapper.Encrypt == "" {
 			return result, authError()
 		}

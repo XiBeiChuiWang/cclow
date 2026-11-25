@@ -13,20 +13,25 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
 	"github.com/XiBeiChuiWang/cclow/internal/channel"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
+	"github.com/XiBeiChuiWang/cclow/internal/control"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	hzconfig "github.com/cloudwego/hertz/pkg/common/config"
 	"github.com/cloudwego/hertz/pkg/network/standard"
+	"os"
 )
 
 type api struct {
-	channels  *channel.Service
-	artifacts core.ArtifactStore
-	store     core.Store
-	runtime   *agent.Runtime
-	resolver  core.IdentityResolver
-	cfg       *config.Config
+	control    *control.Manager
+	controlErr error
+	channels   *channel.Service
+	artifacts  core.ArtifactStore
+	store      core.Store
+	runtime    *agent.Runtime
+	resolver   core.IdentityResolver
+	cfg        *config.Config
 }
 type endpoint func(context.Context, *app.RequestContext, core.Principal) error
 
@@ -38,6 +43,25 @@ func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.R
 	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize(1 << 20), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
 	h := server.New(append(options, opts...)...)
 	a := &api{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts, channels: channel.New(store, cfg)}
+	if sqlStore, ok := store.(*storemysql.Store); ok {
+		a.control, a.controlErr = control.New(context.Background(), sqlStore, cfg)
+		if a.controlErr == nil {
+			cfg.Source = a.control.Source
+			a.channels.WithSecrets(a.control.Secrets)
+			for _, k := range resolver.BootstrapCredentials() {
+				if e := sqlStore.EnsureCredential(context.Background(), k); e != nil {
+					a.controlErr = e
+					break
+				}
+			}
+			resolver.UseRepository(sqlStore)
+			if cfg.PlatformKeyEnv != "" {
+				if e := resolver.SetPlatformKey(os.Getenv(cfg.PlatformKeyEnv)); e != nil {
+					a.controlErr = e
+				}
+			}
+		}
+	}
 	h.Use(func(ctx context.Context, c *app.RequestContext) {
 		id := string(c.Request.Header.Peek("X-Request-ID"))
 		if !safeToken(id, 128) {
@@ -48,6 +72,7 @@ func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.R
 		c.Response.Header.Set("Cache-Control", "no-store")
 		c.Next(ctx)
 	})
+	a.registerControl(h)
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) { writeJSON(c, 200, map[string]string{"status": "ok"}) })
 	h.GET("/readyz", func(ctx context.Context, c *app.RequestContext) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -104,7 +129,18 @@ func (a *api) wrap(fn endpoint) app.HandlerFunc {
 			problem(c, core.Unauthorized())
 			return
 		}
-		p, e := a.resolver.Resolve(ctx, key)
+
+		var p core.Principal
+		var e error
+		purpose := core.PurposeTenantConfig
+		if resolver, ok := a.resolver.(core.PurposeIdentityResolver); ok {
+			p, purpose, e = resolver.ResolveCredential(ctx, key)
+		} else {
+			p, e = a.resolver.Resolve(ctx, key)
+		}
+		if e == nil && !purposeAllows(purpose, string(c.Path()), string(c.Method()), p) {
+			e = core.Forbidden()
+		}
 		if e == nil {
 			e = fn(ctx, c, p)
 		}
@@ -143,3 +179,5 @@ func etag(c *app.RequestContext, v any) bool {
 	}
 	return false
 }
+
+func apicontractBytes() []byte { return apicontract.OpenAPI }

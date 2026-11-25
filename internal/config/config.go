@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -26,6 +27,9 @@ type Database struct {
 	DSNEnv string `json:"dsn_env"`
 }
 type Agent struct {
+	ProcessToolIDs        []string           `json:"process_tool_ids,omitempty"`
+	EnvironmentID         string             `json:"environment_id,omitempty"`
+	CLIBindingIDs         []string           `json:"cli_binding_ids,omitempty"`
 	MCPServerIDs          []string           `json:"mcp_server_ids,omitempty"`
 	KnowledgeSourceIDs    []string           `json:"knowledge_source_ids,omitempty"`
 	Context               core.ContextPolicy `json:"context,omitempty"`
@@ -50,21 +54,33 @@ type Binding struct {
 	AllowedAgentIDs  []string             `json:"allowed_agent_ids,omitempty"`
 }
 type Tenant struct {
-	WebhookEndpoints []core.WebhookEndpoint `json:"webhook_endpoints,omitempty"`
-	MCPServers       []core.MCPServer       `json:"mcp_servers,omitempty"`
-	KnowledgeSources []core.KnowledgeSource `json:"knowledge_sources,omitempty"`
-	Skills           []core.SkillSource     `json:"skills,omitempty"`
-	SkillPackages    []core.SkillPackage    `json:"-"`
-	Execution        *core.ExecutionConfig  `json:"execution,omitempty"`
-	ID               string                 `json:"id"`
-	Models           []core.ModelConfig     `json:"models"`
-	Agents           []Agent                `json:"agents"`
-	Bindings         []Binding              `json:"bindings"`
+	DefaultMaxSteps       int                    `json:"default_max_steps,omitempty"`
+	DefaultMaxAttempts    int                    `json:"default_max_attempts,omitempty"`
+	DefaultMaxRunSeconds  int                    `json:"default_max_run_seconds,omitempty"`
+	DefaultContext        core.ContextPolicy     `json:"default_context,omitempty"`
+	ProcessTools          []core.ProcessTool     `json:"process_tools,omitempty"`
+	Enabled               *bool                  `json:"enabled,omitempty"`
+	Name                  string                 `json:"name,omitempty"`
+	Description           string                 `json:"description,omitempty"`
+	DefaultModelProfileID string                 `json:"default_model_profile_id,omitempty"`
+	Environments          []EnvironmentProfile   `json:"environments,omitempty"`
+	CLIBindings           []CLIBinding           `json:"cli_bindings,omitempty"`
+	WebhookEndpoints      []core.WebhookEndpoint `json:"webhook_endpoints,omitempty"`
+	MCPServers            []core.MCPServer       `json:"mcp_servers,omitempty"`
+	KnowledgeSources      []core.KnowledgeSource `json:"knowledge_sources,omitempty"`
+	Skills                []core.SkillSource     `json:"skills,omitempty"`
+	SkillPackages         []core.SkillPackage    `json:"-"`
+	Execution             *core.ExecutionConfig  `json:"execution,omitempty"`
+	ID                    string                 `json:"id"`
+	Models                []core.ModelConfig     `json:"models"`
+	Agents                []Agent                `json:"agents"`
+	Bindings              []Binding              `json:"bindings"`
 }
 type Config struct {
-	PlatformKeyEnv string             `json:"platform_key_env,omitempty"`
-	MasterKeyEnv   string             `json:"master_key_env,omitempty"`
-	BuiltinSkills  []core.SkillSource `json:"builtin_skills,omitempty"`
+	Source         func() (*Config, error) `json:"-"`
+	PlatformKeyEnv string                  `json:"platform_key_env,omitempty"`
+	MasterKeyEnv   string                  `json:"master_key_env,omitempty"`
+	BuiltinSkills  []core.SkillSource      `json:"builtin_skills,omitempty"`
 	skillsPrepared bool
 	Environment    Environment `json:"environment,omitempty"`
 	Listen         string      `json:"listen,omitempty"`
@@ -81,7 +97,15 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("open configuration: %w", err)
 	}
 	defer f.Close()
-	d := json.NewDecoder(io.LimitReader(f, 4<<20))
+	raw, err := io.ReadAll(io.LimitReader(f, (4<<20)+1))
+	if err != nil || len(raw) > 4<<20 {
+		return nil, fmt.Errorf("configuration is unreadable or too large")
+	}
+	return Parse(raw)
+}
+func Parse(raw []byte) (*Config, error) {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	var err error
 	d.DisallowUnknownFields()
 	var c Config
 	if err = d.Decode(&c); err != nil {
@@ -115,7 +139,7 @@ func Load(path string) (*Config, error) {
 		models := map[string]bool{}
 		for mi := range t.Models {
 			m := &t.Models[mi]
-			if !validID(m.ID) || models[m.ID] || m.ModelID == "" || m.APIKeyEnv == "" {
+			if !validID(m.ID) || models[m.ID] || m.ModelID == "" || !validSecretRef(m.APIKeyEnv) {
 				return nil, fmt.Errorf("invalid or duplicate model configuration")
 			}
 			models[m.ID] = true
@@ -147,9 +171,21 @@ func Load(path string) (*Config, error) {
 				}
 			}
 		}
+		if t.DefaultModelProfileID != "" && !models[t.DefaultModelProfileID] {
+			return nil, fmt.Errorf("unknown tenant default model")
+		}
+		if t.DefaultMaxSteps < 0 || t.DefaultMaxSteps > 1000 || t.DefaultMaxAttempts < 0 || t.DefaultMaxAttempts > 10 || t.DefaultMaxRunSeconds < 0 || t.DefaultMaxRunSeconds > 86400 {
+			return nil, fmt.Errorf("invalid tenant default budgets")
+		}
 		agents := map[string]bool{}
 		for ai := range t.Agents {
 			a := &t.Agents[ai]
+			if a.ModelProfileID == "" {
+				a.ModelProfileID = t.DefaultModelProfileID
+			}
+			if a.Context == (core.ContextPolicy{}) {
+				a.Context = t.DefaultContext
+			}
 			if !validID(a.ID) || agents[a.ID] || !models[a.ModelProfileID] {
 				return nil, fmt.Errorf("invalid agent or model reference")
 			}
@@ -168,13 +204,22 @@ func Load(path string) (*Config, error) {
 			}
 			agents[a.ID] = true
 			if a.MaxSteps == 0 {
-				a.MaxSteps = 24
+				a.MaxSteps = t.DefaultMaxSteps
+				if a.MaxSteps == 0 {
+					a.MaxSteps = 24
+				}
 			}
 			if a.MaxAttempts == 0 {
-				a.MaxAttempts = 3
+				a.MaxAttempts = t.DefaultMaxAttempts
+				if a.MaxAttempts == 0 {
+					a.MaxAttempts = 3
+				}
 			}
 			if a.MaxRunSeconds == 0 {
-				a.MaxRunSeconds = 600
+				a.MaxRunSeconds = t.DefaultMaxRunSeconds
+				if a.MaxRunSeconds == 0 {
+					a.MaxRunSeconds = 600
+				}
 			}
 			if a.MaxSteps < 1 || a.MaxSteps > 1000 || a.MaxAttempts < 1 || a.MaxAttempts > 10 || a.MaxRunSeconds < 1 || a.MaxRunSeconds > 86400 {
 				return nil, fmt.Errorf("invalid agent limits")
@@ -245,8 +290,15 @@ func validID(id string) bool {
 	return true
 }
 func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig, error) {
+	if c.Source != nil {
+		live, e := c.Source()
+		if e != nil {
+			return core.AgentConfig{}, e
+		}
+		return live.Resolve(tenantID, bindingID, agentID)
+	}
 	for _, t := range c.Tenants {
-		if t.ID != tenantID {
+		if t.ID != tenantID || t.Enabled != nil && !*t.Enabled {
 			continue
 		}
 		for _, b := range t.Bindings {
@@ -296,7 +348,11 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 							return core.AgentConfig{}, fmt.Errorf("unknown summary model reference")
 						}
 					}
-					resolved := core.AgentConfig{BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
+					execution, err := c.resolveExecution(t, a)
+					if err != nil {
+						return core.AgentConfig{}, err
+					}
+					resolved := core.AgentConfig{BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
 					raw, _ := json.Marshal(resolved)
 					sum := sha256.Sum256(raw)
 					resolved.Version = hex.EncodeToString(sum[:])
@@ -362,6 +418,14 @@ func (c *Config) validateExecution() error {
 	}
 	for i := range c.Tenants {
 		policies := []*core.ExecutionConfig{c.Tenants[i].Execution}
+		for j := range c.Tenants[i].Environments {
+			policies = append(policies, &c.Tenants[i].Environments[j].ExecutionConfig)
+		}
+		for _, a := range c.Tenants[i].Agents {
+			if _, e := c.resolveExecution(c.Tenants[i], a); e != nil {
+				return e
+			}
+		}
 		for _, s := range c.Tenants[i].MCPServers {
 			policies = append(policies, s.Execution)
 		}
@@ -405,7 +469,7 @@ func (c *Config) validateExecution() error {
 				return fmt.Errorf("invalid execution resource limits")
 			}
 			for name, ref := range x.CLIEnv {
-				if !validEnvName(name) || !validEnvName(ref) || reserved[ref] {
+				if !validEnvName(name) || !validSecretRef(ref) || reserved[ref] {
 					return fmt.Errorf("CLI environment cannot reference platform or model secrets")
 				}
 			}
@@ -440,3 +504,17 @@ func safeCLIPath(v string) bool {
 	}
 	return true
 }
+
+func (c *Config) Current() (*Config, error) {
+	if c.Source != nil {
+		return c.Source()
+	}
+	return c, nil
+}
+func validSecretRef(v string) bool {
+	if strings.HasPrefix(v, "secret:") {
+		return validID(strings.TrimPrefix(v, "secret:"))
+	}
+	return validEnvName(v)
+}
+func ValidID(v string) bool { return validID(v) }

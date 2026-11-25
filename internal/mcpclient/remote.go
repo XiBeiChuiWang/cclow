@@ -2,15 +2,17 @@ package mcpclient
 
 import (
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	"io"
 	"net/http"
-	"os"
 	"time"
 )
 
 type authTransport struct {
-	base http.RoundTripper
-	ref  string
+	secrets core.SecretResolver
+	tenant  string
+	base    http.RoundTripper
+	ref     string
 }
 
 func (t authTransport) CloseIdleConnections() {
@@ -22,11 +24,11 @@ func (t authTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r := req.Clone(req.Context())
 	r.Header = req.Header.Clone()
 	if t.ref != "" {
-		secret := os.Getenv(t.ref)
-		if secret == "" {
+		credential, secretErr := secret.Resolve(req.Context(), t.secrets, t.tenant, "mcp", t.ref)
+		if secretErr != nil {
 			return nil, unavailable()
 		}
-		r.Header.Set("Authorization", "Bearer "+secret)
+		r.Header.Set("Authorization", "Bearer "+credential.Value)
 	}
 	res, e := t.base.RoundTrip(r)
 	if e != nil {
@@ -57,7 +59,7 @@ func (b *boundedBody) Read(p []byte) (int, error) {
 	b.remaining -= int64(n)
 	return n, e
 }
-func (m *Manager) httpClient(s core.MCPServer) *http.Client {
+func (m *Manager) httpClient(tenant string, s core.MCPServer) *http.Client {
 	base := http.RoundTripper(&http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 32, MaxIdleConnsPerHost: 8, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 10 * time.Second})
 	var c http.Client
 	if m.options.HTTPClient != nil {
@@ -67,7 +69,7 @@ func (m *Manager) httpClient(s core.MCPServer) *http.Client {
 		}
 	}
 	c.Timeout = 0
-	c.Transport = authTransport{base: base, ref: s.BearerTokenEnv}
+	c.Transport = authTransport{base: base, ref: s.BearerTokenEnv, secrets: m.options.Secrets, tenant: tenant}
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &c
 }

@@ -13,6 +13,7 @@ import (
 )
 
 type Options struct {
+	Guard         func(context.Context, core.AgentConfig) error
 	TokenCounter  contextbuilder.TokenCounter
 	Tools         core.ToolExecutor
 	MaxActive     int
@@ -115,7 +116,8 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 	if claim.Config.MaxRunSeconds <= 0 {
 		deadline = claim.Run.StartedAt.Add(10 * time.Minute)
 	}
-	ctx, cancel := context.WithDeadline(r.ctx, deadline)
+	runContext := core.WithCallScope(r.ctx, core.CallScope{RunID: claim.Run.ID})
+	ctx, cancel := context.WithDeadline(runContext, deadline)
 	defer cancel()
 	var guardFailed, userCanceled atomic.Bool
 	guardDone := make(chan struct{})
@@ -190,6 +192,12 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 		if ctx.Err() != nil {
 			finish("failed", deadlineError())
 			return
+		}
+		if r.options.Guard != nil {
+			if err = r.options.Guard(ctx, claim.Config); err != nil {
+				finish("failed", core.AsError(err))
+				return
+			}
 		}
 		if claim.Run.Trigger == "compaction" {
 			_, _, err = r.prepareContext(ctx, claim, nil, true, claim.Run.Input.Text())
@@ -289,7 +297,7 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 				}
 				return
 			}
-			response, err := r.provider.Generate(ctx, request, func(delta core.Delta) {
+			response, err := r.provider.Generate(core.WithCallScope(ctx, core.CallScope{RunID: claim.Run.ID, AttemptID: attempt.ID}), request, func(delta core.Delta) {
 				delta.TenantID = claim.Run.TenantID
 				delta.ConversationID = claim.Run.ConversationID
 				delta.RunID = claim.Run.ID

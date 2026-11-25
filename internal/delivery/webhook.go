@@ -4,19 +4,20 @@ import (
 	"bytes"
 	"context"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	"github.com/XiBeiChuiWang/cclow/internal/webhook"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"sync"
 	"time"
 )
 
 type Sender struct {
-	client *http.Client
-	mu     sync.Mutex
-	tokens map[string]feishuToken
+	secrets core.SecretResolver
+	client  *http.Client
+	mu      sync.Mutex
+	tokens  map[string]feishuToken
 }
 
 func NewSender(client *http.Client) *Sender {
@@ -47,6 +48,7 @@ func deliveryError(code, message string, retry bool) *core.Error {
 	return &core.Error{Code: code, Message: message, HTTPStatus: 502, Stage: "delivery", Retryable: retry}
 }
 func (s *Sender) Send(ctx context.Context, claim core.DeliveryClaim) (core.DeliveryOutcome, error) {
+	ctx = core.WithCallScope(ctx, core.CallScope{RunID: claim.RunID, DeliveryID: claim.ID})
 	if claim.Target.Kind == "feishu" {
 		return s.feishu(ctx, claim)
 	}
@@ -54,8 +56,9 @@ func (s *Sender) Send(ctx context.Context, claim core.DeliveryClaim) (core.Deliv
 		return core.DeliveryOutcome{Status: "failed", Error: deliveryError("INVALID_DELIVERY_TARGET", "delivery channel is invalid", false)}, nil
 	}
 	target := claim.Target.Webhook
-	key := os.Getenv(target.SigningKeyEnv)
-	if key == "" {
+	credential, secretErr := secret.Resolve(ctx, s.secrets, claim.TenantID, "webhook", target.SigningKeyEnv)
+	key := credential.Value
+	if secretErr != nil {
 		return core.DeliveryOutcome{Status: "blocked", Error: deliveryError("DELIVERY_CREDENTIAL_UNAVAILABLE", "delivery signing credential is unavailable", false)}, nil
 	}
 	req, e := http.NewRequestWithContext(ctx, "POST", target.URL, bytes.NewReader(claim.Payload))
@@ -89,3 +92,5 @@ func (s *Sender) Send(ctx context.Context, claim core.DeliveryClaim) (core.Deliv
 	}
 	return out, nil
 }
+
+func (s *Sender) WithSecrets(resolver core.SecretResolver) *Sender { s.secrets = resolver; return s }

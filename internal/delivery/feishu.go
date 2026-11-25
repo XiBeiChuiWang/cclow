@@ -7,10 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -50,18 +50,19 @@ func (s *Sender) postFeishu(ctx context.Context, path, token string, body any) (
 	return res.StatusCode, res.Header, raw, nil
 }
 func (s *Sender) getFeishuToken(ctx context.Context, tenant string, f *core.FeishuConfig) (string, string, core.DeliveryOutcome, error) {
-	secret := os.Getenv(f.AppSecretEnv)
-	if secret == "" {
+	credential, secretErr := secret.Resolve(ctx, s.secrets, tenant, "channel", f.AppSecretEnv)
+	appSecret := credential.Value
+	if secretErr != nil {
 		return "", "", core.DeliveryOutcome{Status: "blocked", Error: deliveryError("DELIVERY_CREDENTIAL_UNAVAILABLE", "Feishu application credential is unavailable", false)}, nil
 	}
-	cacheKey := tokenKey(tenant, f, secret)
+	cacheKey := tokenKey(tenant, f, appSecret)
 	s.mu.Lock()
 	cached := s.tokens[cacheKey]
 	s.mu.Unlock()
 	if cached.value != "" && cached.until.After(time.Now()) {
 		return cached.value, cacheKey, core.DeliveryOutcome{}, nil
 	}
-	status, headers, raw, e := s.postFeishu(ctx, strings.TrimRight(f.APIBase, "/")+"/open-apis/auth/v3/tenant_access_token/internal", "", map[string]string{"app_id": f.AppID, "app_secret": secret})
+	status, headers, raw, e := s.postFeishu(ctx, strings.TrimRight(f.APIBase, "/")+"/open-apis/auth/v3/tenant_access_token/internal", "", map[string]string{"app_id": f.AppID, "app_secret": appSecret})
 	if e != nil {
 		return "", cacheKey, core.DeliveryOutcome{Status: "retry", Error: deliveryError("FEISHU_TOKEN_UNAVAILABLE", "Feishu application token could not be obtained", true)}, nil
 	}

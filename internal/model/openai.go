@@ -10,21 +10,24 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/secret"
 )
 
-type Client struct{ http *http.Client }
+type Client struct {
+	http    *http.Client
+	secrets core.SecretResolver
+}
 
 func New(client *http.Client) *Client {
 	if client == nil {
 		client = &http.Client{}
 	}
-	return &Client{client}
+	return &Client{http: client}
 }
 func failure(code, message string, retry bool) *core.Error {
 	return &core.Error{Code: code, Message: message, HTTPStatus: 502, Stage: "model", Retryable: retry}
@@ -73,8 +76,12 @@ type chunk struct {
 
 func (c *Client) Generate(parent context.Context, request core.ModelRequest, emit func(core.Delta)) (core.ModelResponse, error) {
 	var out core.ModelResponse
-	key := os.Getenv(request.Config.APIKeyEnv)
-	if key == "" {
+	credential, secretErr := secret.Resolve(parent, c.secrets, request.TenantID, "model", request.Config.APIKeyEnv)
+	key := credential.Value
+	if secretErr != nil {
+		if parent.Err() != nil {
+			return out, parent.Err()
+		}
 		return out, failure("MODEL_CREDENTIAL_MISSING", "model credential reference is unset", false)
 	}
 	u, err := url.Parse(request.Config.Endpoint)
@@ -310,3 +317,5 @@ func transportError(ctx context.Context, err error) *core.Error {
 	}
 	return failure("MODEL_CONNECTION_FAILED", "model connection failed", true)
 }
+
+func (c *Client) WithSecrets(resolver core.SecretResolver) *Client { c.secrets = resolver; return c }

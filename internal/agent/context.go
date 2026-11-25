@@ -45,7 +45,7 @@ func (r *Runtime) prepareContext(ctx context.Context, claim core.ClaimedRun, def
 			if e != nil {
 				return empty, nil, e
 			}
-			response, e := r.provider.Generate(ctx, plan.SummaryRequest, func(core.Delta) {})
+			response, e := r.provider.Generate(core.WithCallScope(ctx, core.CallScope{RunID: claim.Run.ID, AttemptID: attempt.ID}), plan.SummaryRequest, func(core.Delta) {})
 			if ctx.Err() != nil {
 				return empty, nil, ctx.Err()
 			}

@@ -3,6 +3,7 @@ package mcpclient_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/mcpclient"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -273,5 +274,49 @@ func TestRestartedRemoteMCPReconnectsOnLaterDiscovery(t *testing.T) {
 	}
 	if _, e := m.ResolveDefinitions(context.Background(), cfg, "conv"); e != nil {
 		t.Fatal("later independent discovery never reconnects", e)
+	}
+}
+
+type rotatingCredential struct{ version atomic.Int32 }
+
+func (r *rotatingCredential) ResolveSecret(context.Context, string, string, string) (core.SecretValue, error) {
+	v := r.version.Load()
+	return core.SecretValue{Value: fmt.Sprintf("token-%d", v), Version: fmt.Sprintf("v%d", v)}, nil
+}
+func TestMCPSecretRotationRetiresPreviousSession(t *testing.T) {
+	s := mcp.NewServer(&mcp.Implementation{Name: "rotation", Version: "1"}, nil)
+	s.AddTool(&mcp.Tool{Name: "echo", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{}, nil
+	})
+	sdk := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{JSONResponse: true})
+	var deletes atomic.Int32
+	creds := &rotatingCredential{}
+	creds.version.Store(1)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != fmt.Sprintf("Bearer token-%d", creds.version.Load()) {
+			t.Error("stale authorization")
+		}
+		if r.Method == "DELETE" {
+			deletes.Add(1)
+		}
+		sdk.ServeHTTP(w, r)
+	}))
+	defer host.Close()
+	manager, e := mcpclient.New(t.Context(), mcpclient.Options{Secrets: creds})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer manager.Close()
+	cfg := config(host.URL)
+	cfg.MCPServers[0].BearerTokenEnv = "secret:mcp"
+	if _, e = manager.ResolveDefinitions(t.Context(), cfg, "conv"); e != nil {
+		t.Fatal(e)
+	}
+	creds.version.Store(2)
+	if _, e = manager.ResolveDefinitions(t.Context(), cfg, "conv"); e != nil {
+		t.Fatal(e)
+	}
+	if deletes.Load() != 1 {
+		t.Fatal("rotated session retained", deletes.Load())
 	}
 }

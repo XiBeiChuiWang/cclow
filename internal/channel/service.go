@@ -18,11 +18,12 @@ type Envelope struct {
 	Metadata        map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 type Service struct {
-	store core.Store
-	cfg   *config.Config
+	secrets core.SecretResolver
+	store   core.Store
+	cfg     *config.Config
 }
 
-func New(store core.Store, cfg *config.Config) *Service { return &Service{store, cfg} }
+func New(store core.Store, cfg *config.Config) *Service { return &Service{store: store, cfg: cfg} }
 func key(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:])
@@ -52,3 +53,5 @@ func (s *Service) accept(ctx context.Context, tenant config.Tenant, binding conf
 func authError() *core.Error {
 	return &core.Error{Code: "CHANNEL_AUTH_FAILED", Message: "channel authentication failed", HTTPStatus: 403, Stage: "ingress"}
 }
+
+func (s *Service) WithSecrets(resolver core.SecretResolver) *Service { s.secrets = resolver; return s }

@@ -8,20 +8,24 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type Options struct {
+	Secrets                              core.SecretResolver
 	DataRoot, DockerSocket, DockerBinary string
 	HTTPClient                           *http.Client
 }
 type entry struct {
 	mu                   sync.Mutex
 	tenant, conversation string
+	serverID             string
 	session              *mcp.ClientSession
 	cleanup              func()
 	refs                 int
@@ -79,11 +83,41 @@ func (m *Manager) callContext(ctx context.Context, s core.MCPServer) (context.Co
 	return call, func() { stop(); cancel() }
 }
 func (m *Manager) acquire(ctx context.Context, cfg core.AgentConfig, conversation string, s core.MCPServer) (*entry, func(), error) {
-	key := digest([]any{cfg.TenantID, conversation, s})
+	versions := []string{}
+	refs := []string{s.BearerTokenEnv}
+	purposes := []string{"mcp"}
+	if s.Execution != nil {
+		for _, ref := range s.Execution.CLIEnv {
+			refs = append(refs, ref)
+			purposes = append(purposes, "cli")
+		}
+	}
+	for i, ref := range refs {
+		if ref == "" {
+			continue
+		}
+		value, e := secret.Resolve(ctx, m.options.Secrets, cfg.TenantID, purposes[i], ref)
+		if e != nil {
+			return nil, nil, unavailable()
+		}
+		versions = append(versions, digest([]string{ref, value.Version, digest(value.Value)}))
+	}
+	sort.Strings(versions)
+	key := digest([]any{cfg.TenantID, conversation, s, versions})
 	m.mu.Lock()
 	if m.closed || m.ctx.Err() != nil {
 		m.mu.Unlock()
 		return nil, nil, unavailable()
+	}
+	retired := []*entry{}
+	for oldKey, old := range m.entries {
+		if oldKey != key && old.tenant == cfg.TenantID && old.conversation == conversation && old.serverID == s.ID {
+			old.stale = true
+			if old.refs == 0 {
+				delete(m.entries, oldKey)
+				retired = append(retired, old)
+			}
+		}
 	}
 	e := m.entries[key]
 	var victim *entry
@@ -101,11 +135,14 @@ func (m *Manager) acquire(ctx context.Context, cfg core.AgentConfig, conversatio
 			}
 			delete(m.entries, oldest)
 		}
-		e = &entry{tenant: cfg.TenantID, conversation: conversation, last: time.Now()}
+		e = &entry{tenant: cfg.TenantID, conversation: conversation, serverID: s.ID, last: time.Now()}
 		m.entries[key] = e
 	}
 	e.refs++
 	m.mu.Unlock()
+	for _, old := range retired {
+		closeEntry(old)
+	}
 	if victim != nil {
 		closeEntry(victim)
 	}
@@ -186,7 +223,7 @@ func (m *Manager) Close() error {
 func (m *Manager) transport(cfg core.AgentConfig, conversation string, s core.MCPServer) (mcp.Transport, func(), error) {
 	switch s.Transport {
 	case "http":
-		client := m.httpClient(s)
+		client := m.httpClient(cfg.TenantID, s)
 		return &mcp.StreamableClientTransport{Endpoint: s.Endpoint, HTTPClient: client, MaxRetries: -1, DisableStandaloneSSE: true, MaxEventSize: 1 << 20}, client.CloseIdleConnections, nil
 	case "stdio":
 		return m.localTransport(cfg, conversation, s)

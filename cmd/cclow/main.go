@@ -15,6 +15,7 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/artifact"
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
+	"github.com/XiBeiChuiWang/cclow/internal/control"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/delivery"
 	"github.com/XiBeiChuiWang/cclow/internal/environment"
@@ -76,34 +77,44 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 			return e
 		}
 	}
+	manager, e := control.New(startup, store, cfg)
+	if e != nil {
+		return fmt.Errorf("management setup failed: %w", e)
+	}
+	cfg.Source = manager.Source
 	files, err := artifact.NewLocal(cfg.Environment.DataRoot)
 	if err != nil {
 		return fmt.Errorf("artifact storage setup failed")
 	}
 	var tools core.ToolExecutor
-	for _, tenant := range cfg.Tenants {
-		if tenant.Execution != nil {
-			docker, err := environment.NewDocker(environment.Options{Artifacts: files, DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket})
-			if err != nil {
-				return fmt.Errorf("execution storage setup failed")
+	{
+		docker, err := environment.NewDocker(environment.Options{Secrets: manager.Secrets, Artifacts: files, DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket})
+		if err != nil {
+			return fmt.Errorf("execution storage setup failed")
+		}
+		needsDocker := false
+		for _, tenant := range cfg.Tenants {
+			if tenant.Execution != nil || len(tenant.Environments) > 0 {
+				needsDocker = true
 			}
+		}
+		if needsDocker {
 			if err = docker.Ping(startup); err != nil {
 				return fmt.Errorf("Docker execution environment is not ready: %w", err)
 			}
-			tools = docker
-			break
 		}
+		tools = docker
 	}
 	registry, err := skills.NewRegistry(cfg.Environment.DataRoot)
 	if err != nil {
 		return fmt.Errorf("Skill registry setup failed")
 	}
-	mcpManager, err := mcpclient.New(ctx, mcpclient.Options{DataRoot: cfg.Environment.DataRoot, DockerSocket: cfg.Environment.DockerSocket})
+	mcpManager, err := mcpclient.New(ctx, mcpclient.Options{Secrets: manager.Secrets, DataRoot: cfg.Environment.DataRoot, DockerSocket: cfg.Environment.DockerSocket})
 	if err != nil {
 		return err
 	}
 	defer mcpManager.Close()
-	router := toolrouter.New(tools, registry, mcpManager, retrieval.NewTools(retrieval.NewHTTP(nil)))
+	router := toolrouter.New(tools, registry, mcpManager, retrieval.NewTools(retrieval.NewHTTP(nil).WithSecrets(manager.Secrets)))
 	for _, tenant := range cfg.Tenants {
 		for _, binding := range tenant.Bindings {
 			for _, id := range append([]string{binding.AgentID}, binding.AllowedAgentIDs...) {
@@ -117,9 +128,9 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 			}
 		}
 	}
-	runtime := agent.New(store, model.New(nil), agent.Options{Tools: router, MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
+	runtime := agent.New(store, model.New(nil).WithSecrets(manager.Secrets), agent.Options{Guard: manager.Guard, Tools: router, MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
 	runtime.Start(ctx)
-	deliveries := delivery.NewWorker(store, delivery.NewSender(nil), delivery.Options{Enabled: func(v core.DeliveryClaim) bool {
+	deliveries := delivery.NewWorker(store, delivery.NewSender(nil).WithSecrets(manager.Secrets), delivery.Options{Enabled: func(v core.DeliveryClaim) bool {
 		return cfg.DeliveryEnabled(v.TenantID, v.BindingID, v.TargetKind, v.EndpointID)
 	}})
 	deliveries.Start(ctx)

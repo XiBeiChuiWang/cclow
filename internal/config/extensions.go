@@ -22,7 +22,7 @@ func (c *Config) validateExtensions() error {
 			reserved[m.APIKeyEnv] = true
 		}
 	}
-	validRef := func(ref string) bool { return ref == "" || validEnvName(ref) && !reserved[ref] }
+	validRef := func(ref string) bool { return ref == "" || validSecretRef(ref) && !reserved[ref] }
 	for ti := range c.Tenants {
 		t := &c.Tenants[ti]
 		servers := map[string]bool{}
