@@ -192,7 +192,17 @@ func TestMultipartDeliveryCursorAndMaintenanceExclusion(t *testing.T) {
 	if e != nil || second == nil || second.Part != 1 || first.Text+second.Text != text {
 		t.Fatal(second, e)
 	}
-	if e = reopened.CompleteDelivery(ctx, *second, core.DeliveryOutcome{Status: "delivered", RemoteID: "part2"}); e != nil {
+	if e = reopened.CompleteDelivery(ctx, *second, core.DeliveryOutcome{Status: "failed", Error: core.Conflict("REJECTED", "rejected")}); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = reopened.Redeliver(ctx, principal("a"), second.ID, "resume-parts"); e != nil {
+		t.Fatal(e)
+	}
+	resumed, e := reopened.ClaimDelivery(ctx, "resume", time.Second)
+	if e != nil || resumed == nil || resumed.Part != 1 || resumed.Text != second.Text {
+		t.Fatalf("redelivery cursor mismatch: error=%v", e)
+	}
+	if e = reopened.CompleteDelivery(ctx, *resumed, core.DeliveryOutcome{Status: "delivered", RemoteID: "part2"}); e != nil {
 		t.Fatal(e)
 	}
 	if _, _, e = s.SubmitCompaction(ctx, principal("a"), c.ID, "", "compact", deliveryConfig()); e != nil {

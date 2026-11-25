@@ -178,3 +178,20 @@ func TestFeishuReceiveRunOutboxAndReplyEndToEnd(t *testing.T) {
 		t.Fatal(page, e)
 	}
 }
+
+func TestFeishuProtocolEventIdentityCannotBeReused(t *testing.T) {
+	f := feishuFixture(t, "http://unused.local")
+	send := func(event, message string, status int) {
+		res, b := postFeishu(t, f, "feishu-plain", feishuEvent(event, message, "chat", "p2p", "", "user", ""), false, nil)
+		expect(t, res, b, status)
+	}
+	send("event-one", "message-one", 200)
+	send("event-one", "message-two", 409)
+	// A new protocol envelope for an existing message must also reserve its ID.
+	send("event-two", "message-one", 200)
+	send("event-two", "message-three", 409)
+	page, err := f.store.ListRuns(t.Context(), "a", core.ListOptions{Limit: 100})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatal(page, err)
+	}
+}

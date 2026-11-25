@@ -173,7 +173,7 @@ func (s *Service) Feishu(ctx context.Context, bindingID string, headers http.Hea
 	if h.EventType != "im.message.receive_v1" {
 		return result, nil
 	}
-	if h.EventID == "" || payload.Event == nil {
+	if !opaqueID(h.EventID) || payload.Event == nil {
 		return result, core.Invalid("INVALID_CHANNEL_INPUT", "Feishu event identity and message are required")
 	}
 	event := payload.Event
@@ -215,7 +215,7 @@ func (s *Service) Feishu(ctx context.Context, bindingID string, headers http.Hea
 	// The semantic source is the message: protocol retries can have another event
 	// envelope without creating a second user input for the same message.
 	envelope := Envelope{SourceRequestID: "feishu:" + m.MessageID, ConversationKey: "feishu:" + key(m.ChatType, m.ChatID, thread), Input: core.Input{Content: []core.ContentBlock{{Type: "text", Text: content.Text}}}, Metadata: metadata}
-	run, dup, e := s.accept(ctx, tenant, binding, envelope, &core.FeishuReply{ChatID: m.ChatID, MessageID: m.MessageID, ThreadID: thread})
+	run, dup, e := s.accept(ctx, tenant, binding, envelope, &core.FeishuReply{ChatID: m.ChatID, MessageID: m.MessageID, ThreadID: thread}, h.EventID)
 	if e != nil {
 		return result, e
 	}

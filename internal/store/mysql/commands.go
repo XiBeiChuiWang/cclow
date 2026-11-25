@@ -82,7 +82,10 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 		}
 		if len(cached) > 0 {
 			replay = true
-			return json.Unmarshal(cached, &result)
+			if err = json.Unmarshal(cached, &result); err != nil {
+				return err
+			}
+			return ensureProtocolEvent(ctx, tx, p.TenantID, cfg.BindingID, cmd.ProtocolEventID, hash, result.ID)
 		}
 		c, err := s.lockConversation(ctx, tx, p.TenantID, conversationID)
 		if err != nil {
@@ -107,6 +110,9 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 			}
 			result = r.value
 			replay = true
+			if err = ensureProtocolEvent(ctx, tx, p.TenantID, cfg.BindingID, cmd.ProtocolEventID, hash, result.ID); err != nil {
+				return err
+			}
 			return saveKey(ctx, tx, p, op, key, result)
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -135,6 +141,9 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 			return retryConcurrentInsert(err)
 		}
 		if err = s.appendEvent(ctx, tx, &c, result.ID, "run.queued", map[string]any{"run_id": result.ID, "status": "queued"}); err != nil {
+			return err
+		}
+		if err = ensureProtocolEvent(ctx, tx, p.TenantID, cfg.BindingID, cmd.ProtocolEventID, hash, result.ID); err != nil {
 			return err
 		}
 		return saveKey(ctx, tx, p, op, key, result)
@@ -197,4 +206,26 @@ func (s *Store) RequestCancel(ctx context.Context, p core.Principal, id, key str
 		return saveKey(ctx, tx, p, op, key, result)
 	})
 	return result, replayed, e
+}
+
+// Protocol receipt identity is separate from semantic message identity. Both are
+// committed with the Run, including a new envelope for an existing message.
+func ensureProtocolEvent(ctx context.Context, tx *sql.Tx, tenant, binding, event string, hash []byte, run string) error {
+	if event == "" {
+		return nil
+	}
+	var previous []byte
+	var runID string
+	err := tx.QueryRowContext(ctx, "SELECT payload_hash,run_id FROM protocol_event_receipts WHERE tenant_id=? AND binding_id=? AND event_hash=? FOR UPDATE", tenant, binding, digest(event)).Scan(&previous, &runID)
+	if err == nil {
+		if !same(previous, hash) || runID != run {
+			return core.Conflict("PROTOCOL_EVENT_CONFLICT", "protocol event id was reused for different input")
+		}
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO protocol_event_receipts (tenant_id,binding_id,event_hash,payload_hash,run_id) VALUES (?,?,?,?,?)", tenant, binding, digest(event), hash, run)
+	return retryConcurrentInsert(err)
 }

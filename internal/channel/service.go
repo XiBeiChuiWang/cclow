@@ -27,7 +27,7 @@ func key(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:])
 }
-func (s *Service) accept(ctx context.Context, tenant config.Tenant, binding config.Binding, in Envelope, reply *core.FeishuReply) (core.Run, bool, error) {
+func (s *Service) accept(ctx context.Context, tenant config.Tenant, binding config.Binding, in Envelope, reply *core.FeishuReply, protocolEventID string) (core.Run, bool, error) {
 	if in.SourceRequestID == "" || len(in.SourceRequestID) > 256 || in.ConversationKey == "" || len(in.ConversationKey) > 512 {
 		return core.Run{}, false, core.Invalid("INVALID_INPUT", "source_request_id and conversation_key are required and bounded")
 	}
@@ -47,7 +47,7 @@ func (s *Service) accept(ctx context.Context, tenant config.Tenant, binding conf
 	if e != nil {
 		return core.Run{}, false, e
 	}
-	return s.store.SubmitRun(ctx, p, conversation.ID, core.CreateRun{SourceRequestID: in.SourceRequestID, Input: in.Input, Metadata: in.Metadata, Reply: reply, TriggerType: binding.Kind}, key("channel-event", binding.ID, in.SourceRequestID), cfg)
+	return s.store.SubmitRun(ctx, p, conversation.ID, core.CreateRun{ProtocolEventID: protocolEventID, SourceRequestID: in.SourceRequestID, Input: in.Input, Metadata: in.Metadata, Reply: reply, TriggerType: binding.Kind}, key("channel-event", binding.ID, in.SourceRequestID), cfg)
 }
 func authError() *core.Error {
 	return &core.Error{Code: "CHANNEL_AUTH_FAILED", Message: "channel authentication failed", HTTPStatus: 403, Stage: "ingress"}

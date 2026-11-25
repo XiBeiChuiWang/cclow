@@ -229,8 +229,11 @@ func (s *Store) Redeliver(ctx context.Context, p core.Principal, id, key string)
 		if _, e = tx.ExecContext(ctx, "INSERT INTO async_operations (tenant_id,id,conversation_id,created_at,data) VALUES (?,?,?,?,?)", op.TenantID, op.ID, op.ConversationID, at, jsonData(op)); e != nil {
 			return e
 		}
+		if v.Status == "delivered" {
+			v.Part = 0
+			v.RemoteIDs = nil
+		}
 		v.Status = "pending"
-		v.Part = 0
 		v.Failures = 0
 		v.FinishedAt = nil
 		v.Error = nil

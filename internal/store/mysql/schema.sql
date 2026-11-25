@@ -176,3 +176,12 @@ CREATE TABLE IF NOT EXISTS async_operations (
  PRIMARY KEY (tenant_id,id),
  KEY async_operation_list (tenant_id,created_at,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS protocol_event_receipts (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ binding_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ event_hash BINARY(32) NOT NULL,
+ payload_hash BINARY(32) NOT NULL,
+ run_id VARCHAR(96) NOT NULL,
+ PRIMARY KEY (tenant_id,binding_id,event_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

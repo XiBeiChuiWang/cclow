@@ -32,7 +32,7 @@ func postIngress(t *testing.T, f *fixture, binding, event, secret string, raw []
 	req, _ := http.NewRequest("POST", f.url+"/ingress/v1/webhooks/"+binding+"/events", bytes.NewReader(raw))
 	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
 	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(timestamp + "." + event + "."))
+	mac.Write([]byte("cclow-ingress-v1\n" + timestamp + "\n" + binding + "\n" + event + "\n"))
 	mac.Write(raw)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Cclow-Event-Id", event)
@@ -120,4 +120,18 @@ func TestWebhookIngressAuthenticationAndFailedStorageAreNotAcknowledged(t *testi
 	if res.StatusCode < 500 {
 		t.Fatal("database failure acknowledged", res.StatusCode, string(b))
 	}
+}
+
+func TestWebhookSignatureBindsDestinationWithSharedSecrets(t *testing.T) {
+	t.Setenv("SHARED_INGRESS_SECRET", "shared-secret")
+	f := setupConfigured(t, provider(answer), func(cfg *config.Config) {
+		for i := range cfg.Tenants {
+			cfg.Tenants[i].Bindings = append(cfg.Tenants[i].Bindings, config.Binding{ID: "hook-" + cfg.Tenants[i].ID, Kind: "webhook", AgentID: "agent", Webhook: &core.WebhookIngress{Keys: map[string]string{"key1": "SHARED_INGRESS_SECRET"}}})
+		}
+	})
+	raw := envelope("same-event", "chat", "question")
+	res, b := postIngress(t, f, "hook-a", "same-event", "shared-secret", raw, nil)
+	expect(t, res, b, 202)
+	res, b = postIngress(t, f, "hook-a", "same-event", "shared-secret", raw, func(r *http.Request) { r.URL.Path = "/ingress/v1/webhooks/hook-b/events" })
+	expect(t, res, b, 403)
 }

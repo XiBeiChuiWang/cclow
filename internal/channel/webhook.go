@@ -21,7 +21,7 @@ func (s *Service) Webhook(ctx context.Context, bindingID string, headers http.He
 	if binding.Webhook != nil {
 		ref = binding.Webhook.Keys[headers.Get("X-Cclow-Key-Id")]
 	}
-	if ref == "" || !webhook.Verify(headers.Get("X-Cclow-Timestamp"), headers.Get("X-Cclow-Event-Id"), headers.Get("X-Cclow-Signature"), raw, os.Getenv(ref), time.Now()) {
+	if ref == "" || !webhook.VerifyIngress(bindingID, headers.Get("X-Cclow-Timestamp"), headers.Get("X-Cclow-Event-Id"), headers.Get("X-Cclow-Signature"), raw, os.Getenv(ref), time.Now()) {
 		return core.Run{}, false, authError()
 	}
 	var envelope Envelope
@@ -33,5 +33,5 @@ func (s *Service) Webhook(ctx context.Context, bindingID string, headers http.He
 	if envelope.SourceRequestID != headers.Get("X-Cclow-Event-Id") {
 		return core.Run{}, false, core.Invalid("EVENT_ID_MISMATCH", "event header and source_request_id must match")
 	}
-	return s.accept(ctx, tenant, binding, envelope, nil)
+	return s.accept(ctx, tenant, binding, envelope, nil, "")
 }

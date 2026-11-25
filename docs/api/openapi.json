@@ -1715,7 +1715,7 @@
         "summary": "Accept a signed standard channel event after durable storage",
         "operationId": "post__ingress_v1_webhooks_binding_id_events",
         "security": [],
-        "description": "HMAC-SHA256 v1 over timestamp.event_id.raw_body, 300-second clock window. Event header must equal source_request_id; binding fixes tenant/Agent and output target.",
+        "description": "HMAC-SHA256 v1 over cclow-ingress-v1\n + timestamp + \n + binding_id + \n + event_id + \n + raw_body, 300-second clock window. Event header must equal source_request_id; binding fixes tenant/Agent and output target.",
         "parameters": [
           {
             "name": "binding_id",

@@ -1063,11 +1063,11 @@ Schedule 包含 trigger.type=cron 或 interval、expression 或 interval_seconds
 
 标准入站 X-Cclow-Event-Id 与 source_request_id 必须一致，不一致返回 400；验证后的事件 ID 作为输入去重身份。飞书使用其协议事件标识，由适配器归一化，不要求发送 Cclow 自定义 Header。
 
-通用入站和出站 Webhook 使用 X-Cclow-Event-Id、X-Cclow-Timestamp、X-Cclow-Key-Id、X-Cclow-Signature。时间戳为 Unix 秒；签名为 v1= 加上 HMAC-SHA256 十六进制值，输入按 timestamp、点号、event_id、点号、原始请求体字节拼接。接收方校验时间窗、Key 与原始字节，建议默认容差 300 秒；不能先反序列化再重新生成 JSON 验签。
+通用入站和出站 Webhook 使用 X-Cclow-Event-Id、X-Cclow-Timestamp、X-Cclow-Key-Id、X-Cclow-Signature。时间戳为 Unix 秒；签名为 v1= 加上 HMAC-SHA256 十六进制值，入站输入为 `"cclow-ingress-v1\n" + timestamp + "\n" + binding_id + "\n" + event_id + "\n" + raw_body`，绑定接收入口以防共享密钥跨入口重放；出站输入按 timestamp、点号、event_id、点号、原始请求体字节拼接。接收方校验时间窗、Key 与原始字节，建议默认容差 300 秒；不能先反序列化再重新生成 JSON 验签。
 
 出站事件含 schema_version、event_id、type、occurred_at、tenant_id、conversation_id、run_id、data。首版投递 run.completed、run.failed、run.canceled、run.needs_attention；进度走事件查询与 SSE。重试沿用 event_id 和载荷，重新生成时间戳与签名；接收方以 event_id 去重。首版按 2xx 视为接收成功，网络失败、408、429、5xx 有限退避，其他 4xx 进入失败待检查；Retry-After 在平台上限内遵守。
 
-redeliveries 是同一 Delivery 下的新发送尝试，保留完整历史；不能并发启动两个相同 Delivery 的发送者。投递重试预算耗尽与 Run 的成功状态分开。SSE 客户端连接不是 Delivery，不为每个 token 建立投递记录。
+redeliveries 是同一 Delivery 下的新发送尝试，保留完整历史；失败或阻塞的分段投递从已保存的未确认位置续发，已全部成功后的主动重投才从头发送；不能并发启动两个相同 Delivery 的发送者。投递重试预算耗尽与 Run 的成功状态分开。SSE 客户端连接不是 Delivery，不为每个 token 建立投递记录。
 
 ### 18.17 能力发现、文档与运维接口
 

@@ -88,7 +88,7 @@ SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conv
 {"source_request_id":"event-1","conversation_key":"chat-1","input":{"content":[{"type":"text","text":"请回答问题"}]}}
 ```
 
-发送 `X-Cclow-Event-Id`（与 source_request_id 相同）、`X-Cclow-Timestamp`（Unix 秒）、`X-Cclow-Key-Id` 和 `X-Cclow-Signature`。签名为 `v1=` 加 HMAC-SHA256 十六进制摘要，计算字节为 `timestamp + "." + event_id + "." + raw_body`；默认时间容差 300 秒。每个绑定配置专用签名环境变量引用，可登记多个 Key ID 轮换。验证后可靠保存输入与 Run 才返回 `202`；重复事件返回原 Run，同 ID 不同内容返回冲突。
+发送 `X-Cclow-Event-Id`（与 source_request_id 相同）、`X-Cclow-Timestamp`（Unix 秒）、`X-Cclow-Key-Id` 和 `X-Cclow-Signature`。签名为 `v1=` 加 HMAC-SHA256 十六进制摘要，入站计算字节为 `"cclow-ingress-v1\n" + timestamp + "\n" + binding_id + "\n" + event_id + "\n" + raw_body`；默认时间容差 300 秒。每个绑定配置专用签名环境变量引用，可登记多个 Key ID 轮换。验证后可靠保存输入与 Run 才返回 `202`；重复事件返回原 Run，同 ID 不同内容返回冲突。
 
 飞书回调地址为 `POST /ingress/v1/feishu/{binding_id}/events`。首版接企业自建应用机器人文本消息，需要在飞书侧开启机器人、订阅 `im.message.receive_v1`、授权接收所需消息范围及发送/回复消息，并发布安装应用。配置 App ID、App Secret、Verification Token、可选 Encrypt Key 与 Bot Open ID；示例保留固定 tenant_key 检查。默认群聊仅回应明确 @ 当前机器人，`group_policy: all` 才处理订阅到的全部用户文本。机器人消息被忽略，防止互相循环。
 
@@ -96,7 +96,7 @@ SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conv
 
 任务进入成功、失败、取消或待处置状态时，在同一事务写入独立 Delivery。入站飞书默认回复原消息；可配置 default_chat_id 供无原消息的计划/手动任务发送。长文本按最多 10,000 UTF-8 字节分段，保持字符完整，每段成功才推进持久游标。重启从未确认段继续，同段使用相同 UUID；[飞书回复 API](https://open.feishu.cn/document/server-docs/im-v1/message/reply) 的 UUID 去重窗口为一小时，整体仍按至少一次投递设计。
 
-出站 Webhook 通过预登记 `webhook_endpoints` 配置，绑定的 allowed_output_ids 限制目标，default_output_id 可指定默认目标。普通 API Run 可传获准的 delivery_endpoint_id，不接收 callback_url。出站事件含 schema_version、event_id、type、occurred_at、tenant_id、conversation_id、run_id 和结果 data，并使用同套 HMAC Header。重试保留事件 ID 和载荷，更新签名时间戳；接收方按 event_id 去重。2xx 成功；网络错误、408、429、5xx 有限退避，Retry-After 最多 300 秒；不跟随重定向。
+出站 Webhook 通过预登记 `webhook_endpoints` 配置，绑定的 allowed_output_ids 限制目标，default_output_id 可指定默认目标。普通 API Run 可传获准的 delivery_endpoint_id，不接收 callback_url。出站事件含 schema_version、event_id、type、occurred_at、tenant_id、conversation_id、run_id 和结果 data，并使用同套 HMAC Header；出站签名字节为 `timestamp + "." + event_id + "." + raw_body`。重试保留事件 ID 和载荷，更新签名时间戳；接收方按 event_id 去重。2xx 成功；网络错误、408、429、5xx 有限退避，Retry-After 最多 300 秒；不跟随重定向。
 
 通过 `/v1/deliveries`、`/{id}`、`/{id}/attempts` 查看状态和安全的发送历史。`POST /v1/deliveries/{id}/redeliveries` 返回 Operation，重发原事件，不重跑模型。正在发送/排队时不能并发重投；已停用或退役目标会 blocked。连续失败或反复进程中断会耗尽预算并保留 failed 记录，成功的分段会重置连续失败次数。失败投递不改变已完成 Run 的结果。当前每个服务进程一个发送者，HTTP 最长 15 秒，发送租约 30 秒。
 
@@ -121,3 +121,5 @@ make test-integration
 [飞书架构设计文档（详细版）](https://insi-way.feishu.cn/docx/UKhDdcO6GoxjW5xdaP5cdsIlnKe)包含完整需求、模块边界和 131 项目标接口。仓库保留[设计正文副本](docs/superpowers/specs/2026-11-26-cclow-agent-core-design.md)，当前已实现契约见 [OpenAPI](docs/api/openapi.json)。
 
 默认分支为 `master`。
+
+手工重投失败或阻塞的分段飞书回复时，从首个未确认分段续发；对已全部投递成功的事件主动重投，会重新发送全部分段。飞书入站同时登记 event_id 与 message_id，任一 ID 被复用于不同输入均拒绝。

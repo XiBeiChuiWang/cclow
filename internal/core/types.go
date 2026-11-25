@@ -88,6 +88,7 @@ type CreateConversation struct {
 	Metadata           map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 type CreateRun struct {
+	ProtocolEventID    string                     `json:"-"`
 	DeliveryEndpointID string                     `json:"delivery_endpoint_id,omitempty"`
 	Reply              *FeishuReply               `json:"-"`
 	TriggerType        string                     `json:"-"`
