@@ -130,7 +130,7 @@ func (m *Manager) acquire(ctx context.Context, cfg core.AgentConfig, conversatio
 			return nil, nil, err
 		}
 		client := mcp.NewClient(&mcp.Implementation{Name: "cclow", Version: "0.4"}, &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}, MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}})
-		e.session, err = client.Connect(call, transport, nil)
+		e.session, err = client.Connect(call, transport, &mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
 		if err != nil {
 			cleanup()
 			release()

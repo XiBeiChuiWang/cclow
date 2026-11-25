@@ -73,6 +73,9 @@ func TestRemoteDiscoveryCallsResourcesAndUnknownRecovery(t *testing.T) {
 	for _, d := range defs {
 		args := `{}`
 		if d.Route.Kind == "tool" {
+			if e := m.Prepare(context.Background(), invocation(d, `{"text":42}`), cfg); core.AsError(e).Code != "INVALID_TOOL_ARGUMENTS" {
+				t.Fatal("invalid schema arguments accepted", e)
+			}
 			args = `{"text":"hello"}`
 		}
 		v := invocation(d, args)
@@ -161,7 +164,7 @@ func TestRemoteTenantAuthIsolationAndSchemaRefresh(t *testing.T) {
 	s.AddTool(&mcp.Tool{Name: "echo", Description: "changed", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return &mcp.CallToolResult{}, nil
 	})
-	m.Refresh("a", "conv")
+	// The next explicit discovery must see the changed declaration.
 	newer, e := m.ResolveDefinitions(context.Background(), a, "conv")
 	if e != nil {
 		t.Fatal(e)

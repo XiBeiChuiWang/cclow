@@ -25,14 +25,15 @@ import (
 )
 
 type Options struct {
-	Artifacts                 core.ArtifactStore
-	DataRoot, Socket, BaseURL string
-	Client                    *http.Client
+	Artifacts                               core.ArtifactStore
+	DataRoot, Socket, BaseURL, DockerBinary string
+	Client                                  *http.Client
 }
 type Docker struct {
-	artifacts  core.ArtifactStore
-	root, base string
-	client     *http.Client
+	artifacts      core.ArtifactStore
+	root, base     string
+	socket, binary string
+	client         *http.Client
 }
 
 var _ core.ToolExecutor = (*Docker)(nil)
@@ -71,7 +72,7 @@ func NewDocker(o Options) (*Docker, error) {
 	if c == nil {
 		c = &http.Client{Timeout: 15 * time.Second}
 	}
-	return &Docker{root: root, base: strings.TrimRight(base, "/"), client: c, artifacts: o.Artifacts}, nil
+	return &Docker{root: root, base: strings.TrimRight(base, "/"), client: c, artifacts: o.Artifacts, socket: o.Socket, binary: o.DockerBinary}, nil
 }
 func scoped(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
@@ -211,54 +212,10 @@ func (d *Docker) Prepare(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 	if v.StartAuthorized {
 		return unknown()
 	}
-	x := cfg.Execution
-	if x.UID <= 0 || x.GID < 0 || x.Image == "" || x.MemoryMiB < 32 || x.PIDs < 1 || x.CPUMillis < 1 || x.TimeoutSeconds < 1 {
-		return core.Invalid("INVALID_ENVIRONMENT", "execution policy is incomplete")
-	}
-	if x.Network == "host" || strings.HasPrefix(x.Network, "container:") {
-		return core.Invalid("INVALID_ENVIRONMENT", "unsafe network mode")
-	}
-	workspace, output, e := d.directories(v, x.UID, x.GID)
+	definition, e := d.containerDefinition(v, cfg)
 	if e != nil {
-		return unavailable()
+		return e
 	}
-	mounts := []map[string]any{{"Type": "bind", "Source": workspace, "Target": "/workspace", "ReadOnly": false}, {"Type": "bind", "Source": output, "Target": "/out", "ReadOnly": false}}
-	for target, relative := range x.CLIMounts {
-		if !safeRelative(target) || !safeRelative(relative) {
-			return core.Invalid("INVALID_CLI_MOUNT", "CLI mount must be relative to managed tenant directory")
-		}
-		root := filepath.Join(d.root, "cli", scoped(v.TenantID))
-		source := filepath.Join(root, relative)
-		resolved, e := filepath.EvalSymlinks(source)
-		if e != nil || !strings.HasPrefix(resolved, root+string(os.PathSeparator)) {
-			return core.Invalid("INVALID_CLI_MOUNT", "CLI mount must stay inside managed tenant directory")
-		}
-		mounts = append(mounts, map[string]any{"Type": "bind", "Source": resolved, "Target": "/cli/" + target, "ReadOnly": true})
-	}
-	env := []string{"HOME=/tmp", "PYTHONDONTWRITEBYTECODE=1", "PYTHONUNBUFFERED=1"}
-	keys := []string{}
-	for key := range x.CLIEnv {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if key == "" || strings.ContainsAny(key, "=\x00") {
-			return core.Invalid("INVALID_CLI_ENV", "invalid environment name")
-		}
-		secret, ok := os.LookupEnv(x.CLIEnv[key])
-		if !ok {
-			return core.Invalid("CLI_SECRET_UNAVAILABLE", "CLI secret environment reference is unset")
-		}
-		env = append(env, key+"="+secret)
-	}
-	var args map[string]any
-	_ = json.Unmarshal([]byte(v.ToolCall.Arguments), &args)
-	payload, _ := json.Marshal(map[string]any{"name": v.ToolCall.Name, "arguments": args, "timeout_seconds": x.TimeoutSeconds})
-	network := x.Network
-	if network == "" {
-		network = "none"
-	}
-	definition := map[string]any{"Image": x.Image, "User": fmt.Sprintf("%d:%d", x.UID, x.GID), "Entrypoint": []string{"python3", "-c", helper}, "Cmd": []string{string(payload)}, "WorkingDir": "/workspace", "Env": env, "Labels": TaskLabels(v, cfg), "AttachStdout": true, "AttachStderr": true, "Tty": false, "StopTimeout": 2, "HostConfig": map[string]any{"ReadonlyRootfs": true, "Privileged": false, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Memory": x.MemoryMiB << 20, "MemorySwap": x.MemoryMiB << 20, "NanoCPUs": x.CPUMillis * 1000000, "PidsLimit": x.PIDs, "NetworkMode": network, "Mounts": mounts, "Tmpfs": map[string]string{"/tmp": "rw,noexec,nosuid,size=67108864"}, "RestartPolicy": map[string]string{"Name": "no"}, "LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "2m", "max-file": "1"}}}}
 	status, _, e := d.request(ctx, "POST", "/v1.47/containers/create?name="+url.QueryEscape(taskName(v)), definition)
 	if e != nil {
 		return e
@@ -274,6 +231,66 @@ func (d *Docker) Prepare(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 		return unavailable()
 	}
 	return nil
+}
+
+func (d *Docker) containerDefinition(v core.ToolInvocation, cfg core.AgentConfig) (map[string]any, error) {
+	if cfg.Execution == nil || cfg.TenantID != v.TenantID {
+		return nil, core.NotFound()
+	}
+	x := cfg.Execution
+	if x.UID <= 0 || x.GID < 0 || x.Image == "" || x.MemoryMiB < 32 || x.PIDs < 1 || x.CPUMillis < 1 || x.TimeoutSeconds < 1 {
+		return nil, core.Invalid("INVALID_ENVIRONMENT", "execution policy is incomplete")
+	}
+	_, imageDigest, pinned := strings.Cut(x.Image, "@sha256:")
+	decoded, decodeErr := hex.DecodeString(imageDigest)
+	if !pinned || decodeErr != nil || len(decoded) != 32 {
+		return nil, core.Invalid("INVALID_ENVIRONMENT", "execution image must be pinned by digest")
+	}
+	if x.Network == "host" || strings.HasPrefix(x.Network, "container:") {
+		return nil, core.Invalid("INVALID_ENVIRONMENT", "unsafe network mode")
+	}
+	workspace, output, e := d.directories(v, x.UID, x.GID)
+	if e != nil {
+		return nil, unavailable()
+	}
+	mounts := []map[string]any{{"Type": "bind", "Source": workspace, "Target": "/workspace", "ReadOnly": false}, {"Type": "bind", "Source": output, "Target": "/out", "ReadOnly": false}}
+	for target, relative := range x.CLIMounts {
+		if !safeRelative(target) || !safeRelative(relative) {
+			return nil, core.Invalid("INVALID_CLI_MOUNT", "CLI mount must be relative to managed tenant directory")
+		}
+		root := filepath.Join(d.root, "cli", scoped(v.TenantID))
+		source := filepath.Join(root, relative)
+		resolved, e := filepath.EvalSymlinks(source)
+		if e != nil || !strings.HasPrefix(resolved, root+string(os.PathSeparator)) {
+			return nil, core.Invalid("INVALID_CLI_MOUNT", "CLI mount must stay inside managed tenant directory")
+		}
+		mounts = append(mounts, map[string]any{"Type": "bind", "Source": resolved, "Target": "/cli/" + target, "ReadOnly": true})
+	}
+	env := []string{"HOME=/tmp", "PYTHONDONTWRITEBYTECODE=1", "PYTHONUNBUFFERED=1"}
+	keys := []string{}
+	for key := range x.CLIEnv {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if key == "" || strings.ContainsAny(key, "=\x00") {
+			return nil, core.Invalid("INVALID_CLI_ENV", "invalid environment name")
+		}
+		secret, ok := os.LookupEnv(x.CLIEnv[key])
+		if !ok {
+			return nil, core.Invalid("CLI_SECRET_UNAVAILABLE", "CLI secret environment reference is unset")
+		}
+		env = append(env, key+"="+secret)
+	}
+	var args map[string]any
+	_ = json.Unmarshal([]byte(v.ToolCall.Arguments), &args)
+	payload, _ := json.Marshal(map[string]any{"name": v.ToolCall.Name, "arguments": args, "timeout_seconds": x.TimeoutSeconds})
+	network := x.Network
+	if network == "" {
+		network = "none"
+	}
+	definition := map[string]any{"Image": x.Image, "User": fmt.Sprintf("%d:%d", x.UID, x.GID), "Entrypoint": []string{"python3", "-c", helper}, "Cmd": []string{string(payload)}, "WorkingDir": "/workspace", "Env": env, "Labels": TaskLabels(v, cfg), "AttachStdout": true, "AttachStderr": true, "Tty": false, "StopTimeout": 2, "HostConfig": map[string]any{"ReadonlyRootfs": true, "Privileged": false, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Memory": x.MemoryMiB << 20, "MemorySwap": x.MemoryMiB << 20, "NanoCPUs": x.CPUMillis * 1000000, "PidsLimit": x.PIDs, "NetworkMode": network, "Mounts": mounts, "Tmpfs": map[string]string{"/tmp": "rw,noexec,nosuid,size=67108864"}, "RestartPolicy": map[string]string{"Name": "no"}, "LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "2m", "max-file": "1"}}}}
+	return definition, nil
 }
 func safeRelative(v string) bool {
 	if v == "" || filepath.IsAbs(v) || strings.ContainsRune(v, 0) {

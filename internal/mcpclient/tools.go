@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -99,14 +100,27 @@ func (m *Manager) Prepare(ctx context.Context, v core.ToolInvocation, cfg core.A
 	if err != nil {
 		return err
 	}
-	e, release, err := m.acquire(ctx, cfg, v.ConversationID, s)
+	var schema jsonschema.Schema
+	var arguments any
+	if json.Unmarshal(v.Definition.Parameters, &schema) != nil || json.Unmarshal([]byte(v.ToolCall.Arguments), &arguments) != nil {
+		return core.Invalid("INVALID_TOOL_ARGUMENTS", "MCP arguments or schema are invalid")
+	}
+	resolved, e := schema.Resolve(nil)
+	if e != nil {
+		return core.Invalid("INVALID_MCP_SCHEMA", "MCP schema is unsupported; remote references are not loaded")
+	}
+	if e = resolved.Validate(arguments); e != nil {
+		return core.Invalid("INVALID_TOOL_ARGUMENTS", "MCP arguments do not match the pinned tool schema")
+	}
+
+	entry, release, err := m.acquire(ctx, cfg, v.ConversationID, s)
 	if err != nil {
 		return err
 	}
 	defer release()
 	call, cancel := m.callContext(ctx, s)
 	defer cancel()
-	defs, err := discover(call, e.session, s)
+	defs, err := discover(call, entry.session, s)
 	if err != nil {
 		return err
 	}
