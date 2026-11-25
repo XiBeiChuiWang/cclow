@@ -103,7 +103,10 @@ func (s *Store) Admit(ctx context.Context, l core.Lease) ([]core.Message, error)
 				return e
 			}
 		}
-		messages, e = readMessages(ctx, tx, l.TenantID, l.ConversationID, 0, 10000, false)
+		messages, e = readMessages(ctx, tx, l.TenantID, l.ConversationID, 0, 10001, false)
+		if e == nil && len(messages) > 10000 {
+			return core.Conflict("HISTORY_LIMIT_EXCEEDED", "history exceeds supported limit; compact before continuing")
+		}
 		return e
 	})
 	return messages, err

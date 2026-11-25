@@ -166,6 +166,8 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 	if err != nil {
 		if core.AsError(err).Code == "RUN_CANCELING" {
 			finish("canceled", nil)
+		} else if core.AsError(err).Code == "HISTORY_LIMIT_EXCEEDED" {
+			finish("failed", core.AsError(err))
 		}
 		return
 	}

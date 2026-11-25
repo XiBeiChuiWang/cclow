@@ -70,11 +70,13 @@ func (a *api) stream(ctx context.Context, c *app.RequestContext, p core.Principa
 	if write("", "stream.ready", map[string]any{"conversation_id": id, "after_event_id": core.EventID(id, after)}) != nil {
 		return nil
 	}
+	var gate deltaGate
 	replay := func(v core.EventPage) error {
 		for _, ev := range v.Items {
 			if e := write(ev.ID, ev.Type, ev); e != nil {
 				return e
 			}
+			gate.observe(ev)
 			after, _ = strconv.ParseInt(ev.Seq, 10, 64)
 		}
 		return nil
@@ -106,6 +108,9 @@ func (a *api) stream(ctx context.Context, c *app.RequestContext, p core.Principa
 				_ = write("", "stream.error", map[string]string{"code": "RECONNECT_REQUIRED"})
 				return nil
 			}
+			if !gate.allow(delta) {
+				continue
+			}
 			if write("", delta.Type, delta) != nil {
 				return nil
 			}
@@ -125,3 +130,27 @@ func (a *api) stream(ctx context.Context, c *app.RequestContext, p core.Principa
 		}
 	}
 }
+
+// A replayed committed message supersedes buffered speculative text.
+type deltaGate struct {
+	messages map[string]bool
+	runs     map[string]bool
+}
+
+func (g *deltaGate) observe(ev core.Event) {
+	if g.messages == nil {
+		g.messages = map[string]bool{}
+		g.runs = map[string]bool{}
+	}
+	if ev.Type == "message.committed" {
+		var m core.Message
+		if json.Unmarshal(ev.Data, &m) == nil {
+			g.messages[m.ID] = true
+		}
+	}
+	switch ev.Type {
+	case "run.completed", "run.failed", "run.canceled", "run.needs_attention":
+		g.runs[ev.RunID] = true
+	}
+}
+func (g *deltaGate) allow(d core.Delta) bool { return !g.messages[d.MessageID] && !g.runs[d.RunID] }

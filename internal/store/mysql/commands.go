@@ -53,7 +53,7 @@ func (s *Store) CreateConversation(ctx context.Context, p core.Principal, cmd co
 		result = core.Conversation{ID: core.NewID("conv"), TenantID: p.TenantID, BindingID: cmd.BindingID, AgentID: cmd.AgentID, ExternalContextKey: cmd.ExternalContextKey, Title: cmd.Title, Metadata: cmd.Metadata, Status: "active", Seq: "0", CreatedBy: p, CreatedAt: at, UpdatedAt: at}
 		_, err = tx.ExecContext(ctx, "INSERT INTO conversations (tenant_id,id,binding_id,external_hash,status,created_at,updated_at,data) VALUES (?,?,?,?,?,?,?,?)", p.TenantID, result.ID, cmd.BindingID, external, "active", at, at, jsonData(result))
 		if err != nil {
-			return err
+			return retryConcurrentInsert(err)
 		}
 		return saveKey(ctx, tx, p, "create-conversation", key, result)
 	})
@@ -117,7 +117,7 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO inbound_requests (tenant_id,binding_id,source_hash,payload_hash,run_id) VALUES (?,?,?,?,?)", p.TenantID, c.value.BindingID, digest(cmd.SourceRequestID), hash, result.ID)
 		if err != nil {
-			return err
+			return retryConcurrentInsert(err)
 		}
 		if err = s.appendEvent(ctx, tx, &c, result.ID, "run.queued", map[string]any{"run_id": result.ID, "status": "queued"}); err != nil {
 			return err

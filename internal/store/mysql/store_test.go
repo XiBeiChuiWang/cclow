@@ -2,7 +2,10 @@ package mysql_test
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -261,5 +264,121 @@ func TestPersistedCancellationWinsBeforeFailureCompletion(t *testing.T) {
 	got, e := s.GetRun(ctx, "a", r.ID)
 	if e != nil || got.Status != "canceled" || got.Error != nil {
 		t.Fatalf("persisted cancellation overwritten: %#v %v", got, e)
+	}
+}
+
+func TestConcurrentExternalContextCreation(t *testing.T) {
+	s, dsn := setup(t)
+	db, e := sql.Open("mysql", dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	if _, e = db.Exec("CREATE TRIGGER delay_new_conversation BEFORE INSERT ON conversations FOR EACH ROW DO SLEEP(0.05)"); e != nil {
+		t.Fatal(e)
+	}
+	var wg sync.WaitGroup
+	ids := make(chan string, 8)
+	errs := make(chan error, 8)
+	for range 8 {
+		wg.Go(func() {
+			c, _, e := s.CreateConversation(ctx, principal("a"), core.CreateConversation{BindingID: "binding", AgentID: "agent", ExternalContextKey: "same"}, core.NewID("req"))
+			if e != nil {
+				errs <- e
+			} else {
+				ids <- c.ID
+			}
+		})
+	}
+	wg.Wait()
+	close(ids)
+	close(errs)
+	for e := range errs {
+		t.Error(e)
+	}
+	id := ""
+	for v := range ids {
+		if id != "" && v != id {
+			t.Fatal("multiple conversations")
+		}
+		id = v
+	}
+}
+func TestConcurrentSourceIDAcrossConversations(t *testing.T) {
+	s, dsn := setup(t)
+	a := conversation(t, s, "a", "one")
+	b := conversation(t, s, "a", "two")
+	db, e := sql.Open("mysql", dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	if _, e = db.Exec("CREATE TRIGGER delay_source BEFORE INSERT ON inbound_requests FOR EACH ROW DO SLEEP(0.05)"); e != nil {
+		t.Fatal(e)
+	}
+	start := make(chan struct{})
+	errs := make(chan error, 2)
+	for _, c := range []core.Conversation{a, b} {
+		go func() {
+			<-start
+			_, _, e := s.SubmitRun(ctx, principal("a"), c.ID, core.CreateRun{SourceRequestID: "shared-source", Input: core.Input{Content: []core.ContentBlock{{Type: "text", Text: "hello"}}}}, core.NewID("req"), cfg("a"))
+			errs <- e
+		}()
+	}
+	close(start)
+	succeeded, conflicted := 0, 0
+	for range 2 {
+		e := <-errs
+		if e == nil {
+			succeeded++
+		} else if core.AsError(e).Code == "SOURCE_REQUEST_CONFLICT" {
+			conflicted++
+		} else {
+			t.Errorf("unclassified collision: %v", e)
+		}
+	}
+	if succeeded != 1 || conflicted != 1 {
+		t.Fatal(succeeded, conflicted)
+	}
+}
+func TestHistoryLimitRejectsInsteadOfOmittingCurrentInput(t *testing.T) {
+	s, dsn := setup(t)
+	c := conversation(t, s, "a", "")
+	db, e := sql.Open("mysql", dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	tx, e := db.Begin()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tx.Rollback()
+	for i := 1; i <= 10000; i++ {
+		m := core.Message{ID: core.NewID("msg"), ConversationID: c.ID, RunID: "old", Role: "user", Seq: fmt.Sprint(i), Content: []core.ContentBlock{{Type: "text", Text: "old"}}}
+		raw, _ := json.Marshal(m)
+		if _, e = tx.Exec("INSERT INTO messages (tenant_id,conversation_id,id,run_id,seq,data,reasoning_content) VALUES (?,?,?,?,?,?,?)", "a", c.ID, m.ID, "old", i, raw, ""); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e = tx.Exec("UPDATE conversations SET next_seq=10000 WHERE tenant_id='a' AND id=?", c.ID); e != nil {
+		t.Fatal(e)
+	}
+	if e = tx.Commit(); e != nil {
+		t.Fatal(e)
+	}
+	submit(t, s, c, "CURRENT INPUT", "current")
+	claim, e := s.Claim(ctx, "worker", time.Second)
+	if e != nil {
+		t.Fatal(e)
+	}
+	history, e := s.Admit(ctx, claim.Lease)
+	if e == nil {
+		last := history[len(history)-1]
+		if (core.Input{Content: last.Content}).Text() != "CURRENT INPUT" {
+			t.Fatal("current input silently omitted")
+		}
+	} else if core.AsError(e).Code != "HISTORY_LIMIT_EXCEEDED" {
+		t.Fatal(e)
 	}
 }

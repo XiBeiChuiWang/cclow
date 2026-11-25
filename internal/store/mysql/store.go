@@ -92,7 +92,7 @@ func (s *Store) transaction(ctx context.Context, fn func(*sql.Tx) error) error {
 			return nil
 		}
 		var me *driver.MySQLError
-		if errors.As(err, &me) && (me.Number == 1213 || me.Number == 1205) && ctx.Err() == nil {
+		if (errors.Is(err, errConcurrentInsert) || errors.As(err, &me) && (me.Number == 1213 || me.Number == 1205)) && ctx.Err() == nil {
 			continue
 		}
 		return err
@@ -217,4 +217,14 @@ func (s *Store) reserveKey(ctx context.Context, tx *sql.Tx, p core.Principal, op
 func saveKey(ctx context.Context, tx *sql.Tx, p core.Principal, op, key string, v any) error {
 	_, e := tx.ExecContext(ctx, "UPDATE request_keys SET response=? WHERE tenant_id=? AND subject_hash=? AND operation=? AND request_hash=?", jsonData(v), p.TenantID, digest(p.SubjectType+":"+p.SubjectID), op, digest(key))
 	return e
+}
+
+var errConcurrentInsert = errors.New("concurrent unique insert; retry fresh transaction")
+
+func retryConcurrentInsert(err error) error {
+	var me *driver.MySQLError
+	if errors.As(err, &me) && me.Number == 1062 {
+		return errConcurrentInsert
+	}
+	return err
 }
