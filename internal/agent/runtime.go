@@ -12,6 +12,7 @@ import (
 )
 
 type Options struct {
+	Tools         core.ToolExecutor
 	MaxActive     int
 	PollInterval  time.Duration
 	LeaseDuration time.Duration
@@ -154,35 +155,28 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 			slog.Warn("finish run failed", "run_id", claim.Run.ID, "code", core.AsError(err).Code)
 		}
 	}
-	if claim.Run.CancelRequested {
-		finish("canceled", nil)
-		return
-	}
-	if ctx.Err() != nil {
-		finish("failed", &core.Error{Code: "RUN_DEADLINE_EXCEEDED", Message: "run duration budget exhausted", HTTPStatus: 409, Stage: "runtime"})
-		return
-	}
-	history, err := r.store.Admit(r.ctx, claim.Lease)
-	if err != nil {
-		if core.AsError(err).Code == "RUN_CANCELING" {
-			finish("canceled", nil)
-		} else if core.AsError(err).Code == "HISTORY_LIMIT_EXCEEDED" {
-			finish("failed", core.AsError(err))
+	for {
+		if r.ctx.Err() != nil || guardFailed.Load() {
+			return
 		}
-		return
-	}
-	request := core.ModelRequest{Config: claim.Config.Model, Messages: []core.ModelMessage{}}
-	if claim.Config.SystemPrompt != "" {
-		request.Messages = append(request.Messages, core.ModelMessage{Role: "system", Content: claim.Config.SystemPrompt})
-	}
-	for _, m := range history {
-		request.Messages = append(request.Messages, core.ModelMessage{Role: m.Role, Content: core.Input{Content: m.Content}.Text(), ReasoningContent: m.ReasoningContent, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID})
-	}
-	maxAttempts := claim.Config.MaxAttempts
-	if maxAttempts <= 0 {
-		maxAttempts = 3
-	}
-	for used := claim.Run.AttemptCount; used < maxAttempts; used++ {
+		canceled, err := r.store.Renew(r.ctx, claim.Lease, r.options.LeaseDuration)
+		if err != nil {
+			return
+		}
+		if canceled {
+			userCanceled.Store(true)
+			cancel()
+		}
+		shouldStop := func() bool { return userCanceled.Load() || ctx.Err() != nil }
+		if err = r.settleTools(ctx, claim, shouldStop, func() bool { return guardFailed.Load() }); err != nil {
+			if r.ctx.Err() != nil || guardFailed.Load() {
+				return
+			}
+			if core.AsError(err).Code == "EXECUTION_UNKNOWN" {
+				finish("needs_attention", core.AsError(err))
+			}
+			return
+		}
 		if r.ctx.Err() != nil || guardFailed.Load() {
 			return
 		}
@@ -191,68 +185,126 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 			return
 		}
 		if ctx.Err() != nil {
-			finish("failed", &core.Error{Code: "RUN_DEADLINE_EXCEEDED", Message: "run duration budget exhausted", HTTPStatus: 409, Stage: "runtime"})
+			finish("failed", deadlineError())
 			return
 		}
-		attempt, err := r.store.StartAttempt(r.ctx, claim.Lease, request)
+		history, err := r.store.Admit(r.ctx, claim.Lease)
 		if err != nil {
-			code := core.AsError(err).Code
-			if code == "RUN_CANCELING" {
-				finish("canceled", nil)
-			} else if code == "ATTEMPT_BUDGET_EXCEEDED" {
+			if core.AsError(err).Code == "RUN_CANCELING" {
+				continue
+			}
+			if core.AsError(err).Code == "HISTORY_LIMIT_EXCEEDED" {
 				finish("failed", core.AsError(err))
 			}
 			return
 		}
-		response, err := r.provider.Generate(ctx, request, func(delta core.Delta) {
-			delta.TenantID = claim.Run.TenantID
-			delta.ConversationID = claim.Run.ConversationID
-			delta.RunID = claim.Run.ID
-			delta.AttemptID = attempt.ID
-			delta.MessageID = attempt.MessageID
-			if delta.Type == "" {
-				delta.Type = "assistant.delta"
+		current, err := r.store.GetRun(r.ctx, claim.Run.TenantID, claim.Run.ID)
+		if err != nil {
+			return
+		}
+		maxSteps := claim.Config.MaxSteps
+		if maxSteps <= 0 {
+			maxSteps = 24
+		}
+		if current.ModelStepCount >= maxSteps {
+			finish("failed", core.Conflict("STEP_BUDGET_EXCEEDED", "model step budget exhausted"))
+			return
+		}
+		request := core.ModelRequest{Config: claim.Config.Model, Messages: []core.ModelMessage{}}
+		if claim.Config.SystemPrompt != "" {
+			request.Messages = append(request.Messages, core.ModelMessage{Role: "system", Content: claim.Config.SystemPrompt})
+		}
+		for _, m := range history {
+			request.Messages = append(request.Messages, core.ModelMessage{Role: m.Role, Content: core.Input{Content: m.Content}.Text(), ReasoningContent: m.ReasoningContent, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID})
+		}
+		if r.options.Tools != nil {
+			request.Tools = r.options.Tools.Definitions(claim.Config)
+		}
+		maxAttempts := claim.Config.MaxAttempts
+		if maxAttempts <= 0 {
+			maxAttempts = 3
+		}
+		advance := false
+		for used := current.StepAttemptCount; used < maxAttempts; used++ {
+			if r.ctx.Err() != nil || guardFailed.Load() {
+				return
 			}
-			r.bus.emit(delta)
-		})
-		if r.ctx.Err() != nil || guardFailed.Load() {
-			return
-		}
-		if userCanceled.Load() {
-			finish("canceled", nil)
-			return
-		}
-		if err == nil && len(response.ToolCalls) > 0 {
-			err = &core.Error{Code: "TOOLS_UNAVAILABLE", Message: "tool execution is not enabled in this release", HTTPStatus: 409, Stage: "runtime"}
-		}
-		if err == nil {
-			if commitErr := r.store.CommitResponse(r.ctx, claim.Lease, attempt, response); commitErr != nil {
-				slog.Warn("commit model result failed", "run_id", claim.Run.ID, "code", core.AsError(commitErr).Code)
+			if shouldStop() {
+				break
 			}
-			return
-		}
-		problem := core.AsError(err)
-		if ctx.Err() != nil {
-			problem = &core.Error{Code: "RUN_DEADLINE_EXCEEDED", Message: "run duration budget exhausted", HTTPStatus: 409, Stage: "runtime"}
-		}
-		if failErr := r.store.FailAttempt(r.ctx, claim.Lease, attempt.ID, problem); failErr != nil {
-			return
-		}
-		if !problem.Retryable || used+1 >= maxAttempts {
-			finish("failed", problem)
-			return
-		}
-		delay := 50 * time.Millisecond * time.Duration(1<<min(used, 4))
-		select {
-		case <-ctx.Done():
-			if userCanceled.Load() {
-				finish("canceled", nil)
-			} else if r.ctx.Err() == nil && !guardFailed.Load() {
-				finish("failed", &core.Error{Code: "RUN_DEADLINE_EXCEEDED", Message: "run duration budget exhausted", HTTPStatus: 409, Stage: "runtime"})
+			attempt, err := r.store.StartAttempt(r.ctx, claim.Lease, request)
+			if err != nil {
+				code := core.AsError(err).Code
+				if code == "RUN_CANCELING" {
+					break
+				}
+				if code == "ATTEMPT_BUDGET_EXCEEDED" || code == "STEP_BUDGET_EXCEEDED" {
+					finish("failed", core.AsError(err))
+				}
+				return
 			}
-			return
-		case <-time.After(delay):
+			response, err := r.provider.Generate(ctx, request, func(delta core.Delta) {
+				delta.TenantID = claim.Run.TenantID
+				delta.ConversationID = claim.Run.ConversationID
+				delta.RunID = claim.Run.ID
+				delta.AttemptID = attempt.ID
+				delta.MessageID = attempt.MessageID
+				if delta.Type == "" {
+					delta.Type = "assistant.delta"
+				}
+				r.bus.emit(delta)
+			})
+			if r.ctx.Err() != nil || guardFailed.Load() {
+				return
+			}
+			if shouldStop() {
+				break
+			}
+			if err == nil {
+				if len(response.ToolCalls) > 0 {
+					if len(request.Tools) == 0 {
+						err = core.Conflict("TOOLS_UNAVAILABLE", "no tools are configured")
+					} else {
+						err = r.store.CommitToolBatch(r.ctx, claim.Lease, attempt, response, request.Tools)
+						if err == nil {
+							advance = true
+							break
+						}
+						if core.AsError(err).Code == "RUN_CANCELING" {
+							break
+						}
+						if core.AsError(err).Code != "INVALID_TOOL_CALL" && core.AsError(err).Code != "INVALID_TOOL_BATCH" {
+							return
+						}
+					}
+				} else {
+					if err = r.store.CommitResponse(r.ctx, claim.Lease, attempt, response); err != nil && r.ctx.Err() == nil {
+						slog.Warn("commit model result failed", "run_id", claim.Run.ID, "code", core.AsError(err).Code)
+					}
+					return
+				}
+			}
+			problem := core.AsError(err)
+			if failErr := r.store.FailAttempt(r.ctx, claim.Lease, attempt.ID, problem); failErr != nil {
+				return
+			}
+			if !problem.Retryable || used+1 >= maxAttempts {
+				finish("failed", problem)
+				return
+			}
+			delay := 50 * time.Millisecond * time.Duration(1<<min(used, 4))
+			select {
+			case <-ctx.Done():
+			case <-time.After(delay):
+			}
 		}
+		if advance || shouldStop() {
+			continue
+		}
+		finish("failed", core.Conflict("ATTEMPT_BUDGET_EXCEEDED", "model attempt budget exhausted"))
+		return
 	}
-	finish("failed", core.Conflict("ATTEMPT_BUDGET_EXCEEDED", "model attempt budget exhausted"))
+}
+func deadlineError() *core.Error {
+	return &core.Error{Code: "RUN_DEADLINE_EXCEEDED", Message: "run duration budget exhausted", HTTPStatus: 409, Stage: "runtime"}
 }

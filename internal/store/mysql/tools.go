@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"reflect"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 )
@@ -45,7 +46,7 @@ func (s *Store) CommitToolBatch(ctx context.Context, l core.Lease, a core.Attemp
 		if e = json.Unmarshal(raw, &request); e != nil {
 			return e
 		}
-		if string(jsonData(request.Tools)) != string(jsonData(definitions)) {
+		if !equalJSON(request.Tools, definitions) {
 			return core.Conflict("TOOL_DEFINITION_CONFLICT", "tool declarations changed since request preparation")
 		}
 		m := core.Message{ID: a.MessageID, ConversationID: l.ConversationID, RunID: l.RunID, Role: "assistant", Content: []core.ContentBlock{{Type: "text", Text: response.Text}}, ToolCalls: response.ToolCalls, ReasoningContent: response.Reasoning, CreatedAt: now()}
@@ -161,7 +162,7 @@ func (s *Store) CommitToolResult(ctx context.Context, l core.Lease, id string, r
 			return e
 		}
 		if v.State == "completed" {
-			if string(jsonData(v.Result)) != string(jsonData(result)) {
+			if !equalJSON(v.Result, result) {
 				return core.Conflict("TOOL_RESULT_CONFLICT", "result is immutable")
 			}
 			return nil
@@ -197,4 +198,12 @@ func (s *Store) CommitToolResult(ctx context.Context, l core.Lease, id string, r
 		}
 		return s.appendEvent(ctx, tx, &c, l.RunID, "tool.invocation_finished", map[string]any{"invocation_id": v.ID, "tool_name": v.ToolCall.Name, "result": result})
 	})
+}
+
+func equalJSON(a, b any) bool {
+	var x, y any
+	if json.Unmarshal(jsonData(a), &x) != nil || json.Unmarshal(jsonData(b), &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
 }

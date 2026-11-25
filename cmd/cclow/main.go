@@ -14,6 +14,8 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/agent"
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
+	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/environment"
 	"github.com/XiBeiChuiWang/cclow/internal/httpapi"
 	"github.com/XiBeiChuiWang/cclow/internal/model"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
@@ -54,7 +56,21 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	if e = store.Migrate(startup); e != nil {
 		return fmt.Errorf("database migration failed")
 	}
-	runtime := agent.New(store, model.New(nil), agent.Options{MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
+	var tools core.ToolExecutor
+	for _, tenant := range cfg.Tenants {
+		if tenant.Execution != nil {
+			docker, err := environment.NewDocker(environment.Options{DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket})
+			if err != nil {
+				return fmt.Errorf("execution storage setup failed")
+			}
+			if err = docker.Ping(startup); err != nil {
+				return fmt.Errorf("Docker execution environment is not ready: %w", err)
+			}
+			tools = docker
+			break
+		}
+	}
+	runtime := agent.New(store, model.New(nil), agent.Options{Tools: tools, MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
 	runtime.Start(ctx)
 	var opts []hzconfig.Option
 	if listener != nil {

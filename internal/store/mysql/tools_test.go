@@ -18,7 +18,7 @@ func TestDurableToolBatchRecoveryAndPairedResults(t *testing.T) {
 	if _, e = s.Admit(ctx, claim.Lease); e != nil {
 		t.Fatal(e)
 	}
-	request := core.ModelRequest{Tools: []core.ToolDefinition{{Name: "shell", Parameters: []byte(`{"type":"object"}`)}}}
+	request := core.ModelRequest{Tools: []core.ToolDefinition{{Name: "shell", Parameters: []byte(`{"type":"object","properties":{"z":{"type":"string"},"a":{"type":"string"}}}`)}}}
 	a, e := s.StartAttempt(ctx, claim.Lease, request)
 	if e != nil {
 		t.Fatal(e)
