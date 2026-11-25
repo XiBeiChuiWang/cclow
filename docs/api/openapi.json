@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "cclow runtime API",
-    "version": "0.3.0",
-    "description": "Persistent runtime, isolated tools, artifacts, versioned Skills and queued context compaction. Later design APIs remain unavailable until implemented."
+    "version": "0.4.0",
+    "description": "Persistent multi-tenant Agent runtime with isolated execution, Skills, bounded context, tenant-scoped MCP and external retrieval. Extension configuration APIs and channels are implemented in later batches."
   },
   "servers": [
     {

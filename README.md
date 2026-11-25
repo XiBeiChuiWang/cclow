@@ -2,7 +2,7 @@
 
 Go + MySQL 的轻量多租户 Agent 服务核心。每个 AI 应用作为独立租户，使用 Hertz 提供接口，计算、持久状态与执行环境分开演进。
 
-目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；后续接入 MCP、知识检索、飞书、Webhook 和 Cron。完整范围见[实现状态](docs/implementation-status.md)。
+目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；已支持本地/远程 MCP 与外部知识检索；后续接入飞书、Webhook 和 Cron。完整范围见[实现状态](docs/implementation-status.md)。
 
 ## 本地启动
 
@@ -48,11 +48,35 @@ SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conv
 
 ## Skills 与上下文
 
-`builtin_skills` 和租户 `skills` 登记包含 `SKILL.md` 的资源目录；Agent 的 `skill_names` 选择允许使用的 Skill（缺省为本租户有效集合）。同名包需要显式 `alias` 或 `override`。示例工具配置已登记 `examples/skills/reports`。启动时生成不可变内容快照，Run 固定包版本，原目录随后变化不会改变旧任务。模型最初只看到摘要，通过 `skill_read` 读取正文和相对资源，脚本仍通过 Docker 显式执行。
+`builtin_skills` 和租户 `skills` 登记包含 `SKILL.md` 的资源目录；Agent 的 `skill_names` 选择允许使用的 Skill（缺省为本租户有效集合）。同名包需要显式 `alias` 或 `override`。示例工具配置已登记 `examples/skills/reports`。启动时验证包，新 Run 提交时刷新不可变内容快照；Run 固定包版本，原目录随后变化不会改变旧任务。模型最初只看到摘要，通过 `skill_read` 读取正文和相对资源，脚本仍通过 Docker 显式执行。
 
 上下文包含系统指令、Skill 索引、工具声明、已提交摘要与近期完整消息。接近预算时自动总结旧内容，原始消息和工具状态始终保留。默认用 UTF-8 字节作保守 token 估算，可通过 TokenCounter 替换；可能比供应商实际窗口更早压缩。Agent 的 `context` 配置触发比例、近期保留预算、摘要上限、安全预留、每 Run 压缩次数和摘要尝试上限；可用 `summary_model_profile_id` 指定本租户的另一个模型。
 
 手动 `POST /v1/conversations/{id}/compactions`（JSON `{"focus":"保留关键决定和来源"}`）返回 `202 Operation`，按会话队列顺序生成一个摘要检查点。通过 `/v1/operations/{id}` 查询或 `/cancellations` 取消。摘要与维护完成状态一起提交，不创建聊天输入或最终回答；摘要记录的覆盖边界可以从会话 `/compactions` 查询。非常大的既有历史可能需要多个检查点；预算不足或摘要失败会明确返回错误。
+
+## MCP 与外部知识检索
+
+`config.extensions.example.json` 给出远程 MCP 和外部检索配置，示例地址需要替换为自己的服务。Agent 的 `mcp_server_ids` / `knowledge_source_ids` 缺省选择本租户全部配置，显式 `[]` 表示不开放。MCP 的 `allowed_tools` 缺省允许该服务发现的工具，显式 `[]` 禁止工具；资源 URI、提示词名称需要单独列入允许集合。
+
+远程 MCP 使用 Streamable HTTP；固定凭证通过 `bearer_token_env` 引用。请求 MCP 2025-11-25 并由官方 Go SDK 协商，不开放模型采样、用户交互和自动多轮业务调用。每次模型步骤发现并冻结声明，调用前检查版本和 JSON Schema。资源、提示词与工具结果都作为外部数据进入工具结果，保留服务和原始能力名称。模型工具名使用兼容供应商约束的稳定哈希命名空间。
+
+本地 MCP 配置 `transport: stdio`、容器内绝对路径 `command` 和独立 `execution` 策略，镜像需要预装 MCP 服务。它复用 CLI 的资源和挂载规则，但容器随连接连续运行；同租户、同会话、同服务版本复用进程。宿主需要 Docker CLI，仅启动可信的 Docker 客户端；配置的服务程序运行在容器内。平台环境变量不继承，连接关闭/失败会按所属标签清理容器。连接数上限 128，满时回收未使用的最旧连接。普通 MCP 结果若因超时、取消或进程退出无法核对，会进入 `needs_attention`，不隐式重发；取消不表示对端业务已经回滚。
+
+知识检索通过 `core.RetrievalProvider` 扩展，内置只读 HTTP POST 适配器。配置 `knowledge_sources` 的端点、专用凭证引用、允许 `source_ids`、最大 `top_k` 和超时。模型只提供 query、top_k、filters、cursor；tenant_scope 与 source_ids 由宿主注入。对方必须以这些范围实施权限，不能用过滤条件覆盖它们。检索约定为只读，因此崩溃后未提交结果的检索可以重新执行。
+
+外部检索请求：
+
+```json
+{"tenant_scope":"docs","source_ids":["published-docs"],"query":"如何配置","top_k":8,"filters":{}}
+```
+
+外部检索响应：
+
+```json
+{"hits":[{"source_id":"published-docs","document_id":"guide","chunk_id":"section-1","title":"配置说明","snippet":"检索到的原文片段","url":"https://docs.example.com/guide","score":0.9,"source_version":"v2"}],"next_cursor":""}
+```
+
+每条命中必须有授权 `source_id` 和 `document_id`。`hits: []` 表示没有依据；命中但 snippet 为空与服务失败分别保留。单条片段最多 16 KiB，响应最多 2 MiB，拒绝越范围来源；不跟随重定向传递凭证。这里只维护接入，不做文档入库、向量索引或相关度保证。
 
 ## 开发与验证
 

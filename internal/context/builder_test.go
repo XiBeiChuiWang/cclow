@@ -1,6 +1,7 @@
 package context_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -51,5 +52,19 @@ func TestUnpairedToolHistoryIsRejected(t *testing.T) {
 	state := core.ContextState{Messages: []core.Message{{Seq: "1", Role: "assistant", ToolCalls: []core.ToolCall{{ID: "call", Name: "shell", Arguments: `{}`}}}, message("2", "user", "next")}}
 	if _, e := contextbuilder.New(nil).Plan(config(), state, nil, false); core.AsError(e).Code != "INVALID_TOOL_HISTORY" {
 		t.Fatal(e)
+	}
+}
+
+func TestLargeRetrievalProjectionKeepsSourceLinks(t *testing.T) {
+	result := core.ToolResult{Data: json.RawMessage(`{"snippet":"` + strings.Repeat("x", 10000) + `"}`), Sources: []core.SourceReference{{DocumentID: "doc", URL: "https://docs.example.com/evidence"}}}
+	raw, _ := json.Marshal(result)
+	state := core.ContextState{LastMessageSeq: "3", Messages: []core.Message{message("1", "user", "question"), {Seq: "2", Role: "assistant", ToolCalls: []core.ToolCall{{ID: "read", Name: "retrieve", Arguments: `{}`}}}, {Seq: "3", Role: "tool", ToolCallID: "read", Content: []core.ContentBlock{{Type: "text", Text: string(raw)}}}}}
+	plan, e := contextbuilder.New(nil).Plan(core.AgentConfig{Model: core.ModelConfig{ContextWindow: 64000}}, state, nil, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	last := plan.Request.Messages[len(plan.Request.Messages)-1].Content
+	if !strings.Contains(last, "https://docs.example.com/evidence") || len(last) > 8192 {
+		t.Fatal("projection lost citation or remained unbounded", last)
 	}
 }

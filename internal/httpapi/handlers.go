@@ -256,6 +256,12 @@ func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) e
 		if t.ID == p.TenantID && len(t.SkillPackages) > 0 {
 			features = append(features, "skills")
 		}
+		if t.ID == p.TenantID && len(t.MCPServers) > 0 {
+			features = append(features, "mcp")
+		}
+		if t.ID == p.TenantID && len(t.KnowledgeSources) > 0 {
+			features = append(features, "retrieval")
+		}
 		if t.ID == p.TenantID && t.Execution != nil {
 			features = append(features, "tools", "cli", "scripts", "workspace_files")
 			break

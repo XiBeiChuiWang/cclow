@@ -6,18 +6,25 @@ import (
 	"time"
 )
 
+type SourceReference struct {
+	SourceID   string `json:"source_id,omitempty"`
+	DocumentID string `json:"document_id,omitempty"`
+	Title      string `json:"title,omitempty"`
+	URL        string `json:"url"`
+}
 type ToolResult struct {
-	Artifacts   []Artifact      `json:"-"`
-	Stdout      string          `json:"stdout"`
-	Stderr      string          `json:"stderr"`
-	ExitCode    int             `json:"exit_code"`
-	TimedOut    bool            `json:"timed_out"`
-	Canceled    bool            `json:"canceled"`
-	Truncated   bool            `json:"truncated"`
-	TotalBytes  int64           `json:"total_bytes"`
-	ArtifactIDs []string        `json:"artifact_refs,omitempty"`
-	Data        json.RawMessage `json:"data,omitempty"`
-	Error       *Error          `json:"error,omitempty"`
+	Sources     []SourceReference `json:"sources,omitempty"`
+	Artifacts   []Artifact        `json:"-"`
+	Stdout      string            `json:"stdout"`
+	Stderr      string            `json:"stderr"`
+	ExitCode    int               `json:"exit_code"`
+	TimedOut    bool              `json:"timed_out"`
+	Canceled    bool              `json:"canceled"`
+	Truncated   bool              `json:"truncated"`
+	TotalBytes  int64             `json:"total_bytes"`
+	ArtifactIDs []string          `json:"artifact_refs,omitempty"`
+	Data        json.RawMessage   `json:"data,omitempty"`
+	Error       *Error            `json:"error,omitempty"`
 }
 type ToolInvocation struct {
 	Definition      ToolDefinition `json:"definition"`

@@ -20,6 +20,7 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/httpapi"
 	"github.com/XiBeiChuiWang/cclow/internal/mcpclient"
 	"github.com/XiBeiChuiWang/cclow/internal/model"
+	"github.com/XiBeiChuiWang/cclow/internal/retrieval"
 	"github.com/XiBeiChuiWang/cclow/internal/skills"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
 	toolrouter "github.com/XiBeiChuiWang/cclow/internal/tools"
@@ -90,7 +91,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		return err
 	}
 	defer mcpManager.Close()
-	router := toolrouter.New(tools, registry, mcpManager)
+	router := toolrouter.New(tools, registry, mcpManager, retrieval.NewTools(retrieval.NewHTTP(nil)))
 	for _, tenant := range cfg.Tenants {
 		for _, binding := range tenant.Bindings {
 			for _, id := range append([]string{binding.AgentID}, binding.AllowedAgentIDs...) {
