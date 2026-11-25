@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
@@ -46,6 +45,9 @@ func (a *api) createConversation(ctx context.Context, c *app.RequestContext, p c
 	cfg, e := a.cfg.Resolve(p.TenantID, in.BindingID, in.AgentID)
 	if e != nil {
 		return e
+	}
+	if cfg.BindingKind != "" && cfg.BindingKind != "api" {
+		return core.Invalid("INVALID_BINDING_KIND", "API conversations require an API binding")
 	}
 	in.AgentID = cfg.AgentID
 	if !p.Allows(in.AgentID, in.BindingID) {
@@ -90,18 +92,11 @@ func (a *api) submitRun(ctx context.Context, c *app.RequestContext, p core.Princ
 	if e = body(c, &in); e != nil {
 		return e
 	}
-	if len(in.SourceRequestID) == 0 || len(in.SourceRequestID) > 256 || len(in.Input.Content) == 0 || len(in.Input.Content) > 32 {
-		return core.Invalid("INVALID_INPUT", "source_request_id (1-256 bytes) and 1-32 content blocks are required")
+	if len(in.SourceRequestID) == 0 || len(in.SourceRequestID) > 256 {
+		return core.Invalid("INVALID_INPUT", "source_request_id (1-256 bytes) is required")
 	}
-	size := 0
-	for _, b := range in.Input.Content {
-		if b.Type != "text" || b.FileID != "" || strings.TrimSpace(b.Text) == "" {
-			return core.Invalid("UNSUPPORTED_INPUT", "nonempty text content is required")
-		}
-		size += len(b.Text)
-	}
-	if size > 256<<10 {
-		return core.Invalid("INPUT_TOO_LARGE", "text exceeds 256 KiB")
+	if e = in.Input.Validate(); e != nil {
+		return e
 	}
 	if e = metadata(in.Metadata); e != nil {
 		return e

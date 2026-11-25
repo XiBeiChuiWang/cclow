@@ -11,6 +11,7 @@ import (
 	apicontract "github.com/XiBeiChuiWang/cclow/docs/api"
 	"github.com/XiBeiChuiWang/cclow/internal/agent"
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
+	"github.com/XiBeiChuiWang/cclow/internal/channel"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
@@ -20,6 +21,7 @@ import (
 )
 
 type api struct {
+	channels  *channel.Service
 	artifacts core.ArtifactStore
 	store     core.Store
 	runtime   *agent.Runtime
@@ -35,7 +37,7 @@ func New(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg 
 func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg *config.Config, artifacts core.ArtifactStore, opts ...hzconfig.Option) *server.Hertz {
 	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize(1 << 20), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
 	h := server.New(append(options, opts...)...)
-	a := &api{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts}
+	a := &api{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts, channels: channel.New(store, cfg)}
 	h.Use(func(ctx context.Context, c *app.RequestContext) {
 		id := string(c.Request.Header.Peek("X-Request-ID"))
 		if !safeToken(id, 128) {
@@ -60,6 +62,7 @@ func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.R
 		c.Response.Header.SetContentType("application/json")
 		c.Response.SetBody(apicontract.OpenAPI)
 	})
+	h.POST("/ingress/v1/webhooks/:binding_id/events", a.webhookIngress)
 	h.GET("/v1/artifacts", a.wrap(a.listArtifacts))
 	h.GET("/v1/artifacts/:artifact_id", a.wrap(a.getArtifact))
 	h.GET("/v1/artifacts/:artifact_id/content", a.wrap(a.artifactContent))

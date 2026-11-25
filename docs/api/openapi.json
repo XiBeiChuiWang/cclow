@@ -1709,6 +1709,88 @@
           }
         }
       }
+    },
+    "/ingress/v1/webhooks/{binding_id}/events": {
+      "post": {
+        "summary": "Accept a signed standard channel event after durable storage",
+        "operationId": "post__ingress_v1_webhooks_binding_id_events",
+        "security": [],
+        "description": "HMAC-SHA256 v1 over timestamp.event_id.raw_body, 300-second clock window. Event header must equal source_request_id; binding fixes tenant/Agent and output target.",
+        "parameters": [
+          {
+            "name": "binding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Cclow-Event-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Cclow-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Cclow-Key-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Cclow-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEnvelope"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Durably queued or existing event Run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2761,6 +2843,33 @@
         "required": [
           "items",
           "has_more"
+        ],
+        "additionalProperties": false
+      },
+      "WebhookEnvelope": {
+        "type": "object",
+        "properties": {
+          "source_request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "conversation_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "input": {
+            "$ref": "#/components/schemas/Input"
+          },
+          "metadata": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "source_request_id",
+          "conversation_key",
+          "input"
         ],
         "additionalProperties": false
       }

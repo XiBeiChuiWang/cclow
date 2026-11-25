@@ -3,10 +3,8 @@ package delivery
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/webhook"
 	"io"
 	"net/http"
 	"os"
@@ -24,12 +22,6 @@ func NewSender(client *http.Client) *Sender {
 	c.Timeout = 15 * time.Second
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &Sender{&c}
-}
-func Signature(timestamp, eventID string, raw []byte, key string) string {
-	mac := hmac.New(sha256.New, []byte(key))
-	mac.Write([]byte(timestamp + "." + eventID + "."))
-	mac.Write(raw)
-	return "v1=" + hex.EncodeToString(mac.Sum(nil))
 }
 func RetryAfter(value string, at time.Time) time.Duration {
 	if seconds, e := strconv.ParseInt(value, 10, 64); e == nil {
@@ -70,7 +62,7 @@ func (s *Sender) Send(ctx context.Context, claim core.DeliveryClaim) (core.Deliv
 	req.Header.Set("X-Cclow-Event-Id", claim.EventID)
 	req.Header.Set("X-Cclow-Timestamp", timestamp)
 	req.Header.Set("X-Cclow-Key-Id", target.SigningKeyID)
-	req.Header.Set("X-Cclow-Signature", Signature(timestamp, claim.EventID, claim.Payload, key))
+	req.Header.Set("X-Cclow-Signature", webhook.Sign(timestamp, claim.EventID, claim.Payload, key))
 	res, e := s.client.Do(req)
 	if e != nil {
 		return core.DeliveryOutcome{Status: "retry", Error: deliveryError("DELIVERY_TRANSPORT_ERROR", "receiver acceptance was not confirmed", true)}, nil

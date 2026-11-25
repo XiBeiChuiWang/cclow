@@ -39,6 +39,9 @@ type fixture struct {
 }
 
 func setup(t *testing.T, p core.ModelProvider, factories ...func(*artifact.Local) core.ToolExecutor) *fixture {
+	return setupConfigured(t, p, nil, factories...)
+}
+func setupConfigured(t *testing.T, p core.ModelProvider, mutate func(*config.Config), factories ...func(*artifact.Local) core.ToolExecutor) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	s, e := storemysql.Open(ctx, testutil.MySQLDSN(t))
@@ -58,6 +61,9 @@ func setup(t *testing.T, p core.ModelProvider, factories ...func(*artifact.Local
 		cfg.Tenants = append(cfg.Tenants, config.Tenant{ID: id, Models: []core.ModelConfig{{ID: "m", Protocol: "openai_chat", ModelID: "test", Endpoint: "http://localhost", APIKeyEnv: "TEST_MODEL", TimeoutSeconds: 5}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "m", MaxSteps: 10, MaxAttempts: 2, MaxRunSeconds: 30}, {ID: "other", ModelProfileID: "m", MaxSteps: 10, MaxAttempts: 2, MaxRunSeconds: 30}}, Bindings: []config.Binding{{ID: "binding", Kind: "api", AgentID: "agent", AllowedAgentIDs: []string{"other"}}, {ID: "private", Kind: "api", AgentID: "other"}}})
 	}
 	cfg.AccessKeys = []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "TEST_API_A"}, {TenantID: "b", SubjectID: "app", KeyEnv: "TEST_API_B"}, {TenantID: "a", SubjectID: "narrow", KeyEnv: "TEST_API_NARROW", AllowedAgentIDs: []string{"agent"}, AllowedBindingIDs: []string{"binding"}}, {TenantID: "a", SubjectID: "denied", KeyEnv: "TEST_API_DENIED", AllowedAgentIDs: []string{}}}
+	if mutate != nil {
+		mutate(cfg)
+	}
 	resolver, e := auth.New(cfg.AccessKeys)
 	if e != nil {
 		t.Fatal(e)
