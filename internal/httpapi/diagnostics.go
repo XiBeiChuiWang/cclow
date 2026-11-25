@@ -123,7 +123,14 @@ func (a *api) toolInvocation(ctx context.Context, c *app.RequestContext, p core.
 	if e != nil {
 		return e
 	}
-	writeJSON(c, 200, core.ProjectTool(tool, run.Status))
+	view := core.ProjectTool(tool, run.Status)
+	history, e := a.control.Store.ToolExecutionAttempts(ctx, p.TenantID, tool.ID)
+	if e != nil {
+		return e
+	}
+	view.ExecutionAttempts = history
+	view.AttemptHistoryLimited = len(history) >= 100
+	writeJSON(c, 200, view)
 	return nil
 }
 func (a *api) toolLogs(ctx context.Context, c *app.RequestContext, p core.Principal) error {

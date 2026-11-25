@@ -112,9 +112,9 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 	if claim.Run.StartedAt == nil {
 		return
 	}
-	deadline := claim.Run.StartedAt.Add(time.Duration(claim.Config.MaxRunSeconds) * time.Second)
+	deadline := claim.Run.StartedAt.Add(time.Duration(claim.Config.MaxRunSeconds)*time.Second + time.Duration(claim.Run.PausedMilliseconds)*time.Millisecond)
 	if claim.Config.MaxRunSeconds <= 0 {
-		deadline = claim.Run.StartedAt.Add(10 * time.Minute)
+		deadline = claim.Run.StartedAt.Add(10*time.Minute + time.Duration(claim.Run.PausedMilliseconds)*time.Millisecond)
 	}
 	runContext := core.WithCallScope(r.ctx, core.CallScope{RunID: claim.Run.ID})
 	ctx, cancel := context.WithDeadline(runContext, deadline)

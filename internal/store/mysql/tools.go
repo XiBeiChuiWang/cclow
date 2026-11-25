@@ -63,6 +63,9 @@ func (s *Store) CommitToolBatch(ctx context.Context, l core.Lease, a core.Attemp
 			if _, e = tx.ExecContext(ctx, "INSERT INTO tool_invocations (tenant_id,id,conversation_id,run_id,attempt_id,position,state,data) VALUES (?,?,?,?,?,?,?,?)", v.TenantID, v.ID, v.ConversationID, v.RunID, v.AttemptID, v.Position, v.State, jsonData(v)); e != nil {
 				return e
 			}
+			if e = recordToolAttempt(ctx, tx, v, ""); e != nil {
+				return e
+			}
 		}
 		if _, e = tx.ExecContext(ctx, "UPDATE model_attempts SET status='succeeded',finished_at=?,response_json=? WHERE tenant_id=? AND id=?", now(), jsonData(response), l.TenantID, a.ID); e != nil {
 			return e
@@ -94,7 +97,10 @@ func readTool(ctx context.Context, tx *sql.Tx, l core.Lease, id string) (core.To
 }
 func saveTool(ctx context.Context, tx *sql.Tx, v core.ToolInvocation) error {
 	_, e := tx.ExecContext(ctx, "UPDATE tool_invocations SET state=?,data=? WHERE tenant_id=? AND id=?", v.State, jsonData(v), v.TenantID, v.ID)
-	return e
+	if e != nil {
+		return e
+	}
+	return recordToolAttempt(ctx, tx, v, "")
 }
 func (s *Store) PendingTools(ctx context.Context, l core.Lease) ([]core.ToolInvocation, error) {
 	out := []core.ToolInvocation{}
@@ -150,7 +156,7 @@ func (s *Store) AuthorizeToolStart(ctx context.Context, l core.Lease, id string)
 		if e = saveTool(ctx, tx, v); e != nil {
 			return e
 		}
-		return s.appendEvent(ctx, tx, &c, l.RunID, "tool.invocation_started", map[string]any{"invocation_id": v.ID, "tool_name": v.ToolCall.Name})
+		return s.appendEvent(ctx, tx, &c, l.RunID, "tool.invocation_started", map[string]any{"invocation_id": v.ID, "execution_attempt_id": v.ExecutionID(), "tool_name": v.ToolCall.Name})
 	})
 }
 func (s *Store) CommitToolResult(ctx context.Context, l core.Lease, id string, result core.ToolResult) error {
@@ -162,51 +168,7 @@ func (s *Store) CommitToolResult(ctx context.Context, l core.Lease, id string, r
 		if e != nil {
 			return e
 		}
-		v, e := readTool(ctx, tx, l, id)
-		if e != nil {
-			return e
-		}
-		if v.State == "completed" {
-			if !equalJSON(v.Result, result) {
-				return core.Conflict("TOOL_RESULT_CONFLICT", "result is immutable")
-			}
-			return nil
-		}
-		var preceding int
-		if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tool_invocations WHERE tenant_id=? AND run_id=? AND state<>'completed' AND position<?", l.TenantID, l.RunID, v.Position).Scan(&preceding); e != nil {
-			return e
-		}
-		if preceding > 0 {
-			return core.Conflict("TOOL_ORDER_CONFLICT", "earlier tool calls must finish first")
-		}
-		for _, artifact := range result.Artifacts {
-			if e = saveArtifact(ctx, tx, l, artifact); e != nil {
-				return e
-			}
-		}
-		v.State = "completed"
-		v.Result = &result
-		if e = saveTool(ctx, tx, v); e != nil {
-			return e
-		}
-		m := core.Message{ID: core.NewID("msg"), ConversationID: l.ConversationID, RunID: l.RunID, Role: "tool", ToolCallID: v.ToolCall.ID, Content: []core.ContentBlock{{Type: "text", Text: string(jsonData(result))}}, CreatedAt: now()}
-		if e = s.appendMessage(ctx, tx, &c, &m); e != nil {
-			return e
-		}
-		for _, artifact := range result.ArtifactIDs {
-			r.value.ArtifactIDs = append(r.value.ArtifactIDs, artifact)
-		}
-		var pending int
-		if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tool_invocations WHERE tenant_id=? AND run_id=? AND state<>'completed'", l.TenantID, l.RunID).Scan(&pending); e != nil {
-			return e
-		}
-		if pending == 0 && !r.value.CancelRequested {
-			r.value.Status = "running"
-		}
-		if e = s.saveRun(ctx, tx, r); e != nil {
-			return e
-		}
-		return s.appendEvent(ctx, tx, &c, l.RunID, "tool.invocation_finished", map[string]any{"invocation_id": v.ID, "tool_name": v.ToolCall.Name, "result": result})
+		return s.completeToolLocked(ctx, tx, &c, &r, l, id, result, "confirmed")
 	})
 }
 
@@ -216,4 +178,53 @@ func equalJSON(a, b any) bool {
 		return false
 	}
 	return reflect.DeepEqual(x, y)
+}
+
+func (s *Store) completeToolLocked(ctx context.Context, tx *sql.Tx, c *convRecord, r *runRecord, l core.Lease, id string, result core.ToolResult, confirmation string) error {
+	v, e := readTool(ctx, tx, l, id)
+	if e != nil {
+		return e
+	}
+	if v.State == "completed" {
+		if !equalJSON(v.Result, result) {
+			return core.Conflict("TOOL_RESULT_CONFLICT", "result is immutable")
+		}
+		return nil
+	}
+	var preceding int
+	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tool_invocations WHERE tenant_id=? AND run_id=? AND state<>'completed' AND position<?", l.TenantID, l.RunID, v.Position).Scan(&preceding); e != nil {
+		return e
+	}
+	if preceding > 0 {
+		return core.Conflict("TOOL_ORDER_CONFLICT", "earlier tool calls must finish first")
+	}
+	for _, artifact := range result.Artifacts {
+		if e = saveArtifact(ctx, tx, l, artifact); e != nil {
+			return e
+		}
+	}
+	v.State = "completed"
+	v.Confirmation = confirmation
+	v.Result = &result
+	if e = saveTool(ctx, tx, v); e != nil {
+		return e
+	}
+	m := core.Message{ID: core.NewID("msg"), ConversationID: l.ConversationID, RunID: l.RunID, Role: "tool", ToolCallID: v.ToolCall.ID, Content: []core.ContentBlock{{Type: "text", Text: string(jsonData(result))}}, CreatedAt: now()}
+	if e = s.appendMessage(ctx, tx, c, &m); e != nil {
+		return e
+	}
+	for _, artifact := range result.ArtifactIDs {
+		r.value.ArtifactIDs = append(r.value.ArtifactIDs, artifact)
+	}
+	var pending int
+	if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tool_invocations WHERE tenant_id=? AND run_id=? AND state<>'completed'", l.TenantID, l.RunID).Scan(&pending); e != nil {
+		return e
+	}
+	if pending == 0 && !r.value.CancelRequested {
+		r.value.Status = "running"
+	}
+	if e = s.saveRun(ctx, tx, *r); e != nil {
+		return e
+	}
+	return s.appendEvent(ctx, tx, c, l.RunID, "tool.invocation_finished", map[string]any{"invocation_id": v.ID, "execution_attempt_id": v.ExecutionID(), "tool_name": v.ToolCall.Name, "result": result})
 }

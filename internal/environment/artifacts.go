@@ -35,7 +35,7 @@ func (d *Docker) importArtifacts(ctx context.Context, v core.ToolInvocation, cfg
 	if len(outputs) == 0 {
 		return nil
 	}
-	root, e := os.OpenRoot(filepath.Join(d.root, "tasks", scoped(v.TenantID), scoped(v.ID)))
+	root, e := os.OpenRoot(filepath.Join(d.root, "tasks", scoped(v.TenantID), scoped(v.ExecutionID())))
 	if e != nil {
 		return unknown()
 	}
@@ -50,7 +50,7 @@ func (d *Docker) importArtifacts(ctx context.Context, v core.ToolInvocation, cfg
 			file.Close()
 			return unknown()
 		}
-		artifact, e := d.artifacts.Put(ctx, core.Artifact{TenantID: v.TenantID, ConversationID: v.ConversationID, RunID: v.RunID, InvocationID: v.ID, AgentID: cfg.AgentID, BindingID: cfg.BindingID, Filename: out.filename, Kind: out.kind}, file)
+		artifact, e := d.artifacts.Put(ctx, core.Artifact{TenantID: v.TenantID, ConversationID: v.ConversationID, RunID: v.RunID, InvocationID: v.ID, ExecutionAttemptID: v.ExecutionAttemptID, AgentID: cfg.AgentID, BindingID: cfg.BindingID, Filename: out.filename, Kind: out.kind}, file)
 		file.Close()
 		if e != nil {
 			return e

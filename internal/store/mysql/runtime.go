@@ -18,7 +18,7 @@ func (s *Store) Claim(ctx context.Context, owner string, duration time.Duration)
 		var tenant, id string
 		var active sql.NullString
 		var epoch int64
-		err := tx.QueryRowContext(ctx, `SELECT c.tenant_id,c.id,c.active_run_id,c.execution_epoch FROM conversations c WHERE c.blocked=FALSE AND ((c.active_run_id IS NOT NULL AND c.lease_until<=UTC_TIMESTAMP(6)) OR (c.active_run_id IS NULL AND EXISTS (SELECT 1 FROM runs r WHERE r.tenant_id=c.tenant_id AND r.conversation_id=c.id AND r.status='queued'))) ORDER BY c.updated_at,c.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&tenant, &id, &active, &epoch)
+		err := tx.QueryRowContext(ctx, `SELECT c.tenant_id,c.id,c.active_run_id,c.execution_epoch FROM conversations c WHERE c.blocked=FALSE AND ((c.active_run_id IS NOT NULL AND c.lease_until<=UTC_TIMESTAMP(6)) OR (c.active_run_id IS NULL AND EXISTS (SELECT 1 FROM runs r WHERE r.tenant_id=c.tenant_id AND r.conversation_id=c.id AND r.status IN ('queued','canceling')))) ORDER BY c.updated_at,c.id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&tenant, &id, &active, &epoch)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -29,7 +29,7 @@ func (s *Store) Claim(ctx context.Context, owner string, duration time.Duration)
 		if active.Valid {
 			r, err = readRun(ctx, tx, tenant, active.String)
 		} else {
-			r, err = scanRun(tx.QueryRowContext(ctx, "SELECT data,config,admitted FROM runs WHERE tenant_id=? AND conversation_id=? AND status='queued' ORDER BY order_id LIMIT 1", tenant, id))
+			r, err = scanRun(tx.QueryRowContext(ctx, "SELECT data,config,admitted FROM runs WHERE tenant_id=? AND conversation_id=? AND status IN ('queued','canceling') ORDER BY order_id LIMIT 1", tenant, id))
 		}
 		if err != nil {
 			return err
@@ -239,6 +239,10 @@ func (s *Store) finishLocked(ctx context.Context, tx *sql.Tx, c *convRecord, r *
 	r.value.FinishedAt = &at
 	if status == "needs_attention" {
 		r.value.FinishedAt = nil
+		r.value.AttentionSince = &at
+		if e := markUncertainToolAttempts(ctx, tx, l.TenantID, l.RunID); e != nil {
+			return e
+		}
 	}
 	r.value.Error = problem
 	if status == "needs_attention" {

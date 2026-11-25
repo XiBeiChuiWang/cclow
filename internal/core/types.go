@@ -122,6 +122,8 @@ type Conversation struct {
 	UpdatedAt          time.Time                  `json:"updated_at"`
 }
 type Run struct {
+	AttentionSince            *time.Time                 `json:"attention_since,omitempty"`
+	PausedMilliseconds        int64                      `json:"paused_milliseconds,omitempty"`
 	Metadata                  map[string]json.RawMessage `json:"metadata,omitempty"`
 	CompactionCount           int                        `json:"compaction_count"`
 	SummaryAttemptCount       int                        `json:"summary_attempt_count"`

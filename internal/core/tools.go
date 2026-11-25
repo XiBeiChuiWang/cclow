@@ -27,18 +27,22 @@ type ToolResult struct {
 	Error       *Error            `json:"error,omitempty"`
 }
 type ToolInvocation struct {
-	Definition      ToolDefinition `json:"definition"`
-	ID              string         `json:"id"`
-	TenantID        string         `json:"tenant_id"`
-	ConversationID  string         `json:"conversation_id"`
-	RunID           string         `json:"run_id"`
-	AttemptID       string         `json:"attempt_id"`
-	ToolCall        ToolCall       `json:"tool_call"`
-	Position        int            `json:"position"`
-	State           string         `json:"state"`
-	StartAuthorized bool           `json:"start_authorized"`
-	Result          *ToolResult    `json:"result,omitempty"`
-	CreatedAt       time.Time      `json:"created_at"`
+	ExecutionAttemptID        string         `json:"execution_attempt_id,omitempty"`
+	ExecutionCreatedAt        *time.Time     `json:"execution_created_at,omitempty"`
+	AuthorizationResolutionID string         `json:"authorization_resolution_id,omitempty"`
+	Confirmation              string         `json:"confirmation,omitempty"`
+	Definition                ToolDefinition `json:"definition"`
+	ID                        string         `json:"id"`
+	TenantID                  string         `json:"tenant_id"`
+	ConversationID            string         `json:"conversation_id"`
+	RunID                     string         `json:"run_id"`
+	AttemptID                 string         `json:"attempt_id"`
+	ToolCall                  ToolCall       `json:"tool_call"`
+	Position                  int            `json:"position"`
+	State                     string         `json:"state"`
+	StartAuthorized           bool           `json:"start_authorized"`
+	Result                    *ToolResult    `json:"result,omitempty"`
+	CreatedAt                 time.Time      `json:"created_at"`
 }
 type ToolExecutor interface {
 	Definitions(AgentConfig) []ToolDefinition

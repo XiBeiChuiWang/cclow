@@ -77,11 +77,12 @@ func Forbidden() *Error {
 }
 
 type CallScope struct {
-	RunID        string `json:"run_id,omitempty"`
-	AttemptID    string `json:"attempt_id,omitempty"`
-	InvocationID string `json:"invocation_id,omitempty"`
-	OperationID  string `json:"operation_id,omitempty"`
-	DeliveryID   string `json:"delivery_id,omitempty"`
+	ExecutionAttemptID string `json:"execution_attempt_id,omitempty"`
+	RunID              string `json:"run_id,omitempty"`
+	AttemptID          string `json:"attempt_id,omitempty"`
+	InvocationID       string `json:"invocation_id,omitempty"`
+	OperationID        string `json:"operation_id,omitempty"`
+	DeliveryID         string `json:"delivery_id,omitempty"`
 }
 type callScopeKey struct{}
 

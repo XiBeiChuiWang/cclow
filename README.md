@@ -166,3 +166,13 @@ Cron 使用标准五字段；interval 可用 `{"type":"interval","interval_secon
 firing、Run 和下一触发点同事务提交，同一 scheduled_for 唯一；多个进程不会重复创建该次任务。上次计划任务尚未结束时，后续点记录 overlap 跳过；needs_attention 也算未结束。`POST /v1/schedules/{id}/triggers`（JSON `{}`）手动触发，不消耗正常触发点，仍检查启用、重叠及容量。`/firings` 保留提交、跳过与失败原因；Run 使用同一模型/工具/投递链路。PATCH/DELETE 使用 GET 的 opaque ETag 和 Idempotency-Key，启用状态改变不取消已提交 Run。
 
 计划引用的文件不可删除，引用的 Agent/入口不可退役；先修改或退役计划。飞书计划需要绑定中显式配置 default_chat_id，Webhook 回调仍只能选择获准登记目标。用户的 Run metadata 会持久保存，计划自动添加 schedule_id、firing_id 和 scheduled_for，均不作为身份授权或系统指令。
+
+遇到无法确认的外部执行时，Run 进入 needs_attention，保留非终态并阻塞同会话后续任务。租户配置凭证通过 `POST /v1/runs/{id}/resolutions` 处置，携带当前 Run GET 的 If-Match、Idempotency-Key，并明确 action、invocation_id 和 reason：
+
+- confirm_result：提交实际核对过的有界 result，关闭该次调用并继续原 Run，不再次执行业务操作。
+- terminate：结束当前任务，给剩余工具调用记录明确的取消结果；对已启动但未知的操作保留 abandoned 状态，不声称外部回滚。
+- authorize_retry：授权新的执行尝试，保留原模型工具调用 ID 和旧执行审计，使用新的容器/输出/产物身份；可能重复产生外部副作用，应由 CLI 核对幂等性后明确调用。
+
+处置的 Operation 成功表示决定已持久提交，原 Run 仍可能继续运行。GET `/v1/runs/{id}/resolutions` 查询记录；工具详情可查看最近 100 次执行尝试的摘要。暂停等待期间不消耗活跃运行时长，但不重置模型步数、重试数或已经耗尽的活跃预算。已有取消意图时禁止授权重试；取消 needs_attention 任务仍保留该状态，直到明确核对或终止。没有无条件 resume 接口，也不会自动重跑未知的业务操作。
+
+扩展执行器应使用 `ToolInvocation.ExecutionID()` 作为一次外部执行的去重/任务身份；`ID` 是稳定的模型工具调用身份。首次执行二者相同，只有显式重试才获得新的执行 ID。恢复时 StartAuthorized=true 的调用仍必须查询原执行结果，无法确认就返回 EXECUTION_UNKNOWN。

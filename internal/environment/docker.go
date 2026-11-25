@@ -82,14 +82,14 @@ func scoped(parts ...string) string {
 	return hex.EncodeToString(sum[:])
 }
 func taskName(v core.ToolInvocation) string {
-	return "cclow-" + scoped(v.TenantID, v.ConversationID, v.ID)[:48]
+	return "cclow-" + scoped(v.TenantID, v.ConversationID, v.ExecutionID())[:48]
 }
 func TaskLabels(v core.ToolInvocation, cfg core.AgentConfig) map[string]string {
 	raw, _ := json.Marshal(struct {
 		Call      core.ToolCall
 		Execution *core.ExecutionConfig
 	}{v.ToolCall, cfg.Execution})
-	return map[string]string{"cclow.scope": scoped(v.TenantID, v.ConversationID, v.RunID), "cclow.invocation": v.ID, "cclow.request": scoped(string(raw))}
+	return map[string]string{"cclow.scope": scoped(v.TenantID, v.ConversationID, v.RunID), "cclow.invocation": v.ID, "cclow.execution": v.ExecutionID(), "cclow.request": scoped(string(raw))}
 }
 func unknown() error {
 	return &core.Error{Code: "EXECUTION_UNKNOWN", Message: "external execution cannot be confirmed; automatic restart is unsafe", HTTPStatus: 409, Stage: "environment"}
@@ -187,7 +187,7 @@ func (d *Docker) Ping(ctx context.Context) error {
 }
 func (d *Docker) directories(v core.ToolInvocation, uid, gid int) (string, string, error) {
 	workspace := filepath.Join(d.root, "workspaces", scoped(v.TenantID), scoped(v.ConversationID))
-	output := filepath.Join(d.root, "tasks", scoped(v.TenantID), scoped(v.ID))
+	output := filepath.Join(d.root, "tasks", scoped(v.TenantID), scoped(v.ExecutionID()))
 	for _, dir := range []string{workspace, output} {
 		if e := os.MkdirAll(dir, 0750); e != nil {
 			return "", "", e

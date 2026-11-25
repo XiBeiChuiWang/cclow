@@ -171,11 +171,13 @@ func (s *Store) ToolLogs(ctx context.Context, v core.ToolInvocation, after int64
 			return out, e
 		}
 		var payload struct {
-			Result *core.ToolResult `json:"result"`
+			ExecutionAttemptID string           `json:"execution_attempt_id"`
+			Result             *core.ToolResult `json:"result"`
 		}
 		if e = json.Unmarshal(raw, &payload); e != nil {
 			return out, e
 		}
+		log.ExecutionAttemptID = payload.ExecutionAttemptID
 		if payload.Result != nil {
 			log.Result = core.ProjectTool(core.ToolInvocation{Result: payload.Result}, "").Result
 		}

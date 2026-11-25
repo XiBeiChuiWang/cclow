@@ -23,6 +23,9 @@ func (r *Runtime) settleTools(ctx context.Context, claim core.ClaimedRun, stop, 
 		if stop() {
 			if !v.StartAuthorized {
 				result = core.ToolResult{Canceled: true, ExitCode: 130}
+				if v.ExecutionAttemptID != "" {
+					result.Error = core.Conflict("PRIOR_EXECUTION_UNCONFIRMED", "new execution attempt was canceled before start; earlier execution outcome remains unconfirmed")
+				}
 			} else {
 				if r.options.Tools == nil {
 					return executionUnknown()
@@ -43,7 +46,7 @@ func (r *Runtime) settleTools(ctx context.Context, claim core.ClaimedRun, stop, 
 					err = r.options.Guard(ctx, claim.Config)
 				}
 				if err == nil {
-					err = r.options.Tools.Prepare(core.WithCallScope(ctx, core.CallScope{RunID: claim.Run.ID, InvocationID: v.ID}), v, claim.Config)
+					err = r.options.Tools.Prepare(core.WithCallScope(ctx, core.CallScope{RunID: claim.Run.ID, InvocationID: v.ID, ExecutionAttemptID: v.ExecutionID()}), v, claim.Config)
 				}
 				if err != nil {
 					if r.ctx.Err() != nil || lost() {
@@ -79,7 +82,7 @@ func (r *Runtime) settleTools(ctx context.Context, claim core.ClaimedRun, stop, 
 					return executionUnknown()
 				}
 			}
-			result, err = r.options.Tools.Execute(core.WithCallScope(ctx, core.CallScope{RunID: claim.Run.ID, InvocationID: v.ID}), v, claim.Config)
+			result, err = r.options.Tools.Execute(core.WithCallScope(ctx, core.CallScope{RunID: claim.Run.ID, InvocationID: v.ID, ExecutionAttemptID: v.ExecutionID()}), v, claim.Config)
 			if r.ctx.Err() != nil || lost() {
 				return context.Canceled
 			}

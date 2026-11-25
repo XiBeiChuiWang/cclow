@@ -205,18 +205,18 @@ func (s *Store) RequestCancel(ctx context.Context, p core.Principal, id, key str
 		if !r.value.Terminal() {
 			r.value.CancelRequested = true
 			kind := "run.status_changed"
-			if r.value.Status == "queued" {
+			if r.value.Status == "queued" && !r.admitted && r.value.StartedAt == nil {
 				r.value.Status = "canceled"
 				at := now()
 				r.value.FinishedAt = &at
 				kind = "run.canceled"
-			} else {
+			} else if r.value.Status != "needs_attention" {
 				r.value.Status = "canceling"
 			}
 			if err = s.saveRun(ctx, tx, r); err != nil {
 				return err
 			}
-			if err = s.appendEvent(ctx, tx, &c, id, kind, map[string]any{"run_id": id, "status": r.value.Status}); err != nil {
+			if err = s.appendEvent(ctx, tx, &c, id, kind, map[string]any{"run_id": id, "status": r.value.Status, "cancel_requested": r.value.CancelRequested, "initiated_by": p}); err != nil {
 				return err
 			}
 			if r.value.Status == "canceled" {

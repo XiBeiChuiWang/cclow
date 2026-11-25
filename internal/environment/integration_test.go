@@ -236,3 +236,28 @@ func TestRealDockerInputFilesAreReadonlyAndConversationScoped(t *testing.T) {
 		t.Fatal("input leaked to unrelated conversation")
 	}
 }
+
+func TestRealDockerExplicitRetryUsesAnotherTask(t *testing.T) {
+	env, cfg := realEnvironment(t)
+	original := invocation(core.NewID("logical"), "shell", `{"command":"printf 'effect\\n' >>effects.txt; wc -l <effects.txt"}`)
+	original.ConversationID = core.NewID("retry-conv")
+	if e := env.Prepare(t.Context(), original, cfg); e != nil {
+		t.Fatal(e)
+	}
+	defer env.RemoveTask(context.Background(), original, cfg)
+	first, e := env.Execute(t.Context(), original, cfg)
+	if e != nil || strings.TrimSpace(first.Stdout) != "1" {
+		t.Fatal(first, e)
+	}
+	retry := original
+	retry.ExecutionAttemptID = core.NewID("execution")
+	retry.StartAuthorized = false
+	if e = env.Prepare(t.Context(), retry, cfg); e != nil {
+		t.Fatal(e)
+	}
+	defer env.RemoveTask(context.Background(), retry, cfg)
+	second, e := env.Execute(t.Context(), retry, cfg)
+	if e != nil || strings.TrimSpace(second.Stdout) != "2" {
+		t.Fatal("explicit retry collected or reused old task", second, e)
+	}
+}

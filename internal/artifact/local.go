@@ -36,7 +36,11 @@ func NewLocal(root string) (*Local, error) {
 	return &Local{root}, nil
 }
 func artifactID(v core.Artifact) string {
-	s := sha256.Sum256([]byte(strings.Join([]string{v.TenantID, v.ConversationID, v.RunID, v.InvocationID, v.Kind}, "\x00")))
+	parts := []string{v.TenantID, v.ConversationID, v.RunID, v.InvocationID, v.Kind}
+	if v.ExecutionAttemptID != "" {
+		parts = append(parts, v.ExecutionAttemptID)
+	}
+	s := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return "artifact_" + hex.EncodeToString(s[:16])
 }
 func validID(v string) bool {

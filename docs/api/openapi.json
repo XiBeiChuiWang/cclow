@@ -14402,6 +14402,294 @@
           }
         }
       }
+    },
+    "/v1/runs/{run_id}/resolutions": {
+      "post": {
+        "summary": "Explicitly reconcile uncertain tool execution",
+        "operationId": "post_v1_runs_run_id_resolutions",
+        "description": "Requires tenant_config purpose. Needs current public Run ETag. The returned Operation records the already-committed disposition; referenced Run may still be queued/running. No external effect occurs inside this transaction. Cancellation intent prevents retry; paused wall time is excluded, active-time/model-step budgets are retained.",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolutionCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Disposition committed; observe referenced Run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Read disposition audit history",
+        "operationId": "get_v1_runs_run_id_resolutions",
+        "description": "Requires tenant_config purpose; private invocation snapshots/result bodies are omitted.",
+        "security": [
+          {
+            "applicationKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Audit history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Resolution"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": "string"
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "has_more"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -14494,106 +14782,217 @@
         "additionalProperties": false
       },
       "Run": {
-        "type": "object",
+        "additionalProperties": false,
         "properties": {
-          "id": {
+          "agent_id": {
             "type": "string"
           },
-          "tenant_id": {
-            "type": "string"
+          "artifact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
-          "conversation_id": {
+          "attempt_count": {
+            "type": "integer"
+          },
+          "attention_since": {
+            "format": "date-time",
             "type": "string"
           },
           "binding_id": {
             "type": "string"
           },
-          "agent_id": {
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "compaction_count": {
+            "type": "integer"
+          },
+          "config_revision": {
+            "type": "string"
+          },
+          "context_overflow_recoveries": {
+            "type": "integer"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "stage": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "status",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "final_message_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "initiated_by": {
+            "additionalProperties": false,
+            "properties": {
+              "subject_id": {
+                "type": "string"
+              },
+              "subject_type": {
+                "type": "string"
+              },
+              "tenant_id": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenant_id",
+              "subject_type",
+              "subject_id"
+            ],
+            "type": "object"
+          },
+          "input": {
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "file_id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "content"
+            ],
+            "type": "object"
+          },
+          "metadata": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "model_step_count": {
+            "type": "integer"
+          },
+          "paused_milliseconds": {
+            "type": "integer"
+          },
+          "source_request_id": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
             "type": "string"
           },
           "status": {
             "type": "string"
           },
-          "trigger_type": {
-            "type": "string"
-          },
-          "source_request_id": {
-            "type": "string"
-          },
-          "config_revision": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "started_at": {
-            "type": "string"
-          },
-          "finished_at": {
-            "type": "string"
-          },
-          "initiated_by": {
-            "$ref": "#/components/schemas/Principal"
-          },
-          "input": {
-            "$ref": "#/components/schemas/Input"
-          },
-          "attempt_count": {
-            "type": "integer"
-          },
-          "cancel_requested": {
-            "type": "boolean"
-          },
-          "final_message_ids": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "artifact_ids": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "usage": {
-            "$ref": "#/components/schemas/Usage"
-          },
-          "error": {
-            "$ref": "#/components/schemas/Error"
-          },
-          "model_step_count": {
-            "type": "integer"
-          },
           "step_attempt_count": {
-            "type": "integer"
-          },
-          "compaction_count": {
             "type": "integer"
           },
           "summary_attempt_count": {
             "type": "integer"
           },
-          "context_overflow_recoveries": {
-            "type": "integer"
+          "tenant_id": {
+            "type": "string"
           },
-          "metadata": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "Persisted caller metadata and schedule/firing references; it is not an authorization override or model system prompt."
+          "trigger_type": {
+            "type": "string"
+          },
+          "usage": {
+            "additionalProperties": false,
+            "properties": {
+              "input_tokens": {
+                "type": "integer"
+              },
+              "output_tokens": {
+                "type": "integer"
+              },
+              "total_tokens": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "input_tokens",
+              "output_tokens",
+              "total_tokens"
+            ],
+            "type": "object"
           }
         },
         "required": [
+          "compaction_count",
+          "summary_attempt_count",
+          "context_overflow_recoveries",
           "id",
           "tenant_id",
           "conversation_id",
+          "binding_id",
+          "agent_id",
           "status",
+          "trigger_type",
+          "source_request_id",
+          "config_revision",
+          "initiated_by",
           "input",
           "created_at",
+          "model_step_count",
+          "step_attempt_count",
           "attempt_count",
-          "cancel_requested"
+          "cancel_requested",
+          "final_message_ids",
+          "artifact_ids",
+          "usage"
         ],
-        "additionalProperties": false
+        "type": "object"
       },
       "Message": {
         "type": "object",
@@ -15037,46 +15436,50 @@
         "description": "Actual enabled capabilities and configured limits; does not advertise unimplemented design APIs."
       },
       "Artifact": {
-        "type": "object",
+        "additionalProperties": false,
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "tenant_id": {
-            "type": "string"
-          },
-          "conversation_id": {
-            "type": "string"
-          },
-          "run_id": {
-            "type": "string"
-          },
-          "invocation_id": {
-            "type": "string"
-          },
           "agent_id": {
             "type": "string"
           },
           "binding_id": {
             "type": "string"
           },
+          "conversation_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "execution_attempt_id": {
+            "type": "string"
+          },
           "filename": {
             "type": "string"
           },
-          "media_type": {
+          "id": {
             "type": "string"
           },
-          "sha256": {
+          "invocation_id": {
             "type": "string"
           },
           "kind": {
             "type": "string"
           },
-          "created_at": {
+          "media_type": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "sha256": {
             "type": "string"
           },
           "size": {
             "type": "integer"
+          },
+          "tenant_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -15084,13 +15487,17 @@
           "tenant_id",
           "conversation_id",
           "run_id",
+          "invocation_id",
+          "agent_id",
+          "binding_id",
           "filename",
           "media_type",
           "size",
           "sha256",
+          "kind",
           "created_at"
         ],
-        "additionalProperties": false
+        "type": "object"
       },
       "ArtifactPage": {
         "type": "object",
@@ -17286,6 +17693,9 @@
       "ToolInvocationView": {
         "additionalProperties": false,
         "properties": {
+          "attempt_history_limited": {
+            "type": "boolean"
+          },
           "attempt_id": {
             "type": "string"
           },
@@ -17298,6 +17708,95 @@
           "created_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "execution_attempt_id": {
+            "type": "string"
+          },
+          "execution_attempts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "authorization_resolution_id": {
+                  "type": "string"
+                },
+                "confirmation": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "invocation_id": {
+                  "type": "string"
+                },
+                "result": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "artifact_refs": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "canceled": {
+                      "type": "boolean"
+                    },
+                    "error_code": {
+                      "type": "string"
+                    },
+                    "exit_code": {
+                      "type": "integer"
+                    },
+                    "timed_out": {
+                      "type": "boolean"
+                    },
+                    "total_bytes": {
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "exit_code",
+                    "canceled",
+                    "timed_out",
+                    "truncated",
+                    "total_bytes",
+                    "artifact_refs"
+                  ],
+                  "type": "object"
+                },
+                "run_id": {
+                  "type": "string"
+                },
+                "start_authorized": {
+                  "type": "boolean"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "invocation_id",
+                "run_id",
+                "state",
+                "confirmation",
+                "start_authorized",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           },
           "id": {
             "type": "string"
@@ -17360,6 +17859,7 @@
           }
         },
         "required": [
+          "execution_attempt_id",
           "id",
           "tenant_id",
           "run_id",
@@ -17384,6 +17884,9 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "execution_attempt_id": {
+                  "type": "string"
+                },
                 "offset": {
                   "type": "integer"
                 },
@@ -17979,6 +18482,341 @@
           "occurred_at",
           "status",
           "misfire"
+        ],
+        "type": "object"
+      },
+      "ResolutionCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "confirm_result",
+              "terminate",
+              "authorize_retry"
+            ]
+          },
+          "invocation_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "result": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_refs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "canceled": {
+                "type": "boolean"
+              },
+              "data": {},
+              "error": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "type": "boolean"
+                  },
+                  "stage": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "status",
+                  "retryable"
+                ],
+                "type": "object"
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "sources": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "document_id": {
+                      "type": "string"
+                    },
+                    "source_id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "stderr": {
+                "type": "string"
+              },
+              "stdout": {
+                "type": "string"
+              },
+              "timed_out": {
+                "type": "boolean"
+              },
+              "total_bytes": {
+                "type": "integer"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "stdout",
+              "stderr",
+              "exit_code",
+              "timed_out",
+              "canceled",
+              "truncated",
+              "total_bytes"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "action",
+          "invocation_id",
+          "reason"
+        ],
+        "type": "object",
+        "description": "Reconcile the earliest uncertain invocation. Confirm supplies a bounded observed result. Terminate preserves unknown external outcomes. Authorize retry grants one fresh execution attempt under the same model tool-call identity; it can duplicate an external effect and does not reset budgets.",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "confirm_result"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "Resolution": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "execution_attempt_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "initiated_by": {
+            "additionalProperties": false,
+            "properties": {
+              "subject_id": {
+                "type": "string"
+              },
+              "subject_type": {
+                "type": "string"
+              },
+              "tenant_id": {
+                "type": "string"
+              },
+              "user_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenant_id",
+              "subject_type",
+              "subject_id"
+            ],
+            "type": "object"
+          },
+          "invocation_id": {
+            "type": "string"
+          },
+          "new_execution_attempt_id": {
+            "type": "string"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_refs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "canceled": {
+                "type": "boolean"
+              },
+              "error_code": {
+                "type": "string"
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "timed_out": {
+                "type": "boolean"
+              },
+              "total_bytes": {
+                "type": "integer"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "exit_code",
+              "canceled",
+              "timed_out",
+              "truncated",
+              "total_bytes",
+              "artifact_refs"
+            ],
+            "type": "object"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "run_status": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "run_id",
+          "invocation_id",
+          "execution_attempt_id",
+          "action",
+          "reason",
+          "initiated_by",
+          "operation_id",
+          "run_status",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ToolExecutionAttempt": {
+        "additionalProperties": false,
+        "properties": {
+          "authorization_resolution_id": {
+            "type": "string"
+          },
+          "confirmation": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "invocation_id": {
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": false,
+            "properties": {
+              "artifact_refs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "canceled": {
+                "type": "boolean"
+              },
+              "error_code": {
+                "type": "string"
+              },
+              "exit_code": {
+                "type": "integer"
+              },
+              "timed_out": {
+                "type": "boolean"
+              },
+              "total_bytes": {
+                "type": "integer"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "exit_code",
+              "canceled",
+              "timed_out",
+              "truncated",
+              "total_bytes",
+              "artifact_refs"
+            ],
+            "type": "object"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "start_authorized": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "invocation_id",
+          "run_id",
+          "state",
+          "confirmation",
+          "start_authorized",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       }

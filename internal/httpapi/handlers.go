@@ -257,7 +257,7 @@ func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) e
 		return e
 	}
 	if a.control != nil && a.controlErr == nil {
-		features = append(features, "configuration", "execution_diagnostics", "schedules")
+		features = append(features, "configuration", "execution_diagnostics", "schedules", "explicit_resolutions")
 		if a.control.Vault != nil {
 			features = append(features, "managed_secrets")
 		}

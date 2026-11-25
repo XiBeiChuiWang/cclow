@@ -275,3 +275,21 @@ CREATE TABLE IF NOT EXISTS schedule_file_refs (
  PRIMARY KEY(tenant_id,schedule_id,file_id),KEY file_dependencies(tenant_id,file_id)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS control_serialization (id TINYINT NOT NULL PRIMARY KEY) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS tool_execution_attempts (
+ order_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ invocation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ state VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ data JSON NOT NULL,private_snapshot JSON NOT NULL,
+ UNIQUE KEY execution_identity(tenant_id,id),KEY invocation_attempts(tenant_id,invocation_id,order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS run_resolutions (
+ order_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ data JSON NOT NULL,private_snapshot JSON NOT NULL,
+ UNIQUE KEY resolution_identity(tenant_id,id),KEY run_dispositions(tenant_id,run_id,order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

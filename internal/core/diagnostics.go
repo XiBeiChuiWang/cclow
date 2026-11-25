@@ -16,31 +16,37 @@ type ToolResultView struct {
 	ArtifactIDs []string `json:"artifact_refs"`
 }
 type ToolInvocationView struct {
-	ID              string          `json:"id"`
-	TenantID        string          `json:"tenant_id"`
-	RunID           string          `json:"run_id"`
-	ConversationID  string          `json:"conversation_id"`
-	AttemptID       string          `json:"attempt_id"`
-	ToolCallID      string          `json:"tool_call_id"`
-	ToolName        string          `json:"tool_name"`
-	State           string          `json:"state"`
-	Confirmation    string          `json:"confirmation"`
-	StartAuthorized bool            `json:"start_authorized"`
-	CreatedAt       time.Time       `json:"created_at"`
-	Result          *ToolResultView `json:"result,omitempty"`
+	ExecutionAttemptID    string                 `json:"execution_attempt_id"`
+	ExecutionAttempts     []ToolExecutionAttempt `json:"execution_attempts,omitempty"`
+	AttemptHistoryLimited bool                   `json:"attempt_history_limited,omitempty"`
+	ID                    string                 `json:"id"`
+	TenantID              string                 `json:"tenant_id"`
+	RunID                 string                 `json:"run_id"`
+	ConversationID        string                 `json:"conversation_id"`
+	AttemptID             string                 `json:"attempt_id"`
+	ToolCallID            string                 `json:"tool_call_id"`
+	ToolName              string                 `json:"tool_name"`
+	State                 string                 `json:"state"`
+	Confirmation          string                 `json:"confirmation"`
+	StartAuthorized       bool                   `json:"start_authorized"`
+	CreatedAt             time.Time              `json:"created_at"`
+	Result                *ToolResultView        `json:"result,omitempty"`
 }
 
 func ProjectTool(v ToolInvocation, runStatus string) ToolInvocationView {
 	confirmation := "pending"
 	if v.State == "completed" {
 		confirmation = "confirmed"
+		if v.Confirmation != "" {
+			confirmation = v.Confirmation
+		}
 	} else if v.StartAuthorized {
 		confirmation = "in_progress"
 		if runStatus == "needs_attention" {
 			confirmation = "uncertain"
 		}
 	}
-	out := ToolInvocationView{ID: v.ID, TenantID: v.TenantID, RunID: v.RunID, ConversationID: v.ConversationID, AttemptID: v.AttemptID, ToolCallID: v.ToolCall.ID, ToolName: v.ToolCall.Name, State: v.State, Confirmation: confirmation, StartAuthorized: v.StartAuthorized, CreatedAt: v.CreatedAt}
+	out := ToolInvocationView{ExecutionAttemptID: v.ExecutionID(), ID: v.ID, TenantID: v.TenantID, RunID: v.RunID, ConversationID: v.ConversationID, AttemptID: v.AttemptID, ToolCallID: v.ToolCall.ID, ToolName: v.ToolCall.Name, State: v.State, Confirmation: confirmation, StartAuthorized: v.StartAuthorized, CreatedAt: v.CreatedAt}
 	if v.Result != nil {
 		r := v.Result
 		out.Result = &ToolResultView{ExitCode: r.ExitCode, Canceled: r.Canceled, TimedOut: r.TimedOut, Truncated: r.Truncated, TotalBytes: r.TotalBytes, ArtifactIDs: r.ArtifactIDs}
@@ -77,10 +83,11 @@ type ModelAttemptView struct {
 	FinishedAt       *time.Time       `json:"finished_at,omitempty"`
 }
 type ToolLog struct {
-	Offset    int64           `json:"offset"`
-	Timestamp time.Time       `json:"timestamp"`
-	Type      string          `json:"type"`
-	Result    *ToolResultView `json:"result,omitempty"`
+	ExecutionAttemptID string          `json:"execution_attempt_id,omitempty"`
+	Offset             int64           `json:"offset"`
+	Timestamp          time.Time       `json:"timestamp"`
+	Type               string          `json:"type"`
+	Result             *ToolResultView `json:"result,omitempty"`
 }
 type ToolLogPage struct {
 	Items      []ToolLog `json:"items"`
