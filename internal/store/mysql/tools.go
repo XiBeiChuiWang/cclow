@@ -14,8 +14,10 @@ func (s *Store) CommitToolBatch(ctx context.Context, l core.Lease, a core.Attemp
 		return core.Invalid("INVALID_TOOL_BATCH", "expected 1-64 complete tool calls")
 	}
 	names := map[string]bool{}
+	declarations := map[string]core.ToolDefinition{}
 	for _, d := range definitions {
 		names[d.Name] = true
+		declarations[d.Name] = d
 	}
 	ids := map[string]bool{}
 	for _, call := range response.ToolCalls {
@@ -54,7 +56,7 @@ func (s *Store) CommitToolBatch(ctx context.Context, l core.Lease, a core.Attemp
 			return e
 		}
 		for position, call := range response.ToolCalls {
-			v := core.ToolInvocation{ID: core.NewID("inv"), TenantID: l.TenantID, ConversationID: l.ConversationID, RunID: l.RunID, AttemptID: a.ID, ToolCall: call, Position: position, State: "pending", CreatedAt: now()}
+			v := core.ToolInvocation{Definition: declarations[call.Name], ID: core.NewID("inv"), TenantID: l.TenantID, ConversationID: l.ConversationID, RunID: l.RunID, AttemptID: a.ID, ToolCall: call, Position: position, State: "pending", CreatedAt: now()}
 			if _, e = tx.ExecContext(ctx, "INSERT INTO tool_invocations (tenant_id,id,conversation_id,run_id,attempt_id,position,state,data) VALUES (?,?,?,?,?,?,?,?)", v.TenantID, v.ID, v.ConversationID, v.RunID, v.AttemptID, v.Position, v.State, jsonData(v)); e != nil {
 				return e
 			}

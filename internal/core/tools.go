@@ -20,17 +20,18 @@ type ToolResult struct {
 	Error       *Error          `json:"error,omitempty"`
 }
 type ToolInvocation struct {
-	ID              string      `json:"id"`
-	TenantID        string      `json:"tenant_id"`
-	ConversationID  string      `json:"conversation_id"`
-	RunID           string      `json:"run_id"`
-	AttemptID       string      `json:"attempt_id"`
-	ToolCall        ToolCall    `json:"tool_call"`
-	Position        int         `json:"position"`
-	State           string      `json:"state"`
-	StartAuthorized bool        `json:"start_authorized"`
-	Result          *ToolResult `json:"result,omitempty"`
-	CreatedAt       time.Time   `json:"created_at"`
+	Definition      ToolDefinition `json:"definition"`
+	ID              string         `json:"id"`
+	TenantID        string         `json:"tenant_id"`
+	ConversationID  string         `json:"conversation_id"`
+	RunID           string         `json:"run_id"`
+	AttemptID       string         `json:"attempt_id"`
+	ToolCall        ToolCall       `json:"tool_call"`
+	Position        int            `json:"position"`
+	State           string         `json:"state"`
+	StartAuthorized bool           `json:"start_authorized"`
+	Result          *ToolResult    `json:"result,omitempty"`
+	CreatedAt       time.Time      `json:"created_at"`
 }
 type ToolExecutor interface {
 	Definitions(AgentConfig) []ToolDefinition

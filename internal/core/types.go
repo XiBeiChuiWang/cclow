@@ -37,19 +37,21 @@ type ModelConfig struct {
 }
 
 type AgentConfig struct {
-	Context       ContextPolicy    `json:"context,omitempty"`
-	SummaryModel  *ModelConfig     `json:"summary_model,omitempty"`
-	Skills        []SkillPackage   `json:"skills,omitempty"`
-	Execution     *ExecutionConfig `json:"execution,omitempty"`
-	TenantID      string           `json:"tenant_id"`
-	AgentID       string           `json:"agent_id"`
-	BindingID     string           `json:"binding_id"`
-	Version       string           `json:"version"`
-	SystemPrompt  string           `json:"system_prompt"`
-	Model         ModelConfig      `json:"model"`
-	MaxSteps      int              `json:"max_steps"`
-	MaxAttempts   int              `json:"max_attempts"`
-	MaxRunSeconds int              `json:"max_run_seconds"`
+	MCPServers       []MCPServer       `json:"mcp_servers,omitempty"`
+	KnowledgeSources []KnowledgeSource `json:"knowledge_sources,omitempty"`
+	Context          ContextPolicy     `json:"context,omitempty"`
+	SummaryModel     *ModelConfig      `json:"summary_model,omitempty"`
+	Skills           []SkillPackage    `json:"skills,omitempty"`
+	Execution        *ExecutionConfig  `json:"execution,omitempty"`
+	TenantID         string            `json:"tenant_id"`
+	AgentID          string            `json:"agent_id"`
+	BindingID        string            `json:"binding_id"`
+	Version          string            `json:"version"`
+	SystemPrompt     string            `json:"system_prompt"`
+	Model            ModelConfig       `json:"model"`
+	MaxSteps         int               `json:"max_steps"`
+	MaxAttempts      int               `json:"max_attempts"`
+	MaxRunSeconds    int               `json:"max_run_seconds"`
 }
 
 type ContentBlock struct {
@@ -140,6 +142,7 @@ type ToolCall struct {
 	Arguments string `json:"arguments"`
 }
 type ToolDefinition struct {
+	Route       *ToolRoute      `json:"route,omitempty"`
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	Parameters  json.RawMessage `json:"parameters"`

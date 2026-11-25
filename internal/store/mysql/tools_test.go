@@ -18,7 +18,7 @@ func TestDurableToolBatchRecoveryAndPairedResults(t *testing.T) {
 	if _, e = s.Admit(ctx, claim.Lease); e != nil {
 		t.Fatal(e)
 	}
-	request := core.ModelRequest{Tools: []core.ToolDefinition{{Name: "shell", Parameters: []byte(`{"type":"object","properties":{"z":{"type":"string"},"a":{"type":"string"}}}`)}}}
+	request := core.ModelRequest{Tools: []core.ToolDefinition{{Name: "shell", Route: &core.ToolRoute{Adapter: "fixture", Name: "shell", Version: "v1"}, Parameters: []byte(`{"type":"object","properties":{"z":{"type":"string"},"a":{"type":"string"}}}`)}}}
 	a, e := s.StartAttempt(ctx, claim.Lease, request)
 	if e != nil {
 		t.Fatal(e)
@@ -30,6 +30,9 @@ func TestDurableToolBatchRecoveryAndPairedResults(t *testing.T) {
 	pending, e := s.PendingTools(ctx, claim.Lease)
 	if e != nil || len(pending) != 2 {
 		t.Fatal(pending, e)
+	}
+	if pending[0].Definition.Route == nil || pending[0].Definition.Route.Version != "v1" {
+		t.Fatal("declaration not persisted", pending)
 	}
 	if pending[0].ToolCall.ID != "call1" || pending[1].Position != 1 {
 		t.Fatal(pending)

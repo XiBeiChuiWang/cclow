@@ -41,11 +41,32 @@ func (r *Router) Definitions(cfg core.AgentConfig) []core.ToolDefinition {
 	}
 	return out
 }
+func (r *Router) ResolveDefinitions(ctx context.Context, cfg core.AgentConfig, conversation string) ([]core.ToolDefinition, error) {
+	out := []core.ToolDefinition{}
+	seen := map[string]bool{}
+	for _, e := range r.executors {
+		defs, err := core.ResolveTools(ctx, e, cfg, conversation)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range defs {
+			if d.Name == "" || seen[d.Name] {
+				return nil, fmt.Errorf("duplicate or empty tool name")
+			}
+			seen[d.Name] = true
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
 func (r *Router) target(v core.ToolInvocation, cfg core.AgentConfig) (core.ToolExecutor, error) {
 	if e := r.Validate(cfg); e != nil {
 		return nil, e
 	}
 	for _, e := range r.executors {
+		if ns, ok := e.(core.ToolNamespace); ok && ns.Owns(v.ToolCall.Name) {
+			return e, nil
+		}
 		for _, d := range e.Definitions(cfg) {
 			if d.Name == v.ToolCall.Name {
 				return e, nil

@@ -240,7 +240,16 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 		}
 		var definitions []core.ToolDefinition
 		if r.options.Tools != nil {
-			definitions = r.options.Tools.Definitions(claim.Config)
+			definitions, err = core.ResolveTools(ctx, r.options.Tools, claim.Config, claim.Run.ConversationID)
+			if err != nil {
+				if r.ctx.Err() == nil && !guardFailed.Load() {
+					if userCanceled.Load() {
+						continue
+					}
+					finish("failed", core.AsError(err))
+				}
+				return
+			}
 		}
 		request, _, err := r.prepareContext(ctx, claim, definitions, false, "")
 		if err != nil {

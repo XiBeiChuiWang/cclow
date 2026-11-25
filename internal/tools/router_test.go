@@ -37,3 +37,21 @@ func TestRouterRejectsDuplicatesAndRoutesStableNames(t *testing.T) {
 		t.Fatal("unknown tool routed")
 	}
 }
+
+type dynamic struct{ executor }
+
+func (dynamic) Definitions(core.AgentConfig) []core.ToolDefinition { return nil }
+func (dynamic) Owns(name string) bool                              { return name == "mcp_example" }
+func (dynamic) ResolveDefinitions(context.Context, core.AgentConfig, string) ([]core.ToolDefinition, error) {
+	return []core.ToolDefinition{{Name: "mcp_example", Route: &core.ToolRoute{Adapter: "mcp", ServerID: "docs", Name: "lookup"}}}, nil
+}
+func TestDynamicDeclarationsAndStableRouting(t *testing.T) {
+	r := tools.New(dynamic{executor{""}})
+	defs, e := r.ResolveDefinitions(context.Background(), core.AgentConfig{}, "conv")
+	if e != nil || len(defs) != 1 || defs[0].Route.Name != "lookup" {
+		t.Fatal(defs, e)
+	}
+	if _, e = r.Execute(context.Background(), core.ToolInvocation{ToolCall: core.ToolCall{Name: "mcp_example"}, Definition: defs[0]}, core.AgentConfig{}); e != nil {
+		t.Fatal(e)
+	}
+}

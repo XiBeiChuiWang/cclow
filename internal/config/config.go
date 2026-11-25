@@ -25,6 +25,8 @@ type Database struct {
 	DSNEnv string `json:"dsn_env"`
 }
 type Agent struct {
+	MCPServerIDs          []string           `json:"mcp_server_ids,omitempty"`
+	KnowledgeSourceIDs    []string           `json:"knowledge_source_ids,omitempty"`
 	Context               core.ContextPolicy `json:"context,omitempty"`
 	SummaryModelProfileID string             `json:"summary_model_profile_id,omitempty"`
 	SkillNames            []string           `json:"skill_names,omitempty"`
@@ -42,13 +44,15 @@ type Binding struct {
 	AllowedAgentIDs []string `json:"allowed_agent_ids,omitempty"`
 }
 type Tenant struct {
-	Skills        []core.SkillSource    `json:"skills,omitempty"`
-	SkillPackages []core.SkillPackage   `json:"-"`
-	Execution     *core.ExecutionConfig `json:"execution,omitempty"`
-	ID            string                `json:"id"`
-	Models        []core.ModelConfig    `json:"models"`
-	Agents        []Agent               `json:"agents"`
-	Bindings      []Binding             `json:"bindings"`
+	MCPServers       []core.MCPServer       `json:"mcp_servers,omitempty"`
+	KnowledgeSources []core.KnowledgeSource `json:"knowledge_sources,omitempty"`
+	Skills           []core.SkillSource     `json:"skills,omitempty"`
+	SkillPackages    []core.SkillPackage    `json:"-"`
+	Execution        *core.ExecutionConfig  `json:"execution,omitempty"`
+	ID               string                 `json:"id"`
+	Models           []core.ModelConfig     `json:"models"`
+	Agents           []Agent                `json:"agents"`
+	Bindings         []Binding              `json:"bindings"`
 }
 type Config struct {
 	BuiltinSkills  []core.SkillSource `json:"builtin_skills,omitempty"`
@@ -283,7 +287,7 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 							return core.AgentConfig{}, fmt.Errorf("unknown summary model reference")
 						}
 					}
-					resolved := core.AgentConfig{Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
+					resolved := core.AgentConfig{MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
 					raw, _ := json.Marshal(resolved)
 					sum := sha256.Sum256(raw)
 					resolved.Version = hex.EncodeToString(sum[:])
@@ -308,6 +312,9 @@ type Environment struct {
 }
 
 func (c *Config) validateExecution() error {
+	if e := c.validateExtensions(); e != nil {
+		return e
+	}
 	reserved := map[string]bool{c.Database.DSNEnv: true}
 	for _, key := range c.AccessKeys {
 		reserved[key.KeyEnv] = true
@@ -327,53 +334,58 @@ func (c *Config) validateExecution() error {
 		return fmt.Errorf("Docker socket must be absolute")
 	}
 	for i := range c.Tenants {
-		x := c.Tenants[i].Execution
-		if x == nil {
-			continue
+		policies := []*core.ExecutionConfig{c.Tenants[i].Execution}
+		for _, s := range c.Tenants[i].MCPServers {
+			policies = append(policies, s.Execution)
 		}
-		_, digest, ok := strings.Cut(x.Image, "@sha256:")
-		decoded, err := hex.DecodeString(digest)
-		if !ok || err != nil || len(decoded) != 32 || strings.ContainsAny(x.Image, " \t\r\n") {
-			return fmt.Errorf("execution image must be pinned by sha256 digest")
-		}
-		if x.Network == "" {
-			x.Network = "none"
-		}
-		if x.Network == "host" || !validID(x.Network) {
-			return fmt.Errorf("execution network must be none, bridge or an isolated named network")
-		}
-		if x.UID == 0 {
-			x.UID = os.Getuid()
+		for _, x := range policies {
+			if x == nil {
+				continue
+			}
+			_, digest, ok := strings.Cut(x.Image, "@sha256:")
+			decoded, err := hex.DecodeString(digest)
+			if !ok || err != nil || len(decoded) != 32 || strings.ContainsAny(x.Image, " \t\r\n") {
+				return fmt.Errorf("execution image must be pinned by sha256 digest")
+			}
+			if x.Network == "" {
+				x.Network = "none"
+			}
+			if x.Network == "host" || !validID(x.Network) {
+				return fmt.Errorf("execution network must be none, bridge or an isolated named network")
+			}
 			if x.UID == 0 {
-				x.UID = 1000
+				x.UID = os.Getuid()
+				if x.UID == 0 {
+					x.UID = 1000
+				}
 			}
-		}
-		if x.GID == 0 {
-			x.GID = os.Getgid()
-		}
-		if x.MemoryMiB == 0 {
-			x.MemoryMiB = 256
-		}
-		if x.CPUMillis == 0 {
-			x.CPUMillis = 1000
-		}
-		if x.PIDs == 0 {
-			x.PIDs = 64
-		}
-		if x.TimeoutSeconds == 0 {
-			x.TimeoutSeconds = 120
-		}
-		if x.UID < 1 || x.GID < 0 || x.MemoryMiB < 32 || x.MemoryMiB > 65536 || x.CPUMillis < 100 || x.CPUMillis > 64000 || x.PIDs < 8 || x.PIDs > 4096 || x.TimeoutSeconds < 1 || x.TimeoutSeconds > 86400 {
-			return fmt.Errorf("invalid execution resource limits")
-		}
-		for name, ref := range x.CLIEnv {
-			if !validEnvName(name) || !validEnvName(ref) || reserved[ref] {
-				return fmt.Errorf("CLI environment cannot reference platform or model secrets")
+			if x.GID == 0 {
+				x.GID = os.Getgid()
 			}
-		}
-		for target, source := range x.CLIMounts {
-			if !safeCLIPath(target) || !safeCLIPath(source) {
-				return fmt.Errorf("CLI mounts must stay in managed tenant directory")
+			if x.MemoryMiB == 0 {
+				x.MemoryMiB = 256
+			}
+			if x.CPUMillis == 0 {
+				x.CPUMillis = 1000
+			}
+			if x.PIDs == 0 {
+				x.PIDs = 64
+			}
+			if x.TimeoutSeconds == 0 {
+				x.TimeoutSeconds = 120
+			}
+			if x.UID < 1 || x.GID < 0 || x.MemoryMiB < 32 || x.MemoryMiB > 65536 || x.CPUMillis < 100 || x.CPUMillis > 64000 || x.PIDs < 8 || x.PIDs > 4096 || x.TimeoutSeconds < 1 || x.TimeoutSeconds > 86400 {
+				return fmt.Errorf("invalid execution resource limits")
+			}
+			for name, ref := range x.CLIEnv {
+				if !validEnvName(name) || !validEnvName(ref) || reserved[ref] {
+					return fmt.Errorf("CLI environment cannot reference platform or model secrets")
+				}
+			}
+			for target, source := range x.CLIMounts {
+				if !safeCLIPath(target) || !safeCLIPath(source) {
+					return fmt.Errorf("CLI mounts must stay in managed tenant directory")
+				}
 			}
 		}
 	}
