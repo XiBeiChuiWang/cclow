@@ -135,7 +135,13 @@ func (s *Store) CommitCompaction(ctx context.Context, l core.Lease, v core.Compa
 		if e = s.saveRun(ctx, tx, r); e != nil {
 			return e
 		}
-		return s.appendEvent(ctx, tx, &c, l.RunID, "context.compacted", map[string]any{"compaction_id": v.ID, "covered_until_seq": v.CoveredUntilSeq, "first_kept_seq": v.FirstKeptSeq, "strategy_version": v.StrategyVersion})
+		if e = s.appendEvent(ctx, tx, &c, l.RunID, "context.compacted", map[string]any{"compaction_id": v.ID, "covered_until_seq": v.CoveredUntilSeq, "first_kept_seq": v.FirstKeptSeq, "strategy_version": v.StrategyVersion}); e != nil {
+			return e
+		}
+		if r.value.Trigger == "compaction" {
+			return s.finishLocked(ctx, tx, &c, &r, l, "succeeded", nil)
+		}
+		return nil
 	})
 }
 

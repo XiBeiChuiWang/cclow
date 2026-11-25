@@ -90,7 +90,7 @@ func (s *Store) Admit(ctx context.Context, l core.Lease) ([]core.Message, error)
 		if r.value.CancelRequested {
 			return core.Conflict("RUN_CANCELING", "run is being canceled")
 		}
-		if !r.admitted {
+		if !r.admitted && r.value.Trigger != "compaction" {
 			m := core.Message{ID: core.NewID("msg"), ConversationID: l.ConversationID, RunID: l.RunID, Role: "user", Content: r.value.Input.Content, CreatedAt: now()}
 			if e = s.appendMessage(ctx, tx, &c, &m); e != nil {
 				return e

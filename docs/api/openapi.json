@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "cclow runtime API",
-    "version": "0.2.0",
-    "description": "Implemented persistent runtime, isolated tools and immutable artifacts. Design document contains later APIs that are not yet available."
+    "version": "0.3.0",
+    "description": "Persistent runtime, isolated tools, artifacts, versioned Skills and queued context compaction. Later design APIs remain unavailable until implemented."
   },
   "servers": [
     {
@@ -1112,6 +1112,362 @@
         },
         "description": "Authenticated attachment; single byte ranges including suffix ranges. Ownership and credential Agent/Binding constraints apply. No host path or public permanent URL is exposed."
       }
+    },
+    "/v1/conversations/{conversation_id}/compactions": {
+      "post": {
+        "summary": "Queue one explicit summary checkpoint after existing conversation work",
+        "operationId": "post__v1_conversations_conversation_id_compactions",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "/v1/operations/{id}"
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCompaction"
+              }
+            }
+          }
+        },
+        "description": "Shares FIFO and the conversation lease. No user/assistant message is created. Summary and successful operation completion commit atomically. A checkpoint reports its actual covered boundary; very large imported histories may need additional checkpoints."
+      },
+      "get": {
+        "summary": "List immutable summary checkpoints without deleting original history",
+        "operationId": "get__v1_conversations_conversation_id_compactions",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompactionPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{conversation_id}/compactions/{compaction_id}": {
+      "get": {
+        "summary": "Get committed summary and coverage boundary",
+        "operationId": "get__v1_conversations_conversation_id_compactions_compaction_id",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "compaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Compaction"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/operations": {
+      "get": {
+        "summary": "List visible asynchronous operations",
+        "operationId": "get__v1_operations",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target_ref",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "binding_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "target_ref is the target Conversation ID. Scope constraints apply before pagination."
+      }
+    },
+    "/v1/operations/{operation_id}": {
+      "get": {
+        "summary": "Get operation state and result",
+        "operationId": "get__v1_operations_operation_id",
+        "parameters": [
+          {
+            "name": "operation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Unchanged ETag"
+          }
+        }
+      }
+    },
+    "/v1/operations/{operation_id}/cancellations": {
+      "post": {
+        "summary": "Cancel a supported operation without deleting committed history",
+        "operationId": "post__v1_operations_operation_id_cancellations",
+        "parameters": [
+          {
+            "name": "operation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Operation"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1276,6 +1632,15 @@
             "type": "integer"
           },
           "step_attempt_count": {
+            "type": "integer"
+          },
+          "compaction_count": {
+            "type": "integer"
+          },
+          "summary_attempt_count": {
+            "type": "integer"
+          },
+          "context_overflow_recoveries": {
             "type": "integer"
           }
         },
@@ -1783,6 +2148,193 @@
           "items",
           "has_more"
         ],
+        "additionalProperties": false
+      },
+      "Compaction": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "covered_until_seq": {
+            "type": "string"
+          },
+          "first_kept_seq": {
+            "type": "string"
+          },
+          "base_compaction_id": {
+            "type": "string"
+          },
+          "source_config_version": {
+            "type": "string"
+          },
+          "model_attempt_id": {
+            "type": "string"
+          },
+          "strategy_version": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          },
+          "estimated_input_tokens": {
+            "type": "integer"
+          },
+          "estimated_summary_tokens": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "conversation_id",
+          "run_id",
+          "summary",
+          "covered_until_seq",
+          "first_kept_seq",
+          "source_config_version",
+          "model_attempt_id",
+          "strategy_version",
+          "usage",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "Operation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "agent_id": {
+            "type": "string"
+          },
+          "binding_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "target_ref": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "focus": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "finished_at": {
+            "type": "string"
+          },
+          "initiated_by": {
+            "$ref": "#/components/schemas/Principal"
+          },
+          "error": {
+            "$ref": "#/components/schemas/Error"
+          },
+          "result": {
+            "type": "object",
+            "description": "compaction_id and covered_until_seq on committed compaction; no_op=true when no history boundary can be reduced."
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "conversation_id",
+          "agent_id",
+          "binding_id",
+          "run_id",
+          "kind",
+          "target_ref",
+          "status",
+          "initiated_by",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "CompactionPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Compaction"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "additionalProperties": false
+      },
+      "OperationPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Operation"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "additionalProperties": false
+      },
+      "CreateCompaction": {
+        "type": "object",
+        "properties": {
+          "focus": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
         "additionalProperties": false
       }
     }

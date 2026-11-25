@@ -191,6 +191,31 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 			finish("failed", deadlineError())
 			return
 		}
+		if claim.Run.Trigger == "compaction" {
+			_, _, err = r.prepareContext(ctx, claim, nil, true, claim.Run.Input.Text())
+			if r.ctx.Err() != nil || guardFailed.Load() {
+				return
+			}
+			if err != nil {
+				if userCanceled.Load() || core.AsError(err).Code == "RUN_CANCELING" {
+					finish("canceled", nil)
+				} else if ctx.Err() != nil {
+					finish("failed", deadlineError())
+				} else {
+					finish("failed", core.AsError(err))
+				}
+				return
+			}
+			current, err := r.store.GetRun(r.ctx, claim.Run.TenantID, claim.Run.ID)
+			if err != nil {
+				return
+			}
+			if current.Terminal() {
+				return
+			}
+			_ = r.store.CompleteMaintenance(r.ctx, claim.Lease)
+			return
+		}
 		_, err = r.store.Admit(r.ctx, claim.Lease)
 		if err != nil {
 			if core.AsError(err).Code == "RUN_CANCELING" {

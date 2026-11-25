@@ -2,7 +2,7 @@
 
 Go + MySQL 的轻量多租户 Agent 服务核心。每个 AI 应用作为独立租户，使用 Hertz 提供接口，计算、持久状态与执行环境分开演进。
 
-目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。后续接入 Skills、上下文压缩、MCP、知识检索、飞书、Webhook 和 Cron。完整范围见[实现状态](docs/implementation-status.md)。
+目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；后续接入 MCP、知识检索、飞书、Webhook 和 Cron。完整范围见[实现状态](docs/implementation-status.md)。
 
 ## 本地启动
 
@@ -45,6 +45,14 @@ SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conv
 产物通过 `/v1/artifacts` 查询、`/v1/artifacts/{id}/content` 鉴权下载，支持单段 Range。发布后修改原工作文件不会改变产物内容。文本输出截断时提供完整输出的产物引用，单个文件上限 20 MiB。容器、工作区和产物默认保留，暂不自动清理，运维需要监控磁盘并显式清理已核对的任务。
 
 若服务退出，运行中的容器继续独立存在；重启后收集原结果。无法核对任务，或者“已授权启动但尚不能确认是否启动”的窗口，会进入 `needs_attention` 并阻塞会话。当前不会自动重跑不确定的业务操作；明确处置 API 随配置管理批次提供。
+
+## Skills 与上下文
+
+`builtin_skills` 和租户 `skills` 登记包含 `SKILL.md` 的资源目录；Agent 的 `skill_names` 选择允许使用的 Skill（缺省为本租户有效集合）。同名包需要显式 `alias` 或 `override`。示例工具配置已登记 `examples/skills/reports`。启动时生成不可变内容快照，Run 固定包版本，原目录随后变化不会改变旧任务。模型最初只看到摘要，通过 `skill_read` 读取正文和相对资源，脚本仍通过 Docker 显式执行。
+
+上下文包含系统指令、Skill 索引、工具声明、已提交摘要与近期完整消息。接近预算时自动总结旧内容，原始消息和工具状态始终保留。默认用 UTF-8 字节作保守 token 估算，可通过 TokenCounter 替换；可能比供应商实际窗口更早压缩。Agent 的 `context` 配置触发比例、近期保留预算、摘要上限、安全预留、每 Run 压缩次数和摘要尝试上限；可用 `summary_model_profile_id` 指定本租户的另一个模型。
+
+手动 `POST /v1/conversations/{id}/compactions`（JSON `{"focus":"保留关键决定和来源"}`）返回 `202 Operation`，按会话队列顺序生成一个摘要检查点。通过 `/v1/operations/{id}` 查询或 `/cancellations` 取消。摘要与维护完成状态一起提交，不创建聊天输入或最终回答；摘要记录的覆盖边界可以从会话 `/compactions` 查询。非常大的既有历史可能需要多个检查点；预算不足或摘要失败会明确返回错误。
 
 ## 开发与验证
 

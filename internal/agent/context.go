@@ -66,6 +66,9 @@ func (r *Runtime) prepareContext(ctx context.Context, claim core.ClaimedRun, def
 			if e = r.store.CommitCompaction(r.ctx, claim.Lease, summary, response, plan.ExpectedLastMessageSeq); e != nil {
 				return empty, nil, e
 			}
+			if claim.Run.Trigger == "compaction" {
+				return plan.Request, &summary, nil
+			}
 			committed = true
 			force = false
 			break

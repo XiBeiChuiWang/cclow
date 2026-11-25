@@ -27,7 +27,18 @@
           "system_prompt": "你是文档助手。请清楚地回答问题。",
           "max_steps": 24,
           "max_attempts": 3,
-          "max_run_seconds": 600
+          "max_run_seconds": 600,
+          "skill_names": [
+            "reports"
+          ],
+          "context": {
+            "trigger_ratio": 0.8,
+            "summary_tokens": 2048,
+            "keep_recent_tokens": 12000,
+            "safety_tokens": 1024,
+            "max_compactions": 8,
+            "max_summary_attempts": 2
+          }
         }
       ],
       "bindings": [
@@ -57,5 +68,10 @@
   "environment": {
     "data_root": "./data",
     "docker_socket": "/var/run/docker.sock"
-  }
+  },
+  "builtin_skills": [
+    {
+      "path": "./examples/skills/reports"
+    }
+  ]
 }

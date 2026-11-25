@@ -248,11 +248,14 @@ func (a *api) catalog(_ context.Context, c *app.RequestContext, p core.Principal
 	return nil
 }
 func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) error {
-	features := []string{"conversations", "async_runs", "cancellation", "durable_events", "sse", "snapshot"}
+	features := []string{"conversations", "async_runs", "cancellation", "durable_events", "sse", "snapshot", "automatic_compaction", "manual_compaction", "operations"}
 	if a.artifacts != nil {
 		features = append(features, "artifacts")
 	}
 	for _, t := range a.cfg.Tenants {
+		if t.ID == p.TenantID && len(t.SkillPackages) > 0 {
+			features = append(features, "skills")
+		}
 		if t.ID == p.TenantID && t.Execution != nil {
 			features = append(features, "tools", "cli", "scripts", "workspace_files")
 			break

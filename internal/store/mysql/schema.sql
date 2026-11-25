@@ -123,3 +123,14 @@ CREATE TABLE IF NOT EXISTS compactions (
  UNIQUE KEY context_boundary (tenant_id,conversation_id,covered_until_seq),
  KEY compaction_list (tenant_id,conversation_id,created_at,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS operations (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ created_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY (tenant_id,id),
+ UNIQUE KEY operation_run (tenant_id,run_id),
+ KEY operation_list (tenant_id,created_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

@@ -160,9 +160,9 @@ type cursor struct {
 
 func listCursor(tenant, kind string, o core.ListOptions) (cursor, error) {
 	filter := string(jsonData(struct {
-		Conversation, Status, Binding, Agent, External, Run, MediaType string
-		Agents, Bindings                                               []string
-	}{o.ConversationID, o.Status, o.BindingID, o.AgentID, o.ExternalContextKey, o.RunID, o.MediaType, o.AllowedAgentIDs, o.AllowedBindingIDs}))
+		Conversation, Status, Binding, Agent, External, Run, MediaType, Kind string
+		Agents, Bindings                                                     []string
+	}{o.ConversationID, o.Status, o.BindingID, o.AgentID, o.ExternalContextKey, o.RunID, o.MediaType, o.Kind, o.AllowedAgentIDs, o.AllowedBindingIDs}))
 	expected := cursor{Tenant: tenant, Kind: kind, Filter: base64.RawURLEncoding.EncodeToString(digest(filter))}
 	if o.Cursor == "" {
 		return expected, nil

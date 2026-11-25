@@ -36,6 +36,12 @@ type Store interface {
 	Messages(context.Context, string, string, int64, int) ([]Message, error)
 	Events(context.Context, string, string, int64, int) (EventPage, error)
 	Snapshot(context.Context, string, string, int) (Snapshot, error)
+	SubmitCompaction(context.Context, Principal, string, string, string, AgentConfig) (Operation, bool, error)
+	GetOperation(context.Context, string, string) (Operation, error)
+	ListOperations(context.Context, string, ListOptions) (Page[Operation], error)
+	GetCompaction(context.Context, string, string, string) (Compaction, error)
+	ListCompactions(context.Context, string, string, ListOptions) (Page[Compaction], error)
+	CompleteMaintenance(context.Context, Lease) error
 	MarkContextOverflow(context.Context, Lease) error
 	ContextState(context.Context, Lease) (ContextState, error)
 	CommitCompaction(context.Context, Lease, Compaction, ModelResponse, string) error
