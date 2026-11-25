@@ -20,7 +20,7 @@ func (*Docker) Definitions(cfg core.AgentConfig) []core.ToolDefinition {
 	}
 	defs := []struct{ name, description, schema string }{
 		{"shell", "Execute installed CLI commands or generated scripts in the persistent workspace. Each call starts a fresh noninteractive shell. Output is bounded; business authorization belongs to CLI.", `{"type":"object","properties":{"command":{"type":"string"},"cwd":{"type":"string"}},"required":["command"],"additionalProperties":false}`},
-		{"read_file", "Read a workspace file; returns bounded UTF-8 text and SHA-256.", `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`},
+		{"read_file", "Read a workspace file or an uploaded read-only file at inputs/<file_id>; returns bounded UTF-8 text and SHA-256.", `{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`},
 		{"write_file", "Create or replace a UTF-8 workspace file, including newly generated scripts. Optional expected_sha256 prevents overwriting changed content.", `{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"},"expected_sha256":{"type":"string"}},"required":["path","content"],"additionalProperties":false}`},
 		{"edit_file", "Replace an exact unique text match; reject ambiguous or changed content.", `{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"],"additionalProperties":false}`},
 		{"publish_artifact", "Publish a workspace file as an immutable downloadable artifact.", `{"type":"object","properties":{"path":{"type":"string"},"filename":{"type":"string"}},"required":["path"],"additionalProperties":false}`},

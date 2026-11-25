@@ -172,6 +172,13 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 			userCanceled.Store(true)
 			cancel()
 		}
+		if inputs, ok := r.store.(core.InputFileProvider); ok {
+			refs, e := inputs.InputFilesForRun(r.ctx, claim.Lease)
+			if e != nil {
+				return
+			}
+			claim.Config.InputFiles = refs
+		}
 		shouldStop := func() bool { return userCanceled.Load() || ctx.Err() != nil }
 		if err = r.settleTools(ctx, claim, shouldStop, func() bool { return guardFailed.Load() }); err != nil {
 			if r.ctx.Err() != nil || guardFailed.Load() {

@@ -30,6 +30,9 @@ func body(c *app.RequestContext, v any) error {
 	if !strings.HasPrefix(strings.ToLower(string(c.Request.Header.ContentType())), "application/json") {
 		return &core.Error{Code: "UNSUPPORTED_MEDIA_TYPE", Message: "application/json required", HTTPStatus: 415}
 	}
+	if len(c.Request.Body()) > 1<<20 {
+		return &core.Error{Code: "REQUEST_TOO_LARGE", Message: "JSON request exceeds 1 MiB", HTTPStatus: 413}
+	}
 	raw := bytes.TrimSpace(c.Request.Body())
 	if len(raw) == 0 || raw[0] != '{' {
 		return core.Invalid("INVALID_BODY", "JSON object required")

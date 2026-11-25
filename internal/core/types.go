@@ -37,6 +37,7 @@ type ModelConfig struct {
 }
 
 type AgentConfig struct {
+	InputFiles       []InputFileRef    `json:"input_files,omitempty"`
 	BindingKind      string            `json:"binding_kind,omitempty"`
 	Feishu           *FeishuConfig     `json:"feishu,omitempty"`
 	Outputs          []WebhookEndpoint `json:"outputs,omitempty"`
@@ -70,6 +71,12 @@ type Input struct {
 func (in Input) Text() string {
 	var b strings.Builder
 	for _, c := range in.Content {
+		if c.Type == "file_ref" {
+			if b.Len() > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteString("[Input file " + c.FileID + "; read-only path inputs/" + c.FileID + " with read_file, or /inputs/" + c.FileID + " in shell]")
+		}
 		if c.Type == "text" {
 			if b.Len() > 0 {
 				b.WriteByte('\n')
@@ -88,6 +95,7 @@ type CreateConversation struct {
 	Metadata           map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 type CreateRun struct {
+	AllowTenantFiles   bool                       `json:"-"`
 	ProtocolEventID    string                     `json:"-"`
 	DeliveryEndpointID string                     `json:"delivery_endpoint_id,omitempty"`
 	Reply              *FeishuReply               `json:"-"`
@@ -175,11 +183,12 @@ type ModelMessage struct {
 	ToolCallID       string     `json:"tool_call_id,omitempty"`
 }
 type ModelRequest struct {
-	TenantID string           `json:"tenant_id,omitempty"`
-	Purpose  string           `json:"purpose,omitempty"`
-	Config   ModelConfig      `json:"config"`
-	Messages []ModelMessage   `json:"messages"`
-	Tools    []ToolDefinition `json:"tools,omitempty"`
+	ContextBoundary *ContextBoundary `json:"context_boundary,omitempty"`
+	TenantID        string           `json:"tenant_id,omitempty"`
+	Purpose         string           `json:"purpose,omitempty"`
+	Config          ModelConfig      `json:"config"`
+	Messages        []ModelMessage   `json:"messages"`
+	Tools           []ToolDefinition `json:"tools,omitempty"`
 }
 type Usage struct {
 	InputTokens  int64 `json:"input_tokens"`

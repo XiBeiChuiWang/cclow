@@ -134,3 +134,9 @@ make test-integration
 模型、MCP、检索、CLI 和渠道的凭证字段支持 `secret:<id>`，例如模型 `api_key_env: "secret:deepseek-key"`。通过 `/v1/config/secrets` 写入 `{ "id": "deepseek-key", "purpose": "model", "value": "..." }`；查询只返回用途、版本与掩码。受支持用途是 model、cli、mcp、retrieval、channel、webhook，不可跨租户或跨用途引用。Bootstrap 文件中的环境变量只能在原租户和原用途使用；API 不能读取任意主机环境变量。新任务固定配置版本，实际调用解析当前 Secret；MCP 凭证变化会建立新连接并收尾旧空闲会话。
 
 Skill API 的新来源必须位于 `data_root/tenant-resources/<SHA256(tenant_id)>/` 下，提交相对此目录的路径，不允许符号链接；平台预先维护这些资源目录。CLI 挂载继续使用 `data_root/cli/<SHA256(tenant_id)>/` 内的相对路径。租户默认模型及 default_max_steps/default_max_attempts/default_max_run_seconds/default_context 仅供未显式设置这些字段的 Agent 继承。
+
+输入文件通过 `POST /v1/files` 的 multipart `file` 字段上传，最多 20 MiB。可附 `binding_id` 和 `agent_id`，在对应权限范围内共享；不指定时，只对上传主体和租户配置凭证可见。得到 file_id 后，在 Run 输入中传 `{ "type": "file_ref", "file_id": "file_..." }`。文本块和文件块可以混合，最多 32 块。文件不会直接塞进模型上下文；模型获得逻辑引用，使用 `read_file` 的 `inputs/<file_id>` 或 Shell 的 `/inputs/<file_id>` 读取。容器内输入挂载只读；生成脚本仍写入工作区，不需要提前上传脚本。
+
+GET `/v1/files/{id}/content` 下载，DELETE `/v1/files/{id}` 取消未使用输入（带 Idempotency-Key）；已被任务或历史引用时返回 409。引用和提交在一个 SQL 事务内，避免删除与提交同时成功。每个会话最多保留 128 个已接纳文件；取消且尚未接纳的排队输入不会进入后续任务的执行文件集。删除元数据后，未引用的物理 blob 仍需运维按存储保留策略清理。
+
+会话可以用带 If-Match 的 PATCH 修改 title、metadata 或 active/archived 状态；归档阻止新输入，现有任务仍可取消。诊断接口包括 Run 的 model-attempts、tool-invocations，以及 tool-invocations/{id}/logs 和 workspaces。它们返回有界摘要与持久事件投影，不返回私有推理、工具原始参数或主机路径；日志按 offset/next_offset 增量查询。工作区占用是有预算的逻辑字节估算，partial 表示未扫描完或扫描中发生变化。

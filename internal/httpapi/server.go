@@ -40,7 +40,7 @@ func New(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg 
 	return NewWithArtifacts(store, runtime, resolver, cfg, nil, opts...)
 }
 func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg *config.Config, artifacts core.ArtifactStore, opts ...hzconfig.Option) *server.Hertz {
-	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize(1 << 20), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
+	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize((20 << 20) + (64 << 10)), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
 	h := server.New(append(options, opts...)...)
 	a := &api{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts, channels: channel.New(store, cfg)}
 	if sqlStore, ok := store.(*storemysql.Store); ok {
@@ -73,6 +73,8 @@ func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.R
 		c.Next(ctx)
 	})
 	a.registerControl(h)
+	a.registerFiles(h)
+	a.registerDiagnostics(h)
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) { writeJSON(c, 200, map[string]string{"status": "ok"}) })
 	h.GET("/readyz", func(ctx context.Context, c *app.RequestContext) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -142,6 +144,7 @@ func (a *api) wrap(fn endpoint) app.HandlerFunc {
 			e = core.Forbidden()
 		}
 		if e == nil {
+			c.Set("credential_purpose", purpose)
 			e = fn(ctx, c, p)
 		}
 		if e != nil {

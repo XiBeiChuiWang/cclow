@@ -257,6 +257,13 @@ func (d *Docker) containerDefinition(ctx context.Context, v core.ToolInvocation,
 		return nil, unavailable()
 	}
 	mounts := []map[string]any{{"Type": "bind", "Source": workspace, "Target": "/workspace", "ReadOnly": false}, {"Type": "bind", "Source": output, "Target": "/out", "ReadOnly": false}}
+	inputPath, e := d.stageInputs(ctx, v, cfg)
+	if e != nil {
+		return nil, e
+	}
+	if inputPath != "" {
+		mounts = append(mounts, map[string]any{"Type": "bind", "Source": inputPath, "Target": "/inputs", "ReadOnly": true})
+	}
 	for target, relative := range x.CLIMounts {
 		if !safeRelative(target) || !safeRelative(relative) {
 			return nil, core.Invalid("INVALID_CLI_MOUNT", "CLI mount must be relative to managed tenant directory")

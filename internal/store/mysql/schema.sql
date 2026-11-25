@@ -221,3 +221,27 @@ CREATE TABLE IF NOT EXISTS secret_uses (
  data JSON NOT NULL,
  KEY tenant_uses(tenant_id,order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS input_files (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ content_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ state VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY(tenant_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS input_file_refs (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ file_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ PRIMARY KEY(tenant_id,file_id,run_id),KEY conversation_inputs(tenant_id,conversation_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS workspaces (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ agent_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ binding_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY(tenant_id,id), UNIQUE KEY conversation_workspace(tenant_id,conversation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

@@ -89,6 +89,11 @@ func (b *Builder) Plan(cfg core.AgentConfig, state core.ContextState, tools []co
 	for _, m := range projected {
 		out.Request.Messages = append(out.Request.Messages, toModel(m))
 	}
+	boundary := &core.ContextBoundary{BaseCompactionID: out.BaseCompactionID, LastMessageSeq: state.LastMessageSeq}
+	if len(state.Messages) > 0 {
+		boundary.FirstMessageSeq = state.Messages[0].Seq
+	}
+	out.Request.ContextBoundary = boundary
 	out.EstimatedInputTokens = b.countRequest(out.Request)
 	if !force && !state.Truncated && out.EstimatedInputTokens <= int(float64(available)*policy.TriggerRatio) {
 		return out, nil
@@ -138,6 +143,7 @@ func (b *Builder) Plan(cfg core.AgentConfig, state core.ContextState, tools []co
 			break
 		}
 		prefix = candidate
+		req.ContextBoundary = &core.ContextBoundary{BaseCompactionID: out.BaseCompactionID, FirstMessageSeq: groups[0][0].Seq, LastMessageSeq: groups[i][len(groups[i])-1].Seq}
 		summaryReq = req
 		accepted++
 	}

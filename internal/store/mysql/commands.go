@@ -127,6 +127,9 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 			trigger = "api"
 		}
 		result = core.Run{ID: core.NewID("run"), TenantID: p.TenantID, ConversationID: conversationID, BindingID: cfg.BindingID, AgentID: cfg.AgentID, Status: "queued", Trigger: trigger, SourceRequestID: cmd.SourceRequestID, ConfigRevision: cfg.Version, InitiatedBy: p, Input: cmd.Input, CreatedAt: now(), FinalMessageIDs: []string{}, ArtifactIDs: []string{}}
+		if err = attachInputFiles(ctx, tx, p, conversationID, result.ID, cmd, &cfg); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO runs (tenant_id,id,conversation_id,status,created_at,data,config) VALUES (?,?,?,?,?,?,?)", p.TenantID, result.ID, conversationID, "queued", result.CreatedAt, jsonData(result), jsonData(cfg))
 		if err != nil {
 			return err

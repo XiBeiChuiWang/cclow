@@ -185,3 +185,54 @@ func TestRealDockerRevokedPreparedCredentialCannotStart(t *testing.T) {
 		t.Fatalf("revoked prepared task started: result=%+v error=%v", result, e)
 	}
 }
+
+func TestRealDockerInputFilesAreReadonlyAndConversationScoped(t *testing.T) {
+	_, cfg := realEnvironment(t)
+	root, e := filepath.Abs("../../.superpowers/docker-integration")
+	if e != nil {
+		t.Fatal(e)
+	}
+	root, e = os.MkdirTemp(root, "inputs-")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer os.RemoveAll(root)
+	files, e := artifact.NewLocal(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	stored, e := files.Put(t.Context(), core.Artifact{TenantID: "a", ConversationID: "inputs", RunID: "file-one", InvocationID: "file-one", Kind: "input", Filename: "input.txt"}, strings.NewReader("uploaded bytes"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	cfg.InputFiles = []core.InputFileRef{{TenantID: "a", ID: "file_one", Filename: "input.txt", ContentID: stored.ID, Size: stored.Size, SHA256: stored.SHA256}}
+	docker, e := environment.NewDocker(environment.Options{Socket: os.Getenv("CCLOW_TEST_DOCKER_SOCKET"), DataRoot: root, Artifacts: files})
+	if e != nil {
+		t.Fatal(e)
+	}
+	run := func(name, args, conv string, config core.AgentConfig) core.ToolResult {
+		t.Helper()
+		v := invocation(core.NewID("input"), name, args)
+		v.ConversationID = conv
+		if e = docker.Prepare(t.Context(), v, config); e != nil {
+			t.Fatal(e)
+		}
+		defer docker.RemoveTask(context.Background(), v, config)
+		r, e := docker.Execute(t.Context(), v, config)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r
+	}
+	if r := run("read_file", `{"path":"inputs/file_one"}`, "input-conv", cfg); r.ExitCode != 0 || !strings.Contains(r.Stdout, "uploaded bytes") {
+		t.Fatal(r)
+	}
+	if r := run("shell", `{"command":"printf changed >/inputs/file_one"}`, "input-conv", cfg); r.ExitCode == 0 {
+		t.Fatal("input mount was writable")
+	}
+	other := cfg
+	other.InputFiles = nil
+	if r := run("shell", `{"command":"cat /inputs/file_one"}`, "different-conv", other); r.ExitCode == 0 {
+		t.Fatal("input leaked to unrelated conversation")
+	}
+}

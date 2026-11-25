@@ -5,13 +5,20 @@ MAX_FILE=20*1024*1024
 VISIBLE=16384
 resource.setrlimit(resource.RLIMIT_FSIZE,(MAX_FILE,MAX_FILE))
 root=os.open('/workspace',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+try: input_root=os.open('/inputs',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+except FileNotFoundError: input_root=None
 
 def parent(path,create=False):
     if not isinstance(path,str) or not path or path.startswith('/') or '\x00' in path:
         raise ValueError('path must be relative to workspace')
     parts=path.split('/')
     if any(p in ('','..','.') for p in parts): raise ValueError('invalid path component')
-    fd=os.dup(root)
+    source_root=root
+    if parts[0]=='inputs':
+        if create: raise ValueError('input files are read-only')
+        if input_root is None or len(parts)<2: raise ValueError('input file is unavailable')
+        source_root=input_root;parts=parts[1:]
+    fd=os.dup(source_root)
     try:
         for name in parts[:-1]:
             if create:

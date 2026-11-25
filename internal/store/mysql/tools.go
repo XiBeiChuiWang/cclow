@@ -32,6 +32,9 @@ func (s *Store) CommitToolBatch(ctx context.Context, l core.Lease, a core.Attemp
 		if e != nil {
 			return e
 		}
+		if e = ensureWorkspace(ctx, tx, r.config, l.ConversationID); e != nil {
+			return e
+		}
 		if r.value.CancelRequested {
 			return core.Conflict("RUN_CANCELING", "run is being canceled")
 		}

@@ -109,6 +109,7 @@ func (a *api) submitRun(ctx context.Context, c *app.RequestContext, p core.Princ
 	if e != nil {
 		return e
 	}
+	in.AllowTenantFiles = tenantFileAccess(c, p)
 	v, dup, e := a.store.SubmitRun(ctx, p, conv.ID, in, key, cfg)
 	if e != nil {
 		return e
@@ -232,7 +233,7 @@ func (a *api) catalog(_ context.Context, c *app.RequestContext, p core.Principal
 			if len(bindings) == 0 {
 				continue
 			}
-			item := map[string]any{"id": ag.ID, "binding_ids": bindings, "input_types": []string{"text"}, "max_steps": ag.MaxSteps, "max_run_seconds": ag.MaxRunSeconds}
+			item := map[string]any{"id": ag.ID, "binding_ids": bindings, "input_types": []string{"text", "file_ref"}, "max_steps": ag.MaxSteps, "max_run_seconds": ag.MaxRunSeconds}
 			if c.Param("agent_id") == ag.ID {
 				writeJSON(c, 200, item)
 				return nil
@@ -249,11 +250,17 @@ func (a *api) catalog(_ context.Context, c *app.RequestContext, p core.Principal
 func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) error {
 	features := []string{"conversations", "async_runs", "cancellation", "durable_events", "sse", "snapshot", "automatic_compaction", "manual_compaction", "operations"}
 	if a.artifacts != nil {
-		features = append(features, "artifacts")
+		features = append(features, "artifacts", "input_files")
 	}
 	live, e := a.cfg.Current()
 	if e != nil {
 		return e
+	}
+	if a.control != nil && a.controlErr == nil {
+		features = append(features, "configuration", "execution_diagnostics")
+		if a.control.Vault != nil {
+			features = append(features, "managed_secrets")
+		}
 	}
 	for _, t := range live.Tenants {
 		if t.ID == p.TenantID && len(t.SkillPackages) > 0 {
@@ -271,6 +278,6 @@ func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) e
 		}
 	}
 
-	writeJSON(c, 200, map[string]any{"api_version": "v1", "event_schema_version": 1, "features": features, "subject_types": []string{"application"}, "pagination": map[string]int{"default_limit": 20, "max_limit": 100}, "idempotency_retention": "until_explicit_cleanup", "limits": map[string]int{"request_bytes": 1 << 20, "text_bytes": 256 << 10, "max_active_runs": a.cfg.MaxActive}})
+	writeJSON(c, 200, map[string]any{"api_version": "v1", "event_schema_version": 1, "features": features, "subject_types": []string{"application"}, "pagination": map[string]int{"default_limit": 20, "max_limit": 100}, "idempotency_retention": "until_explicit_cleanup", "limits": map[string]int{"request_bytes": 1 << 20, "upload_bytes": 20 << 20, "text_bytes": 256 << 10, "max_active_runs": a.cfg.MaxActive}})
 	return nil
 }
