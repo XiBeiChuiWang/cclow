@@ -80,7 +80,7 @@ func TestRealDockerAgentGeneratesCorrectsAndPublishes(t *testing.T) {
 			return core.ModelResponse{ToolCalls: []core.ToolCall{{ID: "write", Name: "write_file", Arguments: `{"path":"report.py","content":"print(sum(1,2))\\n"}`}, {ID: "execute", Name: "shell", Arguments: `{"command":"python3 report.py"}`}}, FinishReason: "tool_calls"}, nil
 		case 2:
 			if !strings.Contains(req.Messages[len(req.Messages)-1].Content, `"exit_code":1`) {
-				t.Error("nonzero exit not available to model")
+				t.Errorf("nonzero exit not available to model: tool history=%+v", req.Messages)
 			}
 			return call("write_file", `{"path":"report.py","content":"print(sum([1,2]))\n"}`), nil
 		case 3:
