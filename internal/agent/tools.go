@@ -44,6 +44,10 @@ func (r *Runtime) settleTools(ctx context.Context, claim core.ClaimedRun, stop, 
 						return err
 					}
 					if stop() {
+						result = core.ToolResult{Canceled: true, ExitCode: 130}
+						if err = r.store.CommitToolResult(r.ctx, claim.Lease, v.ID, result); err != nil {
+							return err
+						}
 						continue
 					}
 					result = core.ToolResult{ExitCode: 1, Error: core.AsError(err), Stderr: core.AsError(err).Message}
