@@ -15,6 +15,6 @@
 
 ## 架构设计
 
-完整需求、模块边界、恢复语义及首版验收见[架构设计文档](docs/superpowers/specs/2026-11-26-cclow-agent-core-design.md)。
+完整需求、模块边界、恢复语义、接口建议及实施阶段见[飞书架构设计文档（详细版）](https://insi-way.feishu.cn/docx/UKhDdcO6GoxjW5xdaP5cdsIlnKe)。仓库保留[设计正文副本](docs/superpowers/specs/2026-11-26-cclow-agent-core-design.md)。
 
 默认分支为 `master`。
