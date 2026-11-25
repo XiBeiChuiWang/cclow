@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
@@ -158,7 +159,10 @@ type cursor struct {
 }
 
 func listCursor(tenant, kind string, o core.ListOptions) (cursor, error) {
-	filter := fmt.Sprintf("%s\n%s\n%s", o.ConversationID, o.Status, o.BindingID)
+	filter := string(jsonData(struct {
+		Conversation, Status, Binding, Agent, External string
+		Agents, Bindings                               []string
+	}{o.ConversationID, o.Status, o.BindingID, o.AgentID, o.ExternalContextKey, o.AllowedAgentIDs, o.AllowedBindingIDs}))
 	expected := cursor{Tenant: tenant, Kind: kind, Filter: base64.RawURLEncoding.EncodeToString(digest(filter))}
 	if o.Cursor == "" {
 		return expected, nil
@@ -198,6 +202,7 @@ func (s *Store) ListConversations(ctx context.Context, tenant string, o core.Lis
 		query += " AND binding_id=?"
 		args = append(args, o.BindingID)
 	}
+	query, args = constrainList(query, args, o)
 	if cur.ID != "" {
 		query += " AND (created_at<? OR (created_at=? AND id<?))"
 		args = append(args, cur.At, cur.At, cur.ID)
@@ -247,6 +252,7 @@ func (s *Store) ListRuns(ctx context.Context, tenant string, o core.ListOptions)
 		query += " AND conversation_id=?"
 		args = append(args, o.ConversationID)
 	}
+	query, args = constrainList(query, args, o)
 	if cur.ID != "" {
 		query += " AND (created_at<? OR (created_at=? AND id<?))"
 		args = append(args, cur.At, cur.At, cur.ID)
@@ -275,4 +281,30 @@ func (s *Store) ListRuns(ctx context.Context, tenant string, o core.ListOptions)
 		out.NextCursor = nextCursor(cur, v.CreatedAt, v.ID)
 	}
 	return out, nil
+}
+
+func constrainList(query string, args []any, o core.ListOptions) (string, []any) {
+	for _, f := range []struct {
+		path   string
+		values []string
+	}{{"$.agent_id", o.AllowedAgentIDs}, {"$.binding_id", o.AllowedBindingIDs}} {
+		if f.values == nil {
+			continue
+		}
+		if len(f.values) == 0 {
+			query += " AND 1=0"
+			continue
+		}
+		query += " AND JSON_UNQUOTE(JSON_EXTRACT(data, '" + f.path + "')) IN (" + strings.TrimSuffix(strings.Repeat("?,", len(f.values)), ",") + ")"
+		for _, v := range f.values {
+			args = append(args, v)
+		}
+	}
+	for _, f := range []struct{ path, value string }{{"$.binding_id", o.BindingID}, {"$.agent_id", o.AgentID}, {"$.external_context_key", o.ExternalContextKey}} {
+		if f.value != "" {
+			query += " AND JSON_UNQUOTE(JSON_EXTRACT(data, '" + f.path + "'))=?"
+			args = append(args, f.value)
+		}
+	}
+	return query, args
 }

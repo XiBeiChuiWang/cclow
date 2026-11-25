@@ -202,11 +202,15 @@ type Page[T any] struct {
 	HasMore    bool   `json:"has_more"`
 }
 type ListOptions struct {
-	Limit          int
-	Cursor         string
-	ConversationID string
-	Status         string
-	BindingID      string
+	AllowedAgentIDs    []string
+	AllowedBindingIDs  []string
+	AgentID            string
+	ExternalContextKey string
+	Limit              int
+	Cursor             string
+	ConversationID     string
+	Status             string
+	BindingID          string
 }
 type Snapshot struct {
 	Conversation Conversation `json:"conversation"`

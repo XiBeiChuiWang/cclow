@@ -1,0 +1,119 @@
+// Package httpapi adapts the durable runtime to the public Hertz API.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/XiBeiChuiWang/cclow/internal/agent"
+	"github.com/XiBeiChuiWang/cclow/internal/auth"
+	"github.com/XiBeiChuiWang/cclow/internal/config"
+	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/app/server"
+	hzconfig "github.com/cloudwego/hertz/pkg/common/config"
+	"github.com/cloudwego/hertz/pkg/network/standard"
+)
+
+type api struct {
+	store    core.Store
+	runtime  *agent.Runtime
+	resolver core.IdentityResolver
+	cfg      *config.Config
+}
+type endpoint func(context.Context, *app.RequestContext, core.Principal) error
+
+// Options let the host supply a listener without changing transport-independent core types.
+func New(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg *config.Config, opts ...hzconfig.Option) *server.Hertz {
+	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize(1 << 20), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
+	h := server.New(append(options, opts...)...)
+	a := &api{store, runtime, resolver, cfg}
+	h.Use(func(ctx context.Context, c *app.RequestContext) {
+		id := string(c.Request.Header.Peek("X-Request-ID"))
+		if !safeToken(id, 128) {
+			id = core.NewID("req")
+		}
+		c.Set("request_id", id)
+		c.Response.Header.Set("X-Request-ID", id)
+		c.Response.Header.Set("Cache-Control", "no-store")
+		c.Next(ctx)
+	})
+	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) { writeJSON(c, 200, map[string]string{"status": "ok"}) })
+	h.GET("/readyz", func(ctx context.Context, c *app.RequestContext) {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if e := store.Ping(ctx); e != nil {
+			problem(c, &core.Error{Code: "NOT_READY", Message: "service is not ready", HTTPStatus: 503, Retryable: true})
+			return
+		}
+		writeJSON(c, 200, map[string]string{"status": "ready"})
+	})
+	h.GET("/v1/info", a.wrap(a.info))
+	h.GET("/v1/catalog/agents", a.wrap(a.catalog))
+	h.GET("/v1/catalog/agents/:agent_id", a.wrap(a.catalog))
+	h.POST("/v1/conversations", a.wrap(a.createConversation))
+	h.GET("/v1/conversations", a.wrap(a.listConversations))
+	h.GET("/v1/conversations/:conversation_id", a.wrap(a.getConversation))
+	h.GET("/v1/conversations/:conversation_id/messages", a.wrap(a.messages))
+	h.GET("/v1/conversations/:conversation_id/snapshot", a.wrap(a.snapshot))
+	h.GET("/v1/conversations/:conversation_id/events", a.wrap(a.events))
+	h.GET("/v1/conversations/:conversation_id/events/stream", a.wrap(a.stream))
+	h.POST("/v1/conversations/:conversation_id/runs", a.wrap(a.submitRun))
+	h.GET("/v1/runs", a.wrap(a.listRuns))
+	h.GET("/v1/runs/:run_id", a.wrap(a.getRun))
+	h.POST("/v1/runs/:run_id/cancellations", a.wrap(a.cancelRun))
+	h.NoRoute(func(_ context.Context, c *app.RequestContext) { problem(c, core.NotFound()) })
+	h.NoMethod(func(_ context.Context, c *app.RequestContext) {
+		problem(c, &core.Error{Code: "METHOD_NOT_ALLOWED", Message: "method not allowed", HTTPStatus: 405})
+	})
+	return h
+}
+func (a *api) wrap(fn endpoint) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
+		scheme, key, ok := strings.Cut(string(c.Request.Header.Peek("Authorization")), " ")
+		if !ok || !strings.EqualFold(scheme, "Bearer") || key == "" {
+			problem(c, core.Unauthorized())
+			return
+		}
+		p, e := a.resolver.Resolve(ctx, key)
+		if e == nil {
+			e = fn(ctx, c, p)
+		}
+		if e != nil {
+			problem(c, e)
+		}
+	}
+}
+func writeJSON(c *app.RequestContext, status int, v any) {
+	raw, e := json.Marshal(v)
+	if e != nil {
+		problem(c, e)
+		return
+	}
+	c.SetStatusCode(status)
+	c.Response.Header.SetContentType("application/json")
+	c.Response.SetBody(raw)
+}
+func problem(c *app.RequestContext, e error) {
+	p := core.AsError(e)
+	if p.HTTPStatus == 401 {
+		c.Response.Header.Set("WWW-Authenticate", `Bearer realm="cclow"`)
+	}
+	requestID, _ := c.Get("request_id")
+	writeJSON(c, p.HTTPStatus, map[string]any{"type": "urn:cclow:problem:" + strings.ToLower(p.Code), "title": http.StatusText(p.HTTPStatus), "status": p.HTTPStatus, "detail": p.Message, "code": p.Code, "request_id": requestID, "retryable": p.Retryable, "stage": p.Stage})
+	c.Response.Header.SetContentType("application/problem+json")
+}
+func etag(c *app.RequestContext, v any) bool {
+	raw, _ := json.Marshal(v)
+	sum := hash(raw)
+	tag := `"` + sum + `"`
+	c.Response.Header.Set("ETag", tag)
+	if string(c.Request.Header.Peek("If-None-Match")) == tag {
+		c.SetStatusCode(304)
+		return true
+	}
+	return false
+}
