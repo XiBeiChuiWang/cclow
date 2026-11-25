@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/XiBeiChuiWang/cclow/internal/agent"
+	"github.com/XiBeiChuiWang/cclow/internal/artifact"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/environment"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
@@ -56,7 +57,11 @@ func TestRealDockerAgentGeneratesCorrectsAndPublishes(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { os.RemoveAll(root) })
-	docker, e := environment.NewDocker(environment.Options{Socket: socket, DataRoot: root})
+	files, e := artifact.NewLocal(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	docker, e := environment.NewDocker(environment.Options{Artifacts: files, Socket: socket, DataRoot: root})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -90,6 +95,9 @@ func TestRealDockerAgentGeneratesCorrectsAndPublishes(t *testing.T) {
 	})
 	startWithTools(t, s, model, tools)
 	done := wait(t, s, r, "succeeded")
+	if len(done.ArtifactIDs) != 1 {
+		t.Fatal("published artifact missing", done)
+	}
 	if done.ModelStepCount != 5 || done.AttemptCount != 5 {
 		t.Fatal("step and attempt budgets confused", done)
 	}

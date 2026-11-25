@@ -174,6 +174,11 @@ func (s *Store) CommitToolResult(ctx context.Context, l core.Lease, id string, r
 		if preceding > 0 {
 			return core.Conflict("TOOL_ORDER_CONFLICT", "earlier tool calls must finish first")
 		}
+		for _, artifact := range result.Artifacts {
+			if e = saveArtifact(ctx, tx, l, artifact); e != nil {
+				return e
+			}
+		}
 		v.State = "completed"
 		v.Result = &result
 		if e = saveTool(ctx, tx, v); e != nil {

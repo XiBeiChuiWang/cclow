@@ -205,6 +205,8 @@ type Page[T any] struct {
 	HasMore    bool   `json:"has_more"`
 }
 type ListOptions struct {
+	RunID              string
+	MediaType          string
 	AllowedAgentIDs    []string
 	AllowedBindingIDs  []string
 	AgentID            string

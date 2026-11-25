@@ -2,12 +2,14 @@ package environment_test
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/XiBeiChuiWang/cclow/internal/artifact"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/environment"
 )
@@ -102,5 +104,53 @@ func TestRealDockerShutdownDetachesAndRecoveryCollects(t *testing.T) {
 	r, e := env.Execute(ctx, v, cfg)
 	if e != nil || r.Stdout != "original\n" {
 		t.Fatal("recovery restarted command", r, e)
+	}
+}
+
+func TestRealDockerPublishedArtifactSurvivesWorkspaceMutation(t *testing.T) {
+	env, cfg := realEnvironment(t)
+	root, e := filepath.Abs("../../.superpowers/docker-integration")
+	if e != nil {
+		t.Fatal(e)
+	}
+	files, e := artifact.NewLocal(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Use the same managed execution root while adding the artifact collector.
+	env, e = environment.NewDocker(environment.Options{Socket: os.Getenv("CCLOW_TEST_DOCKER_SOCKET"), DataRoot: root, Artifacts: files})
+	if e != nil {
+		t.Fatal(e)
+	}
+	conv := core.NewID("conv")
+	ctx := context.Background()
+	run := func(name, args string) core.ToolResult {
+		t.Helper()
+		v := invocation(core.NewID("inv"), name, args)
+		v.ConversationID = conv
+		if e := env.Prepare(ctx, v, cfg); e != nil {
+			t.Fatal(e)
+		}
+		r, e := env.Execute(ctx, v, cfg)
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(func() { env.RemoveTask(ctx, v, cfg) })
+		return r
+	}
+	run("write_file", `{"path":"report.txt","content":"original"}`)
+	published := run("publish_artifact", `{"path":"report.txt"}`)
+	if len(published.ArtifactIDs) != 1 {
+		t.Fatal(published)
+	}
+	run("write_file", `{"path":"report.txt","content":"modified"}`)
+	file, e := files.Open(ctx, published.ArtifactIDs[0])
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer file.Close()
+	raw, e := io.ReadAll(file)
+	if e != nil || string(raw) != "original" {
+		t.Fatal("published bytes changed", string(raw), e)
 	}
 }

@@ -36,5 +36,7 @@ type Store interface {
 	Messages(context.Context, string, string, int64, int) ([]Message, error)
 	Events(context.Context, string, string, int64, int) (EventPage, error)
 	Snapshot(context.Context, string, string, int) (Snapshot, error)
+	GetArtifact(context.Context, string, string) (Artifact, error)
+	ListArtifacts(context.Context, string, ListOptions) (Page[Artifact], error)
 	Ping(context.Context) error
 }

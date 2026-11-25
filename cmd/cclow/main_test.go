@@ -49,7 +49,7 @@ func TestHostAcceptance(t *testing.T) {
 	t.Setenv("CCLOW_ACCEPT_MODEL", "vendor-key")
 	t.Setenv("CCLOW_ACCEPT_A", "a")
 	t.Setenv("CCLOW_ACCEPT_B", "b")
-	cfg := map[string]any{"database": map[string]string{"dsn_env": "CCLOW_ACCEPT_DSN"}, "poll_millis": 10, "tenants": []any{}, "access_keys": []any{}}
+	cfg := map[string]any{"environment": map[string]string{"data_root": t.TempDir()}, "database": map[string]string{"dsn_env": "CCLOW_ACCEPT_DSN"}, "poll_millis": 10, "tenants": []any{}, "access_keys": []any{}}
 	for _, id := range []string{"a", "b"} {
 		cfg["tenants"] = append(cfg["tenants"].([]any), map[string]any{"id": id, "models": []any{map[string]any{"id": "deepseek", "endpoint": vendor.URL + "/v1", "api_key_env": "CCLOW_ACCEPT_MODEL", "model_id": "test"}}, "agents": []any{map[string]string{"id": "assistant", "model_profile_id": "deepseek"}}, "bindings": []any{map[string]string{"id": "web", "kind": "api", "agent_id": "assistant"}}})
 		cfg["access_keys"] = append(cfg["access_keys"].([]any), map[string]string{"tenant_id": id, "subject_id": "web", "key_env": "CCLOW_ACCEPT_" + strings.ToUpper(id)})

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/XiBeiChuiWang/cclow/internal/agent"
+	"github.com/XiBeiChuiWang/cclow/internal/artifact"
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
@@ -34,9 +35,10 @@ type fixture struct {
 	client  *http.Client
 	store   *storemysql.Store
 	runtime *agent.Runtime
+	files   *artifact.Local
 }
 
-func setup(t *testing.T, p core.ModelProvider) *fixture {
+func setup(t *testing.T, p core.ModelProvider, factories ...func(*artifact.Local) core.ToolExecutor) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	s, e := storemysql.Open(ctx, testutil.MySQLDSN(t))
@@ -60,13 +62,21 @@ func setup(t *testing.T, p core.ModelProvider) *fixture {
 	if e != nil {
 		t.Fatal(e)
 	}
-	r := agent.New(s, p, agent.Options{PollInterval: 10 * time.Millisecond, LeaseDuration: time.Second})
+	files, e := artifact.NewLocal(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	var tools core.ToolExecutor
+	if len(factories) > 0 {
+		tools = factories[0](files)
+	}
+	r := agent.New(s, p, agent.Options{Tools: tools, PollInterval: 10 * time.Millisecond, LeaseDuration: time.Second})
 	r.Start(ctx)
 	ln, e := net.Listen("tcp", "127.0.0.1:0")
 	if e != nil {
 		t.Fatal(e)
 	}
-	h := httpapi.New(s, r, resolver, cfg, server.WithListener(ln))
+	h := httpapi.NewWithArtifacts(s, r, resolver, cfg, files, server.WithListener(ln))
 	done := make(chan error, 1)
 	go func() { done <- h.Run() }()
 	t.Cleanup(func() {
@@ -82,7 +92,7 @@ func setup(t *testing.T, p core.ModelProvider) *fixture {
 			t.Error(e)
 		}
 	})
-	f := &fixture{"http://" + ln.Addr().String(), &http.Client{Timeout: 5 * time.Second}, s, r}
+	f := &fixture{"http://" + ln.Addr().String(), &http.Client{Timeout: 5 * time.Second}, s, r, files}
 	for until := time.Now().Add(3 * time.Second); ; {
 		res, e := f.client.Get(f.url + "/healthz")
 		if e == nil {

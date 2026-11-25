@@ -247,7 +247,18 @@ func (a *api) catalog(_ context.Context, c *app.RequestContext, p core.Principal
 	writeJSON(c, 200, core.Page[map[string]any]{Items: items})
 	return nil
 }
-func (a *api) info(_ context.Context, c *app.RequestContext, _ core.Principal) error {
-	writeJSON(c, 200, map[string]any{"api_version": "v1", "event_schema_version": 1, "features": []string{"conversations", "async_runs", "cancellation", "durable_events", "sse", "snapshot"}, "subject_types": []string{"application"}, "pagination": map[string]int{"default_limit": 20, "max_limit": 100}, "idempotency_retention": "until_explicit_cleanup", "limits": map[string]int{"request_bytes": 1 << 20, "text_bytes": 256 << 10, "max_active_runs": a.cfg.MaxActive}})
+func (a *api) info(_ context.Context, c *app.RequestContext, p core.Principal) error {
+	features := []string{"conversations", "async_runs", "cancellation", "durable_events", "sse", "snapshot"}
+	if a.artifacts != nil {
+		features = append(features, "artifacts")
+	}
+	for _, t := range a.cfg.Tenants {
+		if t.ID == p.TenantID && t.Execution != nil {
+			features = append(features, "tools", "cli", "scripts", "workspace_files")
+			break
+		}
+	}
+
+	writeJSON(c, 200, map[string]any{"api_version": "v1", "event_schema_version": 1, "features": features, "subject_types": []string{"application"}, "pagination": map[string]int{"default_limit": 20, "max_limit": 100}, "idempotency_retention": "until_explicit_cleanup", "limits": map[string]int{"request_bytes": 1 << 20, "text_bytes": 256 << 10, "max_active_runs": a.cfg.MaxActive}})
 	return nil
 }

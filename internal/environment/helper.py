@@ -80,7 +80,10 @@ try:
                 r['truncated']=r['truncated'] or size>VISIBLE
         finally:os.close(cwd_fd)
     elif name=='read_file':
-        data=read(a['path']);r['total_bytes']=len(data);r['stdout']=data[:VISIBLE].decode('utf-8','replace');r['truncated']=len(data)>VISIBLE
+        data=read(a['path']);
+        if len(data)>VISIBLE:
+            with open('/out/content','xb') as out:out.write(data)
+        r['total_bytes']=len(data);r['stdout']=data[:VISIBLE].decode('utf-8','replace');r['truncated']=len(data)>VISIBLE
         r['data']={'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data),'shown_bytes':min(VISIBLE,len(data))}
     elif name=='write_file':
         data=a['content'].encode();write(a['path'],data,a.get('expected_sha256'));r['data']={'sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data)}

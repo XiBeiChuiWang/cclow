@@ -101,3 +101,13 @@ CREATE TABLE IF NOT EXISTS tool_invocations (
  UNIQUE KEY batch_position (tenant_id,attempt_id,position),
  KEY pending_run_tools (tenant_id,run_id,state)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS artifacts (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ created_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY (tenant_id,id),
+ KEY artifact_list (tenant_id,created_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

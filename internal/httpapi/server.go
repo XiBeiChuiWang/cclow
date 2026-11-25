@@ -20,18 +20,22 @@ import (
 )
 
 type api struct {
-	store    core.Store
-	runtime  *agent.Runtime
-	resolver core.IdentityResolver
-	cfg      *config.Config
+	artifacts core.ArtifactStore
+	store     core.Store
+	runtime   *agent.Runtime
+	resolver  core.IdentityResolver
+	cfg       *config.Config
 }
 type endpoint func(context.Context, *app.RequestContext, core.Principal) error
 
 // Options let the host supply a listener without changing transport-independent core types.
 func New(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg *config.Config, opts ...hzconfig.Option) *server.Hertz {
+	return NewWithArtifacts(store, runtime, resolver, cfg, nil, opts...)
+}
+func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg *config.Config, artifacts core.ArtifactStore, opts ...hzconfig.Option) *server.Hertz {
 	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize(1 << 20), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
 	h := server.New(append(options, opts...)...)
-	a := &api{store, runtime, resolver, cfg}
+	a := &api{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts}
 	h.Use(func(ctx context.Context, c *app.RequestContext) {
 		id := string(c.Request.Header.Peek("X-Request-ID"))
 		if !safeToken(id, 128) {
@@ -56,6 +60,9 @@ func New(store core.Store, runtime *agent.Runtime, resolver *auth.Resolver, cfg 
 		c.Response.Header.SetContentType("application/json")
 		c.Response.SetBody(apicontract.OpenAPI)
 	})
+	h.GET("/v1/artifacts", a.wrap(a.listArtifacts))
+	h.GET("/v1/artifacts/:artifact_id", a.wrap(a.getArtifact))
+	h.GET("/v1/artifacts/:artifact_id/content", a.wrap(a.artifactContent))
 	h.GET("/v1/info", a.wrap(a.info))
 	h.GET("/v1/catalog/agents", a.wrap(a.catalog))
 	h.GET("/v1/catalog/agents/:agent_id", a.wrap(a.catalog))

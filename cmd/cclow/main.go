@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/XiBeiChuiWang/cclow/internal/agent"
+	"github.com/XiBeiChuiWang/cclow/internal/artifact"
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
@@ -56,10 +57,14 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	if e = store.Migrate(startup); e != nil {
 		return fmt.Errorf("database migration failed")
 	}
+	files, err := artifact.NewLocal(cfg.Environment.DataRoot)
+	if err != nil {
+		return fmt.Errorf("artifact storage setup failed")
+	}
 	var tools core.ToolExecutor
 	for _, tenant := range cfg.Tenants {
 		if tenant.Execution != nil {
-			docker, err := environment.NewDocker(environment.Options{DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket})
+			docker, err := environment.NewDocker(environment.Options{Artifacts: files, DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket})
 			if err != nil {
 				return fmt.Errorf("execution storage setup failed")
 			}
@@ -76,7 +81,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	if listener != nil {
 		opts = append(opts, server.WithListener(listener))
 	}
-	h := httpapi.New(store, runtime, resolver, cfg, opts...)
+	h := httpapi.NewWithArtifacts(store, runtime, resolver, cfg, files, opts...)
 	done := make(chan error, 1)
 	go func() { done <- h.Run() }()
 	select {

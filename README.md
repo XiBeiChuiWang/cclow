@@ -2,7 +2,7 @@
 
 Go + MySQL 的轻量多租户 Agent 服务核心。每个 AI 应用作为独立租户，使用 Hertz 提供接口，计算、持久状态与执行环境分开演进。
 
-目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。后续接入 CLI、文件与脚本、Skills、MCP、知识检索、飞书、Webhook 和 Cron。完整范围见[实现状态](docs/implementation-status.md)。
+目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。后续接入 Skills、上下文压缩、MCP、知识检索、飞书、Webhook 和 Cron。完整范围见[实现状态](docs/implementation-status.md)。
 
 ## 本地启动
 
@@ -34,6 +34,18 @@ curl http://127.0.0.1:8080/openapi.json
 
 SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conversation_id:seq`，可用 `Last-Event-ID` 恢复；瞬态 delta 没有 ID，最终消息通过快照对齐。部署反向代理时关闭 SSE 缓冲。
 
+## CLI、脚本和文件
+
+使用 `config.tools.example.json` 配置 Docker 执行。Docker Engine 必须支持 API v1.47，服务使用 Unix Socket 连接；模型和容器内脚本不能访问该 Socket。示例镜像提供 Shell 和 Python。业务 CLI 由你构建的派生镜像预装，再将镜像 digest 配置为 `execution.image`；框架不重新封装每个 CLI 子命令。
+
+模型可以调用 `write_file` 生成脚本、`shell` 执行、`read_file` 检查、`edit_file` 修正，以及 `publish_artifact` 发布结果。每个 Conversation 共享持久工作区，每个工具调用使用独立且稳定命名的容器。默认禁网、非 root、只读根文件系统；按需配置 `network: bridge` 或隔离网络供 CLI 访问业务服务。默认 UID/GID 取服务进程身份（root 宿主使用 UID 1000）；可显式设置与数据目录相符的非 root 身份。
+
+`execution.cli_env_refs` 将容器环境变量映射到专用的宿主环境变量引用，禁止引用平台、数据库和模型 Key。`cli_mounts` 将目标 `/cli/<名称>` 映射到 `data_root/cli/<SHA256(tenant_id)>/<相对路径>` 下的只读配置目录。不要把整个用户目录挂载到容器。CLI 负责自己的业务身份与审批；运行任意脚本的同租户 Agent 可能接触它所需的 CLI 凭证。
+
+产物通过 `/v1/artifacts` 查询、`/v1/artifacts/{id}/content` 鉴权下载，支持单段 Range。发布后修改原工作文件不会改变产物内容。文本输出截断时提供完整输出的产物引用，单个文件上限 20 MiB。容器、工作区和产物默认保留，暂不自动清理，运维需要监控磁盘并显式清理已核对的任务。
+
+若服务退出，运行中的容器继续独立存在；重启后收集原结果。无法核对任务，或者“已授权启动但尚不能确认是否启动”的窗口，会进入 `needs_attention` 并阻塞会话。当前不会自动重跑不确定的业务操作；明确处置 API 随配置管理批次提供。
+
 ## 开发与验证
 
 ```bash
@@ -42,6 +54,9 @@ make vet
 make build
 # 测试账号需要创建/删除专用测试数据库权限；每条测试生成新的随机库，只删除自己创建的库。
 export CCLOW_TEST_MYSQL_DSN='root:password@tcp(127.0.0.1:3306)/mysql?parseTime=true&loc=UTC'
+# 可选：真实容器集成测试，使用隔离的测试 Docker daemon。
+export CCLOW_TEST_DOCKER_SOCKET='/var/run/docker.sock'
+export CCLOW_TEST_EXECUTOR_IMAGE='python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b'
 make test-integration
 ```
 

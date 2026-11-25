@@ -25,10 +25,12 @@ import (
 )
 
 type Options struct {
+	Artifacts                 core.ArtifactStore
 	DataRoot, Socket, BaseURL string
 	Client                    *http.Client
 }
 type Docker struct {
+	artifacts  core.ArtifactStore
 	root, base string
 	client     *http.Client
 }
@@ -69,7 +71,7 @@ func NewDocker(o Options) (*Docker, error) {
 	if c == nil {
 		c = &http.Client{Timeout: 15 * time.Second}
 	}
-	return &Docker{root: root, base: strings.TrimRight(base, "/"), client: c}, nil
+	return &Docker{root: root, base: strings.TrimRight(base, "/"), client: c, artifacts: o.Artifacts}, nil
 }
 func scoped(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
@@ -345,6 +347,9 @@ func (d *Docker) collect(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 				if c.State.OOMKilled {
 					result.Stderr = "execution exceeded memory limit"
 				}
+			}
+			if e = d.importArtifacts(ctx, v, cfg, &result); e != nil {
+				return core.ToolResult{}, e
 			}
 			return result, nil
 		}
