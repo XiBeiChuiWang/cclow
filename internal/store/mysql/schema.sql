@@ -1,0 +1,90 @@
+CREATE TABLE IF NOT EXISTS conversations (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ binding_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ external_hash BINARY(32) NULL,
+ status VARCHAR(24) NOT NULL,
+ blocked BOOLEAN NOT NULL DEFAULT FALSE,
+ next_seq BIGINT NOT NULL DEFAULT 0,
+ active_run_id VARCHAR(96) NULL,
+ lease_owner VARCHAR(96) NULL,
+ lease_until DATETIME(6) NULL,
+ execution_epoch BIGINT NOT NULL DEFAULT 0,
+ created_at DATETIME(6) NOT NULL,
+ updated_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY (tenant_id,id),
+ UNIQUE KEY external_context (tenant_id,binding_id,external_hash),
+ KEY claim_scan (blocked,lease_until,updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS runs (
+ order_id BIGINT NOT NULL AUTO_INCREMENT,
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ status VARCHAR(24) NOT NULL,
+ admitted BOOLEAN NOT NULL DEFAULT FALSE,
+ cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
+ attempt_count INT NOT NULL DEFAULT 0,
+ created_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ config JSON NOT NULL,
+ PRIMARY KEY (order_id),
+ UNIQUE KEY run_identity (tenant_id,id),
+ KEY conversation_queue (tenant_id,conversation_id,status,order_id),
+ KEY tenant_runs (tenant_id,created_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS request_keys (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ subject_hash BINARY(32) NOT NULL,
+ operation VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ request_hash BINARY(32) NOT NULL,
+ payload_hash BINARY(32) NOT NULL,
+ response JSON NULL,
+ created_at DATETIME(6) NOT NULL,
+ PRIMARY KEY (tenant_id,subject_hash,operation,request_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS inbound_requests (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ binding_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ source_hash BINARY(32) NOT NULL,
+ payload_hash BINARY(32) NOT NULL,
+ run_id VARCHAR(96) NOT NULL,
+ PRIMARY KEY (tenant_id,binding_id,source_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS messages (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ seq BIGINT NOT NULL,
+ data JSON NOT NULL,
+ reasoning_content LONGTEXT NOT NULL,
+ PRIMARY KEY (tenant_id,conversation_id,seq),
+ UNIQUE KEY message_identity (tenant_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS session_events (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ seq BIGINT NOT NULL,
+ run_id VARCHAR(96) NULL,
+ event_type VARCHAR(64) NOT NULL,
+ occurred_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY (tenant_id,conversation_id,seq)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS model_attempts (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ message_id VARCHAR(96) NOT NULL,
+ attempt_number INT NOT NULL,
+ status VARCHAR(24) NOT NULL,
+ started_at DATETIME(6) NOT NULL,
+ finished_at DATETIME(6) NULL,
+ request_json JSON NOT NULL,
+ response_json JSON NULL,
+ error_json JSON NULL,
+ PRIMARY KEY (tenant_id,id),
+ UNIQUE KEY run_attempt (tenant_id,run_id,attempt_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
