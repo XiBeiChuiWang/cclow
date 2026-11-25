@@ -37,6 +37,7 @@ type ModelConfig struct {
 }
 
 type AgentConfig struct {
+	Skills        []SkillPackage   `json:"skills,omitempty"`
 	Execution     *ExecutionConfig `json:"execution,omitempty"`
 	TenantID      string           `json:"tenant_id"`
 	AgentID       string           `json:"agent_id"`

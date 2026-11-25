@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,5 +84,42 @@ func TestExecutionPolicyRejectsUnsafeSecretsAndResources(t *testing.T) {
 		if _, e := load(t, body); e == nil {
 			t.Fatal("unsafe execution policy accepted", body)
 		}
+	}
+}
+
+func TestSkillSelectionIsPinnedDuringConfigurationResolve(t *testing.T) {
+	dir := t.TempDir()
+	if e := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: reports\ndescription: reports method\n---\noriginal"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	var doc map[string]any
+	if e := json.Unmarshal([]byte(valid), &doc); e != nil {
+		t.Fatal(e)
+	}
+	doc["environment"] = map[string]string{"data_root": t.TempDir()}
+	tenant := doc["tenants"].([]any)[0].(map[string]any)
+	tenant["skills"] = []any{map[string]string{"path": dir}}
+	raw, _ := json.Marshal(doc)
+	cfg, e := load(t, string(raw))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = cfg.Resolve("tenant_a", "binding_a", ""); e == nil {
+		t.Fatal("unprepared skill configuration resolved")
+	}
+	if e = cfg.PrepareSkills(); e != nil {
+		t.Fatal(e)
+	}
+	old, e := cfg.Resolve("tenant_a", "binding_a", "")
+	if e != nil || len(old.Skills) != 1 {
+		t.Fatal(old, e)
+	}
+	os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: reports\ndescription: reports method\n---\nupdated"), 0600)
+	if e = cfg.PrepareSkills(); e != nil {
+		t.Fatal(e)
+	}
+	next, e := cfg.Resolve("tenant_a", "binding_a", "")
+	if e != nil || next.Skills[0].Version == old.Skills[0].Version || next.Version == old.Version {
+		t.Fatal("new Run did not receive new Skill version", next, e)
 	}
 }

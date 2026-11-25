@@ -19,7 +19,9 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/environment"
 	"github.com/XiBeiChuiWang/cclow/internal/httpapi"
 	"github.com/XiBeiChuiWang/cclow/internal/model"
+	"github.com/XiBeiChuiWang/cclow/internal/skills"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
+	toolrouter "github.com/XiBeiChuiWang/cclow/internal/tools"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	hzconfig "github.com/cloudwego/hertz/pkg/common/config"
 )
@@ -38,6 +40,9 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	cfg, e := config.Load(path)
 	if e != nil {
 		return e
+	}
+	if e = cfg.PrepareSkills(); e != nil {
+		return fmt.Errorf("Skill snapshot preparation failed: %w", e)
 	}
 	resolver, e := auth.New(cfg.AccessKeys)
 	if e != nil {
@@ -75,7 +80,25 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 			break
 		}
 	}
-	runtime := agent.New(store, model.New(nil), agent.Options{Tools: tools, MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
+	registry, err := skills.NewRegistry(cfg.Environment.DataRoot)
+	if err != nil {
+		return fmt.Errorf("Skill registry setup failed")
+	}
+	router := toolrouter.New(tools, registry)
+	for _, tenant := range cfg.Tenants {
+		for _, binding := range tenant.Bindings {
+			for _, id := range append([]string{binding.AgentID}, binding.AllowedAgentIDs...) {
+				resolved, err := cfg.Resolve(tenant.ID, binding.ID, id)
+				if err != nil {
+					return err
+				}
+				if err = router.Validate(resolved); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	runtime := agent.New(store, model.New(nil), agent.Options{Tools: router, MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
 	runtime.Start(ctx)
 	var opts []hzconfig.Option
 	if listener != nil {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/skills"
 )
 
 type Options struct {
@@ -211,8 +212,12 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 			return
 		}
 		request := core.ModelRequest{Config: claim.Config.Model, Messages: []core.ModelMessage{}}
-		if claim.Config.SystemPrompt != "" {
-			request.Messages = append(request.Messages, core.ModelMessage{Role: "system", Content: claim.Config.SystemPrompt})
+		system := claim.Config.SystemPrompt
+		if index := skills.Index(claim.Config.Skills); index != "" {
+			system += "\n\n" + index
+		}
+		if system != "" {
+			request.Messages = append(request.Messages, core.ModelMessage{Role: "system", Content: system})
 		}
 		for _, m := range history {
 			request.Messages = append(request.Messages, core.ModelMessage{Role: m.Role, Content: core.Input{Content: m.Content}.Text(), ReasoningContent: m.ReasoningContent, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID})

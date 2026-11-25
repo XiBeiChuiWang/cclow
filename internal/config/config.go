@@ -25,12 +25,13 @@ type Database struct {
 	DSNEnv string `json:"dsn_env"`
 }
 type Agent struct {
-	ID             string `json:"id"`
-	ModelProfileID string `json:"model_profile_id"`
-	SystemPrompt   string `json:"system_prompt"`
-	MaxSteps       int    `json:"max_steps,omitempty"`
-	MaxAttempts    int    `json:"max_attempts,omitempty"`
-	MaxRunSeconds  int    `json:"max_run_seconds,omitempty"`
+	SkillNames     []string `json:"skill_names,omitempty"`
+	ID             string   `json:"id"`
+	ModelProfileID string   `json:"model_profile_id"`
+	SystemPrompt   string   `json:"system_prompt"`
+	MaxSteps       int      `json:"max_steps,omitempty"`
+	MaxAttempts    int      `json:"max_attempts,omitempty"`
+	MaxRunSeconds  int      `json:"max_run_seconds,omitempty"`
 }
 type Binding struct {
 	ID              string   `json:"id"`
@@ -39,20 +40,24 @@ type Binding struct {
 	AllowedAgentIDs []string `json:"allowed_agent_ids,omitempty"`
 }
 type Tenant struct {
-	Execution *core.ExecutionConfig `json:"execution,omitempty"`
-	ID        string                `json:"id"`
-	Models    []core.ModelConfig    `json:"models"`
-	Agents    []Agent               `json:"agents"`
-	Bindings  []Binding             `json:"bindings"`
+	Skills        []core.SkillSource    `json:"skills,omitempty"`
+	SkillPackages []core.SkillPackage   `json:"-"`
+	Execution     *core.ExecutionConfig `json:"execution,omitempty"`
+	ID            string                `json:"id"`
+	Models        []core.ModelConfig    `json:"models"`
+	Agents        []Agent               `json:"agents"`
+	Bindings      []Binding             `json:"bindings"`
 }
 type Config struct {
-	Environment Environment `json:"environment,omitempty"`
-	Listen      string      `json:"listen,omitempty"`
-	Database    Database    `json:"database"`
-	MaxActive   int         `json:"max_active,omitempty"`
-	PollMillis  int         `json:"poll_millis,omitempty"`
-	Tenants     []Tenant    `json:"tenants"`
-	AccessKeys  []AccessKey `json:"access_keys"`
+	BuiltinSkills  []core.SkillSource `json:"builtin_skills,omitempty"`
+	skillsPrepared bool
+	Environment    Environment `json:"environment,omitempty"`
+	Listen         string      `json:"listen,omitempty"`
+	Database       Database    `json:"database"`
+	MaxActive      int         `json:"max_active,omitempty"`
+	PollMillis     int         `json:"poll_millis,omitempty"`
+	Tenants        []Tenant    `json:"tenants"`
+	AccessKeys     []AccessKey `json:"access_keys"`
 }
 
 func Load(path string) (*Config, error) {
@@ -242,7 +247,11 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 					if m.ID != a.ModelProfileID {
 						continue
 					}
-					resolved := core.AgentConfig{Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
+					packages, e := c.resolveSkills(t, a)
+					if e != nil {
+						return core.AgentConfig{}, e
+					}
+					resolved := core.AgentConfig{Skills: packages, Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
 					raw, _ := json.Marshal(resolved)
 					sum := sha256.Sum256(raw)
 					resolved.Version = hex.EncodeToString(sum[:])
