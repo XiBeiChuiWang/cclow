@@ -198,7 +198,6 @@ InputEnvelope 可保留外部用户 ID、群 ID、话题根标识和渠道元数
 | subject_type | application、user、platform；首版租户凭证使用 application，user 为后续能力 |
 | subject_id | 租户范围内稳定的调用主体标识，与 subject_type 一起识别主体，不随凭证轮换改变 |
 | user_id | 可选的统一用户 ID；应用身份为空，用户认证接入后由可信认证适配器填入 |
-| credential_id | 当前 Key 或 Token 的追踪标识，只用于凭证管理和审计，不充当用户或稳定主体 ID |
 | scopes / resource_constraints | 凭证用途与允许的 Agent、绑定等范围，仍受租户和平台限制 |
 
 IdentityResolver 从凭证或受信渠道解析 Principal，Authorizer 接收 Principal、操作与资源；应用服务统一使用该身份执行读写。Conversation 保存 created_by_subject 与可选 created_by_user_id；Run、维护操作和处置记录保存 initiated_by_subject 与可选 initiated_by_user_id，均由宿主写入，不能从普通 metadata 复制。
@@ -770,7 +769,7 @@ P 首次由部署配置注入；平台通过管理 API 发放 T / A。凭证撤�
 
 应用凭证的资源约束必须落实在查询、下载和事件订阅中；不能只检查 tenant_id。A 是否可以读取该应用所有会话由其可信接入边界决定；最终用户之间的隔离由应用或未来 Authorizer 提供，不能把 external_user_id 当作已认证身份。
 
-所有凭证统一解析为第 5.5 章的 Principal，包含 tenant_id、subject_type、subject_id、可选 user_id、credential_id 和资源范围。首版 UserID 为空，后续用户认证直接复用该结构；不允许调用方通过 X-User-ID 或请求正文自报用户。幂等的调用主体使用稳定的 subject_type 与 subject_id，凭证轮换不改变主体；认证层与渠道适配器负责将可信外部用户映射到统一身份。
+所有凭证统一解析为第 5.5 章的 Principal，包含 tenant_id、subject_type、subject_id、可选 user_id 和资源范围。subject_type 区分服务／应用身份与个人身份；首版 UserID 为空，后续用户认证直接复用该结构。Key 编号仅由认证模块内部维护，用于撤销、轮换和审计，不进入 Principal，也不传入 Agent Loop。不允许调用方通过 X-User-ID 或请求正文自报用户。幂等的调用主体使用稳定的 subject_type 与 subject_id，凭证轮换不改变主体；认证层与渠道适配器负责将可信外部用户映射到统一身份。
 
 ### 18.3 全局 HTTP 与数据约定
 
