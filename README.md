@@ -2,7 +2,7 @@
 
 Go + MySQL 的轻量多租户 Agent 服务核心。每个 AI 应用作为独立租户，使用 Hertz 提供接口，计算、持久状态与执行环境分开演进。
 
-目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；已支持本地/远程 MCP 与外部知识检索；后续接入飞书、Webhook 和 Cron。完整范围见[实现状态](docs/implementation-status.md)。
+目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；已支持本地/远程 MCP 与外部知识检索；已支持飞书 / Webhook 和可靠结果投递；后续接入 Cron 与配置管理。完整范围见[实现状态](docs/implementation-status.md)。
 
 ## 本地启动
 
@@ -77,6 +77,28 @@ SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conv
 ```
 
 每条命中必须有授权 `source_id` 和 `document_id`。`hits: []` 表示没有依据；命中但 snippet 为空与服务失败分别保留。单条片段最多 16 KiB，响应最多 2 MiB，拒绝越范围来源；不跟随重定向传递凭证。这里只维护接入，不做文档入库、向量索引或相关度保证。
+
+## 渠道与可靠投递
+
+`config.channels.example.json` 包含通用 Webhook 和飞书配置。公开入站绑定 ID 在全平台唯一，普通 API 绑定仍按租户命名。绑定固定租户和 Agent；输入不能指定其他租户、模型、工具或任意回调 URL。网页继续使用 API Conversation 与 SSE。
+
+通用入站为 `POST /ingress/v1/webhooks/{binding_id}/events`，原始 JSON：
+
+```json
+{"source_request_id":"event-1","conversation_key":"chat-1","input":{"content":[{"type":"text","text":"请回答问题"}]}}
+```
+
+发送 `X-Cclow-Event-Id`（与 source_request_id 相同）、`X-Cclow-Timestamp`（Unix 秒）、`X-Cclow-Key-Id` 和 `X-Cclow-Signature`。签名为 `v1=` 加 HMAC-SHA256 十六进制摘要，计算字节为 `timestamp + "." + event_id + "." + raw_body`；默认时间容差 300 秒。每个绑定配置专用签名环境变量引用，可登记多个 Key ID 轮换。验证后可靠保存输入与 Run 才返回 `202`；重复事件返回原 Run，同 ID 不同内容返回冲突。
+
+飞书回调地址为 `POST /ingress/v1/feishu/{binding_id}/events`。首版接企业自建应用机器人文本消息，需要在飞书侧开启机器人、订阅 `im.message.receive_v1`、授权接收所需消息范围及发送/回复消息，并发布安装应用。配置 App ID、App Secret、Verification Token、可选 Encrypt Key 与 Bot Open ID；示例保留固定 tenant_key 检查。默认群聊仅回应明确 @ 当前机器人，`group_policy: all` 才处理订阅到的全部用户文本。机器人消息被忽略，防止互相循环。
+
+飞书遵守其 challenge、AES-256-CBC 和签名协议；明文事件和 challenge 核对 Token，加密事件核对原始请求签名。私聊按 chat_id，群聊按 chat_id；群内有明确 thread_id 时独立建上下文，普通 root_id 回复不拆成话题。以 message_id 作为语义输入身份，信封 Event ID 变化不会再次执行同一条消息。飞书身份只作为渠道来源，当前不转成已登录个人用户。首版处理 text 消息，文件使用标准输入文件生命周期接入。
+
+任务进入成功、失败、取消或待处置状态时，在同一事务写入独立 Delivery。入站飞书默认回复原消息；可配置 default_chat_id 供无原消息的计划/手动任务发送。长文本按最多 10,000 UTF-8 字节分段，保持字符完整，每段成功才推进持久游标。重启从未确认段继续，同段使用相同 UUID；[飞书回复 API](https://open.feishu.cn/document/server-docs/im-v1/message/reply) 的 UUID 去重窗口为一小时，整体仍按至少一次投递设计。
+
+出站 Webhook 通过预登记 `webhook_endpoints` 配置，绑定的 allowed_output_ids 限制目标，default_output_id 可指定默认目标。普通 API Run 可传获准的 delivery_endpoint_id，不接收 callback_url。出站事件含 schema_version、event_id、type、occurred_at、tenant_id、conversation_id、run_id 和结果 data，并使用同套 HMAC Header。重试保留事件 ID 和载荷，更新签名时间戳；接收方按 event_id 去重。2xx 成功；网络错误、408、429、5xx 有限退避，Retry-After 最多 300 秒；不跟随重定向。
+
+通过 `/v1/deliveries`、`/{id}`、`/{id}/attempts` 查看状态和安全的发送历史。`POST /v1/deliveries/{id}/redeliveries` 返回 Operation，重发原事件，不重跑模型。正在发送/排队时不能并发重投；已停用或退役目标会 blocked。连续失败或反复进程中断会耗尽预算并保留 failed 记录，成功的分段会重置连续失败次数。失败投递不改变已完成 Run 的结果。当前每个服务进程一个发送者，HTTP 最长 15 秒，发送租约 30 秒。
 
 ## 开发与验证
 

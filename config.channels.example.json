@@ -66,6 +66,21 @@
             "result"
           ],
           "default_output_id": "result"
+        },
+        {
+          "id": "docs-feishu",
+          "kind": "feishu",
+          "agent_id": "assistant",
+          "feishu": {
+            "app_id": "cli_replace_with_app_id",
+            "app_secret_env": "FEISHU_APP_SECRET",
+            "verification_token_env": "FEISHU_VERIFICATION_TOKEN",
+            "encrypt_key_env": "FEISHU_ENCRYPT_KEY",
+            "tenant_key": "replace-with-feishu-tenant-key",
+            "bot_open_id": "ou_replace_with_bot_open_id",
+            "group_policy": "mentions",
+            "api_base": "https://open.feishu.cn"
+          }
         }
       ],
       "execution": {

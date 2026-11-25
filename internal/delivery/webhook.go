@@ -9,10 +9,15 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 )
 
-type Sender struct{ client *http.Client }
+type Sender struct {
+	client *http.Client
+	mu     sync.Mutex
+	tokens map[string]feishuToken
+}
 
 func NewSender(client *http.Client) *Sender {
 	c := http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxIdleConns: 32, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 10 * time.Second}}
@@ -21,7 +26,7 @@ func NewSender(client *http.Client) *Sender {
 	}
 	c.Timeout = 15 * time.Second
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Sender{&c}
+	return &Sender{client: &c, tokens: map[string]feishuToken{}}
 }
 func RetryAfter(value string, at time.Time) time.Duration {
 	if seconds, e := strconv.ParseInt(value, 10, 64); e == nil {
@@ -83,7 +88,4 @@ func (s *Sender) Send(ctx context.Context, claim core.DeliveryClaim) (core.Deliv
 		out.Error = deliveryError("DELIVERY_REJECTED", "receiver rejected the outcome event", false)
 	}
 	return out, nil
-}
-func (s *Sender) feishu(context.Context, core.DeliveryClaim) (core.DeliveryOutcome, error) {
-	return core.DeliveryOutcome{Status: "failed", Error: deliveryError("CHANNEL_UNAVAILABLE", "Feishu sender is not initialized", false)}, nil
 }

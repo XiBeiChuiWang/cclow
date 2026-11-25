@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "cclow runtime API",
-    "version": "0.4.0",
-    "description": "Persistent multi-tenant Agent runtime with isolated execution, Skills, bounded context, tenant-scoped MCP and external retrieval. Extension configuration APIs and channels are implemented in later batches."
+    "version": "0.5.0",
+    "description": "Durable multi-tenant Agent runtime, isolated execution, MCP/retrieval, signed channel ingress and independent reliable outcome delivery. Cron/configuration/input-file APIs are next."
   },
   "servers": [
     {
@@ -1775,6 +1775,103 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 9457 problem",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ingress/v1/feishu/{binding_id}/events": {
+      "post": {
+        "summary": "Receive Feishu verification challenges and authenticated v2 events",
+        "operationId": "post__ingress_v1_feishu_binding_id_events",
+        "security": [],
+        "description": "Feishu protocol, not the standard Webhook envelope. Binding fixes tenant, app and Agent. Signed encrypted events use raw body verification; plaintext/challenge requires Verification Token. Message identity deduplicates input; explicit thread_id isolates topics.",
+        "parameters": [
+          {
+            "name": "binding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Lark-Request-Timestamp",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Lark-Request-Nonce",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Lark-Signature",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified challenge or durably accepted/ignored event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "challenge": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "challenge"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
                 }
               }
             }

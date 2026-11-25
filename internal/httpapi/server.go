@@ -63,6 +63,7 @@ func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.R
 		c.Response.SetBody(apicontract.OpenAPI)
 	})
 	h.POST("/ingress/v1/webhooks/:binding_id/events", a.webhookIngress)
+	h.POST("/ingress/v1/feishu/:binding_id/events", a.feishuIngress)
 	h.GET("/v1/artifacts", a.wrap(a.listArtifacts))
 	h.GET("/v1/artifacts/:artifact_id", a.wrap(a.getArtifact))
 	h.GET("/v1/artifacts/:artifact_id/content", a.wrap(a.artifactContent))
