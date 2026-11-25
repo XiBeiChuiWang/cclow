@@ -179,7 +179,7 @@ firing、Run 和下一触发点同事务提交，同一 scheduled_for 唯一；�
 
 资源检查使用 `POST /v1/config/{collection}/{id}/checks`，支持 model-profiles、environments、mcp-servers、knowledge-sources、channel-bindings；Skill 使用 `/refreshes`。携带幂等键与 `{}`，返回可查询、可取消的 Operation。模型是最小推理（可传 `{"probe":"tool_call"}` 观察工具调用能力，不执行该工具）；环境是去除 CLI 凭证和挂载的固定容器探测；MCP 只握手和发现；知识源只读检索，最多一条；飞书只获取 token；Webhook 只检查配置/凭证。检查中断最多恢复三次，可能重复模型计费，不会调用业务工具。普通失败不自动重试业务操作。MCP `/tools` 只读最近成功发现的缓存，标明版本、时间与 stale；先显式发起检查。
 
-`limits` 配置全局活跃 Run、排队 Run、输入文件、计划、检查队列和环境 CPU/内存/PID/时长上限。默认全局 20 个活跃 Run、1000 个排队 Run、1024 个 ready 输入文件、100 个计划、100 个未结束检查和 2 个活跃检查。MySQL 事务让多个进程共享容量；每个进程的 `max_active` 只是本地工作池大小。P 可通过租户 PATCH 设置更低的限额，T 无权提高；`/v1/info.runtime_limits` 返回生效值。达到接收上限返回 429 和 Retry-After；相同幂等请求仍返回原结果。`min_interval_seconds` 限制 interval 计划的最小间隔。停用租户或 Binding 与任务取消意图一起提交；已发生的外部业务操作由 CLI 核对，未知结果仍需显式处置。
+`limits` 配置全局活跃 Run、排队 Run、输入文件、计划、检查队列和环境 CPU/内存/PID/时长上限。默认全局 20 个活跃 Run、1000 个排队 Run、1024 个 ready/uploading 输入文件、100 个计划、100 个未结束检查和 2 个活跃检查。MySQL 事务让多个进程共享容量；每个进程的 `max_active` 只是本地工作池大小。P 可通过租户 PATCH 设置更低的限额，T 无权提高；`/v1/info.runtime_limits` 返回生效值。达到接收上限返回 429 和 Retry-After；相同幂等请求仍返回原结果。`min_interval_seconds` 限制 interval 计划的最小间隔。停用租户或 Binding 与任务取消意图一起提交；已发生的外部业务操作由 CLI 核对，未知结果仍需显式处置。
 
 `cors_origins` 可配置精确的 HTTP(S) Origin 白名单，不支持通配符和 Cookie 身份。网页应用建议由自己的 BFF 持有应用 Key，浏览器只连接 BFF。`/metrics` 需要平台用途凭证，仅输出无租户标签的 Run、投递和检查状态数量；健康、就绪返回最小状态。实现自己的 `core.IdentityResolver` 可注入身份映射；不实现用途扩展时默认只能访问应用运行接口。
 

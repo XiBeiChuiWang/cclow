@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
+	"net/http"
 )
 
 func (a *api) registerFiles(h *server.Hertz) {
@@ -101,14 +102,21 @@ func (a *api) uploadInput(ctx context.Context, c *app.RequestContext, p core.Pri
 		return core.Invalid("BINDING_REQUIRED", "agent_id requires binding_id")
 	}
 	id := "file_" + hash([]byte(p.TenantID + "\x00" + p.SubjectType + "\x00" + p.SubjectID + "\x00" + key))[:32]
-	stored, e := a.artifacts.Put(ctx, core.Artifact{TenantID: p.TenantID, ConversationID: "input-files", RunID: id, InvocationID: id, Kind: "input", Filename: name}, bytes.NewReader(content))
+
+	file, replayed, e := a.control.Store.ReserveInputFile(ctx, p, core.InputFile{ID: id, Filename: artifact.CleanFilename(name), MediaType: http.DetectContentType(content), Size: int64(len(content)), SHA256: hash(content), BindingID: binding, AgentID: agent}, key)
 	if e != nil {
 		return e
 	}
-	file, replayed, e := a.control.Store.RegisterInputFile(ctx, p, core.InputFile{ID: id, Filename: stored.Filename, MediaType: stored.MediaType, Size: stored.Size, SHA256: stored.SHA256, ContentID: stored.ID, BindingID: binding, AgentID: agent}, key)
-	if e != nil {
-		return e
+	c.Response.Header.Set("Location", "/v1/files/"+file.ID)
+	if file.State != "ready" {
+		file, e = a.control.Store.FinishInputUpload(ctx, p, file.ID, key, func(call context.Context) (core.Artifact, error) {
+			return a.artifacts.Put(call, core.Artifact{TenantID: p.TenantID, ConversationID: "input-files", RunID: id, InvocationID: id, Kind: "input", Filename: name}, bytes.NewReader(content))
+		})
+		if e != nil {
+			return e
+		}
 	}
+
 	replay(c, replayed)
 	c.Response.Header.Set("Location", "/v1/files/"+file.ID)
 	writeJSON(c, 201, file)
@@ -163,6 +171,9 @@ func (a *api) inputContent(ctx context.Context, c *app.RequestContext, p core.Pr
 	file, e := a.control.Store.GetInputFile(ctx, p, c.Param("file_id"), tenantFileAccess(c, p))
 	if e != nil {
 		return e
+	}
+	if file.State != "ready" {
+		return core.Conflict("FILE_NOT_READY", "upload has not finished; retry the original upload")
 	}
 	if a.artifacts == nil {
 		return &core.Error{Code: "FILE_STORAGE_UNAVAILABLE", Message: "file storage unavailable", HTTPStatus: 503}

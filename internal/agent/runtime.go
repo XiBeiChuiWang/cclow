@@ -175,6 +175,15 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 		if inputs, ok := r.store.(core.InputFileProvider); ok {
 			refs, e := inputs.InputFilesForRun(r.ctx, claim.Lease)
 			if e != nil {
+				if core.AsError(e).Code == "FILE_REFERENCE_LIMIT" {
+					if settleErr := r.settleTools(ctx, claim, func() bool { return true }, func() bool { return guardFailed.Load() }); settleErr != nil {
+						if core.AsError(settleErr).Code == "EXECUTION_UNKNOWN" {
+							finish("needs_attention", core.AsError(settleErr))
+						}
+						return
+					}
+					finish("failed", core.AsError(e))
+				}
 				return
 			}
 			claim.Config.InputFiles = refs

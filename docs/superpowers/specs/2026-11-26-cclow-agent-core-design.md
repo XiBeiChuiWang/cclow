@@ -1236,6 +1236,8 @@ PATCH 使用 application/merge-patch+json、当前 ETag 的 If-Match 和 Idempot
 
 输入文件使用 `POST /v1/files` multipart 的 file 字段，最多 20 MiB。可以附 binding_id / agent_id 共享到对应作用域；否则只对上传主体和租户管理者可见。Run 输入中加入 `{"type":"file_ref","file_id":"file_..."}`。模型看到逻辑引用，不会自动把整个文件塞进上下文；工具在只读 `/inputs/{file_id}` 挂载读取，或使用 read_file 的 inputs/{file_id}。任务中动态生成的脚本直接写工作区，不需要提前上传。
 
+上传先持久预留额度，再发布字节并标记 ready；被 429 拒绝的上传不会发布文件。若存储写入或确认中断，uploading 预留仍占额度，并出现在文件列表中；可携带相同幂等键、文件名和字节重传，也可明确删除预留。uploading 文件不能用于 Run 或下载，读取内容返回 409。每个会话累计计算已接纳历史和排队输入，最多 128 个不同文件；取消尚未接纳的排队任务会释放这部分会话额度。
+
 文件在已被 Run 或未退休的计划引用时不能删除。产物是独立的不可变副本，通过 `/v1/artifacts/{id}/content` 鉴权下载，支持单段 Range。文件、输出日志、工作区和执行容器暂不自动清理；删除未引用的文件只是删除公开元数据，底层 blob 需要受控清理。
 
 ### 21.6 CLI、Skill、MCP 和知识检索
@@ -1288,7 +1290,7 @@ independent 每次独立上下文，existing 指向既有会话并进入其队�
 
 资源 checks / Skill refresh 使用独立持久 Operation，不创建聊天 Run。检查可取消，租约过期最多恢复三次；模型连通检查可能重复计费。环境检查去掉 CLI 挂载/秘密并执行固定最小探测；它不证明真实 CLI 已安装且业务授权可用。知识检查只读检索一条，飞书只拿 token，Webhook 只校验配置，不向聊天发送测试消息。
 
-全局容量由 MySQL 事务协调：默认 20 个活跃 Run、1000 个 queued Run、1024 个 ready 输入文件、100 个未退休计划、100 个未结束检查和 2 个活跃检查。租户继承平台限制，P 可收紧。`max_active` 只控制本进程工作池，不能突破数据库中的共享上限。429 带 Retry-After；已成功接收的幂等重试不因队列后来满了而失败。环境默认天花板为 4096 MiB、8000 mCPU、512 PID、86400 秒，可收紧。`min_interval_seconds` 只限制 interval；Cron 维持日历语义。
+全局容量由 MySQL 事务协调：默认 20 个活跃 Run、1000 个 queued Run、1024 个 ready/uploading 输入文件、100 个未退休计划、100 个未结束检查和 2 个活跃检查。租户继承平台限制，P 可收紧。`max_active` 只控制本进程工作池，不能突破数据库中的共享上限。429 带 Retry-After；已成功接收的幂等重试不因队列后来满了而失败。环境默认天花板为 4096 MiB、8000 mCPU、512 PID、86400 秒，可收紧。`min_interval_seconds` 只限制 interval；Cron 维持日历语义。
 
 可按 `deploy/cclow.service` 部署 Linux 二进制。建立专用服务用户、数据目录和 Docker socket 访问权限，数据目录必须在 Docker Engine 同一主机且路径一致；远端 Docker daemon 不能直接使用本机目录挂载。镜像需要 Python3 和自己的 CLI，部署时提前拉取摘要固定镜像。多进程使用相同 MySQL、主密钥、配置引用及可访问的执行数据根目录；这仍是一个小规模共享执行环境方案，不是跨机器容器调度器。
 

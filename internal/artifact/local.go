@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 )
@@ -58,13 +59,8 @@ func (s *Local) Put(ctx context.Context, v core.Artifact, input io.Reader) (core
 		return v, e
 	}
 	v.ID = artifactID(v)
-	v.Filename = filepath.Base(strings.ReplaceAll(v.Filename, "\\", "/"))
-	if v.Filename == "." || v.Filename == "/" || v.Filename == "" || strings.ContainsAny(v.Filename, "\x00\r\n") {
-		v.Filename = "output.bin"
-	}
-	if len(v.Filename) > 200 {
-		v.Filename = v.Filename[:200]
-	}
+	v.Filename = CleanFilename(v.Filename)
+
 	temp, e := os.CreateTemp(s.root, ".import-")
 	if e != nil {
 		return v, e
@@ -135,4 +131,19 @@ func (s *Local) Open(ctx context.Context, id string) (core.ReadSeekCloser, error
 		return nil, fmt.Errorf("artifact is not a regular file")
 	}
 	return f, nil
+}
+
+func CleanFilename(name string) string {
+	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	if name == "." || name == "/" || name == "" || strings.ContainsAny(name, "\x00\r\n") {
+		name = "output.bin"
+	}
+	name = strings.ToValidUTF8(name, "_")
+	if len(name) > 200 {
+		name = name[:200]
+		for !utf8.ValidString(name) {
+			name = name[:len(name)-1]
+		}
+	}
+	return name
 }

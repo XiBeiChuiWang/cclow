@@ -31,12 +31,13 @@ func (p provider) Generate(c context.Context, q core.ModelRequest, f func(core.D
 }
 
 type fixture struct {
-	cfg     *config.Config
-	url     string
-	client  *http.Client
-	store   *storemysql.Store
-	runtime *agent.Runtime
-	files   *artifact.Local
+	cfg          *config.Config
+	url          string
+	client       *http.Client
+	store        *storemysql.Store
+	runtime      *agent.Runtime
+	files        *artifact.Local
+	artifactRoot string
 }
 
 func setup(t *testing.T, p core.ModelProvider, factories ...func(*artifact.Local) core.ToolExecutor) *fixture {
@@ -69,7 +70,8 @@ func setupConfigured(t *testing.T, p core.ModelProvider, mutate func(*config.Con
 	if e != nil {
 		t.Fatal(e)
 	}
-	files, e := artifact.NewLocal(t.TempDir())
+	artifactRoot := t.TempDir()
+	files, e := artifact.NewLocal(artifactRoot)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -99,7 +101,7 @@ func setupConfigured(t *testing.T, p core.ModelProvider, mutate func(*config.Con
 			t.Error(e)
 		}
 	})
-	f := &fixture{cfg: cfg, url: "http://" + ln.Addr().String(), client: &http.Client{Timeout: 5 * time.Second}, store: s, runtime: r, files: files}
+	f := &fixture{cfg: cfg, url: "http://" + ln.Addr().String(), client: &http.Client{Timeout: 5 * time.Second}, store: s, runtime: r, files: files, artifactRoot: artifactRoot}
 	for until := time.Now().Add(3 * time.Second); ; {
 		res, e := f.client.Get(f.url + "/healthz")
 		if e == nil {

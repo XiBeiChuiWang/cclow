@@ -2,11 +2,16 @@ package httpapi_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
+	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -122,4 +127,55 @@ func TestControlSecretRotationAndKeyRevocation(t *testing.T) {
 	expect(t, res, b, 401)
 	res, b = f.request(t, "POST", "/v1/config/skills", "key-a", "escape-skill", `{"id":"escape","path":"/etc"}`)
 	expect(t, res, b, 400)
+}
+
+func TestSkillPatchReplaySurvivesLaterPathChanges(t *testing.T) {
+	root, e := filepath.EvalSymlinks(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	makeSkill := func(path string) {
+		t.Helper()
+		os.MkdirAll(path, 0700)
+		if e := os.WriteFile(filepath.Join(path, "SKILL.md"), []byte("---\nname: example\ndescription: skill\n---\nRead docs."), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	makeSkill(filepath.Join(root, "original"))
+	sum := sha256.Sum256([]byte("a"))
+	managed := filepath.Join(root, "tenant-resources", hex.EncodeToString(sum[:]))
+	makeSkill(filepath.Join(managed, "b"))
+	makeSkill(filepath.Join(managed, "c"))
+	f := setupConfigured(t, provider(answer), func(c *config.Config) {
+		c.Environment.DataRoot = root
+		c.Tenants[0].Skills = []core.SkillSource{{Alias: "example", Path: filepath.Join(root, "original")}}
+	})
+	res, b := f.request(t, "GET", "/v1/config/skills/example", "key-a", "", "")
+	expect(t, res, b, 200)
+	patch := func(path, key, tag string) (*http.Response, []byte) {
+		req, _ := http.NewRequest("PATCH", f.url+"/v1/config/skills/example", strings.NewReader(`{"path":"`+path+`"}`))
+		req.Header.Set("Authorization", "Bearer key-a")
+		req.Header.Set("Idempotency-Key", key)
+		req.Header.Set("If-Match", tag)
+		req.Header.Set("Content-Type", "application/merge-patch+json")
+		resp, e := f.client.Do(req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp, raw
+	}
+	firstTag := res.Header.Get("ETag")
+	res, b = patch("b", "patch-b", firstTag)
+	expect(t, res, b, 200)
+	firstResponse := string(b)
+	res, b = patch("c", "patch-c", res.Header.Get("ETag"))
+	expect(t, res, b, 200)
+	os.RemoveAll(filepath.Join(managed, "b"))
+	res, b = patch("b", "patch-b", firstTag)
+	expect(t, res, b, 200)
+	if string(b) != firstResponse || res.Header.Get("Idempotency-Replayed") != "true" {
+		t.Fatal("replay changed", string(b))
+	}
 }

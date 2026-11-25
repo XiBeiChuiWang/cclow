@@ -274,6 +274,17 @@ func (m *Manager) Get(ctx context.Context, tenant, kind, id string) (core.Contro
 	return r, e
 }
 func (m *Manager) Mutate(ctx context.Context, p core.Principal, kind, id string, raw []byte, expected int64, retired bool, key string, requestHash []byte) (core.ControlResource, bool, error) {
+	if len(requestHash) == 32 {
+		cached, found, e := m.Store.LookupRequest(ctx, p, "control:"+kind+":"+id, key, requestHash)
+		if e != nil {
+			return core.ControlResource{}, false, e
+		}
+		if found {
+			var r core.ControlResource
+			e = json.Unmarshal(cached, &r)
+			return r, true, e
+		}
+	}
 	if len(raw) > 256<<10 {
 		return core.ControlResource{}, false, core.Invalid("RESOURCE_TOO_LARGE", "configuration resource exceeds 256 KiB")
 	}

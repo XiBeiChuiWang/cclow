@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"unicode/utf8"
 )
 
 func uploadFile(t *testing.T, f *fixture, key, id, filename, text, binding string) (*http.Response, []byte) {
@@ -149,4 +150,36 @@ func TestInputUploadSizeAndUnboundSubjectScope(t *testing.T) {
 	expect(t, res, b, 200)
 	res, b = f.request(t, "GET", "/v1/files/"+shared.ID, "denied", "", nil)
 	expect(t, res, b, 404)
+}
+
+func TestRejectedUploadDoesNotPublishOrPoisonRetry(t *testing.T) {
+	f := setupConfigured(t, provider(answer), func(c *config.Config) { c.Limits.MaxReadyFiles = 1 })
+	res, b := uploadFile(t, f, "key-a", "first", "one.txt", "one", "")
+	expect(t, res, b, 201)
+	first := decode[core.InputFile](t, b)
+	for _, key := range []string{"retry", "another", "third"} {
+		res, b = uploadFile(t, f, "key-a", key, "blocked.txt", "blocked-"+key, "")
+		expect(t, res, b, 429)
+	}
+	files, e := os.ReadDir(filepath.Join(f.artifactRoot, "artifacts"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(files) != 1 {
+		t.Fatal("rejected upload left permanent bytes", len(files))
+	}
+	res, b = f.request(t, "DELETE", "/v1/files/"+first.ID, "key-a", "delete-first", nil)
+	expect(t, res, b, 204)
+	res, b = uploadFile(t, f, "key-a", "retry", "different.txt", "changed after rejection", "")
+	expect(t, res, b, 201)
+}
+
+func TestUploadLongUTF8Filename(t *testing.T) {
+	f := setup(t, provider(answer))
+	res, b := uploadFile(t, f, "key-a", "long-name", strings.Repeat("文", 100)+".txt", "bytes", "")
+	expect(t, res, b, 201)
+	file := decode[core.InputFile](t, b)
+	if !utf8.ValidString(file.Filename) || len(file.Filename) > 200 {
+		t.Fatal(file.Filename)
+	}
 }

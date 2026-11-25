@@ -11720,7 +11720,7 @@
       "post": {
         "summary": "Upload one immutable input file",
         "operationId": "post__v1_files",
-        "description": "Requires app_runtime or tenant_config. Private model reasoning, tool arguments/stdout and host paths are absent from diagnostic views.",
+        "description": "Requires app_runtime or tenant_config. One multipart file <=20 MiB, optional binding_id/agent_id. Capacity and request identity are reserved durably before blob publication. 429 writes no blob. Interrupted publication leaves an uploading reservation counted against capacity; retry identical content/key or delete it. 201 returns only ready files.",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -11872,7 +11872,7 @@
       "get": {
         "summary": "Read or cancel scoped input files",
         "operationId": "get__v1_files",
-        "description": "Requires app_runtime or tenant_config. Private model reasoning, tool arguments/stdout and host paths are absent from diagnostic views.",
+        "description": "Lists visible ready and uploading file metadata; no host paths or internal blob identities. Uploading reservations may be retried with original request identity or deleted.",
         "parameters": [
           {
             "name": "limit",
@@ -12335,7 +12335,7 @@
             }
           },
           "409": {
-            "description": "Problem",
+            "description": "File is still uploading; retry original upload",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18510,7 +18510,12 @@
             "type": "integer"
           },
           "state": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "uploading",
+              "ready",
+              "deleted"
+            ]
           },
           "tenant_id": {
             "type": "string"

@@ -166,6 +166,12 @@ func (a *api) configResource(ctx context.Context, c *app.RequestContext, p core.
 		return e
 	}
 	var raw []byte
+	fingerprint := sha256.Sum256(append([]byte(method+"\x00"+string(c.Request.Header.Peek("If-Match"))), c.Request.Body()...))
+	if method != "POST" {
+		if replayed, e := a.replayControl(ctx, c, p, kind, id, key, fingerprint[:]); e != nil || replayed {
+			return e
+		}
+	}
 	expected := int64(0)
 	if method == "POST" {
 		raw, e = rawObject(c)
@@ -200,7 +206,11 @@ func (a *api) configResource(ctx context.Context, c *app.RequestContext, p core.
 			}
 		}
 	}
-	fingerprint := sha256.Sum256(append([]byte(method+"\x00"+string(c.Request.Header.Peek("If-Match"))), c.Request.Body()...))
+	if method == "POST" {
+		if replayed, e := a.replayControl(ctx, c, p, kind, id, key, fingerprint[:]); e != nil || replayed {
+			return e
+		}
+	}
 	result, replay, e := a.control.Mutate(ctx, p, kind, id, raw, expected, method == "DELETE", key, fingerprint[:])
 	if e != nil {
 		return e
@@ -537,4 +547,27 @@ func purposeAllows(purpose, path, method string, p core.Principal) bool {
 		return purpose == core.PurposeTenantConfig && (!strings.HasPrefix(path, "/v1/config/") || p.AllowedAgentIDs == nil && p.AllowedBindingIDs == nil)
 	}
 	return purpose == core.PurposeTenantConfig || purpose == core.PurposeAppRuntime
+}
+
+func (a *api) replayControl(ctx context.Context, c *app.RequestContext, p core.Principal, kind, id, key string, hash []byte) (bool, error) {
+	raw, found, e := a.control.Store.LookupRequest(ctx, p, "control:"+kind+":"+id, key, hash)
+	if e != nil || !found {
+		return false, e
+	}
+	var r core.ControlResource
+	if e = json.Unmarshal(raw, &r); e != nil {
+		return false, e
+	}
+	c.Response.Header.Set("Idempotency-Replayed", "true")
+	c.Response.Header.Set("ETag", control.ETag(r))
+	status := 200
+	switch string(c.Method()) {
+	case "POST":
+		status = 201
+	case "DELETE":
+		c.SetStatusCode(204)
+		return true, nil
+	}
+	writeJSON(c, status, resourceView(r))
+	return true, nil
 }

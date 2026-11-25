@@ -28,12 +28,20 @@ func readInputFile(ctx context.Context, q interface {
 }
 func (s *Store) GetInputFile(ctx context.Context, p core.Principal, id string, manage bool) (core.InputFile, error) {
 	f, e := readInputFile(ctx, s.db, p.TenantID, id, false)
-	if e == nil && (f.State != "ready" || !inputFileVisible(f, p, manage)) {
+	if e == nil && (f.State == "deleted" || !inputFileVisible(f, p, manage)) {
 		return core.InputFile{}, core.NotFound()
 	}
 	return f, e
 }
 func (s *Store) RegisterInputFile(ctx context.Context, p core.Principal, f core.InputFile, key string) (core.InputFile, bool, error) {
+	return s.registerInputFile(ctx, p, f, key, false)
+}
+
+// ReserveInputFile commits capacity and request identity before any durable blob write.
+func (s *Store) ReserveInputFile(ctx context.Context, p core.Principal, f core.InputFile, key string) (core.InputFile, bool, error) {
+	return s.registerInputFile(ctx, p, f, key, true)
+}
+func (s *Store) registerInputFile(ctx context.Context, p core.Principal, f core.InputFile, key string, pending bool) (core.InputFile, bool, error) {
 	var out core.InputFile
 	replay := false
 	hash, e := fingerprint(struct {
@@ -65,19 +73,22 @@ func (s *Store) RegisterInputFile(ctx context.Context, p core.Principal, f core.
 			return e
 		}
 		var total, local int
-		if e = tx.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(tenant_id=?),0) FROM input_files WHERE state='ready'", p.TenantID).Scan(&total, &local); e != nil {
+		if e = tx.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(tenant_id=?),0) FROM input_files WHERE state IN ('ready','uploading')", p.TenantID).Scan(&total, &local); e != nil {
 			return e
 		}
 		if total >= s.RuntimeLimits().MaxReadyFiles || local >= limits.MaxReadyFiles {
 			return core.Capacity("INPUT_FILE_LIMIT")
 		}
-		if f.ID == "" || f.ContentID == "" || f.Size < 0 || f.Size > 20<<20 {
+		if f.ID == "" || !pending && f.ContentID == "" || f.Size < 0 || f.Size > 20<<20 {
 			return core.Invalid("INVALID_FILE", "invalid file metadata")
 		}
 		f.TenantID = p.TenantID
 		f.UploadedBy = p
 		f.CreatedAt = now()
 		f.State = "ready"
+		if pending {
+			f.State = "uploading"
+		}
 		_, e = tx.ExecContext(ctx, "INSERT INTO input_files(tenant_id,id,content_id,state,data) VALUES(?,?,?,?,?)", p.TenantID, f.ID, f.ContentID, f.State, jsonData(f))
 		if e != nil {
 			return retryConcurrentInsert(e)
@@ -128,7 +139,7 @@ func (s *Store) ListInputFiles(ctx context.Context, p core.Principal, o core.Lis
 	if e != nil {
 		return out, e
 	}
-	rows, e := s.db.QueryContext(ctx, "SELECT data FROM input_files WHERE tenant_id=? AND state='ready' ORDER BY id", p.TenantID)
+	rows, e := s.db.QueryContext(ctx, "SELECT data FROM input_files WHERE tenant_id=? AND state<>'deleted' ORDER BY id", p.TenantID)
 	if e != nil {
 		return out, e
 	}
@@ -182,6 +193,14 @@ func attachInputFiles(ctx context.Context, tx *sql.Tx, p core.Principal, convers
 		}
 	}
 
+	var total int
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(DISTINCT refs.file_id) FROM input_file_refs refs WHERE refs.tenant_id=? AND refs.conversation_id=? AND (refs.run_id=? OR EXISTS(SELECT 1 FROM runs accepted WHERE accepted.tenant_id=refs.tenant_id AND accepted.id=refs.run_id AND (accepted.admitted=TRUE OR accepted.status NOT IN ('succeeded','failed','canceled'))))", p.TenantID, conversation, run).Scan(&total); e != nil {
+		return e
+	}
+	if total > 128 {
+		return core.Conflict("FILE_REFERENCE_LIMIT", "conversation supports at most 128 accepted input files")
+	}
+
 	refs, e := readConversationInputs(ctx, tx, p.TenantID, conversation, run)
 	if e != nil {
 		return e
@@ -221,6 +240,44 @@ func (s *Store) InputFilesForRun(ctx context.Context, l core.Lease) ([]core.Inpu
 		var e error
 		out, e = readConversationInputs(ctx, tx, l.TenantID, l.ConversationID, l.RunID)
 		return e
+	})
+	return out, e
+}
+
+// FinishInputUpload serializes publication with deletion. A failed/ambiguous commit
+// leaves a durable uploading reservation, so bytes remain accounted for and retryable.
+func (s *Store) FinishInputUpload(ctx context.Context, p core.Principal, id, key string, publish func(context.Context) (core.Artifact, error)) (core.InputFile, error) {
+	var out core.InputFile
+	e := s.transaction(ctx, func(tx *sql.Tx) error {
+		f, e := readInputFile(ctx, tx, p.TenantID, id, true)
+		if e != nil {
+			return e
+		}
+		if f.UploadedBy.SubjectType != p.SubjectType || f.UploadedBy.SubjectID != p.SubjectID {
+			return core.NotFound()
+		}
+		if f.State == "deleted" {
+			return core.Conflict("UPLOAD_CANCELED", "upload reservation was deleted")
+		}
+		if f.State == "ready" {
+			out = f
+			return nil
+		}
+		stored, e := publish(ctx)
+		if e != nil {
+			return e
+		}
+		if stored.Size != f.Size || stored.SHA256 != f.SHA256 || stored.Filename != f.Filename {
+			return core.Conflict("UPLOAD_CONTENT_MISMATCH", "published bytes do not match upload reservation")
+		}
+		f.ContentID = stored.ID
+		f.MediaType = stored.MediaType
+		f.State = "ready"
+		if _, e = tx.ExecContext(ctx, "UPDATE input_files SET content_id=?,state='ready',data=? WHERE tenant_id=? AND id=?", f.ContentID, jsonData(f), p.TenantID, id); e != nil {
+			return e
+		}
+		out = f
+		return saveKey(ctx, tx, p, "upload-file", key, f)
 	})
 	return out, e
 }

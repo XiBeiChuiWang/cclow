@@ -1,6 +1,7 @@
 package mysql_test
 
 import (
+	"context"
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
@@ -108,5 +109,87 @@ func TestInputFileDeleteSubmitRaceHasSingleOutcome(t *testing.T) {
 				t.Fatal("accepted Run lost referenced bytes metadata", e)
 			}
 		}
+	}
+}
+
+func TestQueuedFilesReserveCumulativeConversationLimit(t *testing.T) {
+	s, _ := setup(t)
+	p := principal("a")
+	c := conversation(t, s, "a", "")
+	ids := []string{}
+	for i := 0; i < 129; i++ {
+		id := fmt.Sprintf("file_%03d", i)
+		_, _, e := s.RegisterInputFile(ctx, p, core.InputFile{ID: id, Filename: "input", Size: 1, SHA256: "sum", ContentID: "bytes"}, "upload-"+id)
+		if e != nil {
+			t.Fatal(e)
+		}
+		ids = append(ids, id)
+	}
+	var first core.Run
+	for batch := 0; batch < 4; batch++ {
+		blocks := []core.ContentBlock{}
+		for _, id := range ids[batch*32 : (batch+1)*32] {
+			blocks = append(blocks, core.ContentBlock{Type: "file_ref", FileID: id})
+		}
+		r, _, e := s.SubmitRun(ctx, p, c.ID, core.CreateRun{SourceRequestID: fmt.Sprint(batch), Input: core.Input{Content: blocks}}, fmt.Sprint(batch), cfg("a"))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if batch == 0 {
+			first = r
+		}
+	}
+	cmd := core.CreateRun{SourceRequestID: "overflow", Input: core.Input{Content: []core.ContentBlock{{Type: "file_ref", FileID: ids[128]}}}}
+	if _, _, e := s.SubmitRun(ctx, p, c.ID, cmd, "overflow", cfg("a")); core.AsError(e).Code != "FILE_REFERENCE_LIMIT" {
+		t.Fatal("queued reservation not included", e)
+	}
+	if _, _, e := s.RequestCancel(ctx, p, first.ID, "cancel-first"); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e := s.SubmitRun(ctx, p, c.ID, cmd, "overflow", cfg("a")); e != nil {
+		t.Fatal("canceled unadmitted files did not free conversation capacity", e)
+	}
+}
+
+func TestUploadReservationSurvivesFailureAndReopen(t *testing.T) {
+	s, dsn := setup(t)
+	limits := core.DefaultRuntimeLimits()
+	limits.MaxReadyFiles = 1
+	s.SetRuntimeLimits(limits)
+	p := principal("a")
+	f := core.InputFile{ID: "pending", Filename: "file", Size: 1, SHA256: "sum"}
+	saved, dup, e := s.ReserveInputFile(ctx, p, f, "upload")
+	if e != nil || dup || saved.State != "uploading" {
+		t.Fatal(saved, e)
+	}
+	if _, e = s.FinishInputUpload(ctx, p, f.ID, "upload", func(context.Context) (core.Artifact, error) {
+		return core.Artifact{}, core.Conflict("CONTROLLED_STORAGE_FAILURE", "disk unavailable")
+	}); e == nil {
+		t.Fatal("expected injected storage failure")
+	}
+	other := f
+	other.ID = "other"
+	if _, _, e = s.ReserveInputFile(ctx, p, other, "other"); core.AsError(e).HTTPStatus != 429 {
+		t.Fatal("pending reservation did not count", e)
+	}
+	reopened, e := storemysql.Open(ctx, dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reopened.Close()
+	reopened.SetRuntimeLimits(limits)
+	saved, dup, e = reopened.ReserveInputFile(ctx, p, f, "upload")
+	if e != nil || !dup || saved.State != "uploading" {
+		t.Fatal(saved, e)
+	}
+	saved, e = reopened.FinishInputUpload(ctx, p, f.ID, "upload", func(context.Context) (core.Artifact, error) {
+		return core.Artifact{ID: "bytes", Filename: "file", Size: 1, SHA256: "sum", MediaType: "text/plain"}, nil
+	})
+	if e != nil || saved.State != "ready" {
+		t.Fatal(saved, e)
+	}
+	replay, dup, e := s.ReserveInputFile(ctx, p, f, "upload")
+	if e != nil || !dup || replay.State != "ready" || replay.ID != saved.ID {
+		t.Fatal(replay, e)
 	}
 }
