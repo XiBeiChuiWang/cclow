@@ -52,9 +52,10 @@ func unavailable() error {
 func unknown() error {
 	return &core.Error{Code: "EXECUTION_UNKNOWN", Message: "MCP call outcome is unknown; automatic replay is unsafe", HTTPStatus: 409, Stage: "mcp"}
 }
-func closeEntry(e *entry) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+
+// discardSession requires the entry lock. A later discovery may reconnect,
+// while the durable invocation remains the authority on business-call recovery.
+func discardSession(e *entry) {
 	if e.session != nil {
 		_ = e.session.Close()
 		e.session = nil
@@ -64,6 +65,8 @@ func closeEntry(e *entry) {
 		e.cleanup = nil
 	}
 }
+func closeEntry(e *entry) { e.mu.Lock(); defer e.mu.Unlock(); discardSession(e) }
+
 func timeout(s core.MCPServer) time.Duration {
 	if s.TimeoutSeconds < 1 {
 		return 30 * time.Second

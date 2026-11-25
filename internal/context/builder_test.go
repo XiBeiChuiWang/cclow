@@ -68,3 +68,17 @@ func TestLargeRetrievalProjectionKeepsSourceLinks(t *testing.T) {
 		t.Fatal("projection lost citation or remained unbounded", last)
 	}
 }
+
+func TestRetrievalProjectionKeepsEachHitEvidencePaired(t *testing.T) {
+	result := core.ToolResult{Data: json.RawMessage(`{"knowledge_source_id":"docs","status":"matched","evidence":{"hits":[{"source_id":"public","document_id":"one","snippet":"first evidence ` + strings.Repeat("x", 10000) + `","url":"https://docs.example.com/one"},{"source_id":"public","document_id":"two","snippet":"SECOND HIT FACT","url":"https://docs.example.com/two"}]}}`)}
+	raw, _ := json.Marshal(result)
+	state := core.ContextState{LastMessageSeq: "2", Messages: []core.Message{{Seq: "1", Role: "assistant", ToolCalls: []core.ToolCall{{ID: "read", Name: "retrieve", Arguments: `{}`}}}, {Seq: "2", Role: "tool", ToolCallID: "read", Content: []core.ContentBlock{{Type: "text", Text: string(raw)}}}}}
+	plan, e := contextbuilder.New(nil).Plan(core.AgentConfig{Model: core.ModelConfig{ContextWindow: 64000}}, state, nil, false)
+	if e != nil {
+		t.Fatal(e)
+	}
+	text := plan.Request.Messages[len(plan.Request.Messages)-1].Content
+	if !strings.Contains(text, "SECOND HIT FACT") || !strings.Contains(text, "https://docs.example.com/two") || len(text) > 8192 {
+		t.Fatal("later evidence lost or projection unbounded", text)
+	}
+}

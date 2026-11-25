@@ -69,6 +69,9 @@ func (m *Manager) ResolveDefinitions(ctx context.Context, cfg core.AgentConfig, 
 		call, cancel := m.callContext(ctx, s)
 		defs, err := discover(call, e.session, s)
 		cancel()
+		if err != nil {
+			discardSession(e)
+		}
 		release()
 		if err != nil {
 			return nil, err
@@ -122,6 +125,7 @@ func (m *Manager) Prepare(ctx context.Context, v core.ToolInvocation, cfg core.A
 	defer cancel()
 	defs, err := discover(call, entry.session, s)
 	if err != nil {
+		discardSession(entry)
 		return err
 	}
 	for _, d := range defs {
@@ -184,11 +188,12 @@ func (m *Manager) Execute(ctx context.Context, v core.ToolInvocation, cfg core.A
 		return failure(core.Invalid("INVALID_MCP_CAPABILITY", "unknown MCP capability"))
 	}
 	if err != nil {
+		discardSession(e)
 		return core.ToolResult{}, unknown()
 	}
 	raw, err := json.Marshal(map[string]any{"server_id": s.ID, "kind": r.Kind, "name": r.Name, "result": result})
 	if err != nil || len(raw) > 1<<20 {
-		return failure(core.Conflict("MCP_RESULT_TOO_LARGE", "MCP result exceeds the 1 MiB result limit"))
+		return core.ToolResult{}, unknown()
 	}
 	out := core.ToolResult{Data: raw, TotalBytes: int64(len(raw))}
 	if isError {

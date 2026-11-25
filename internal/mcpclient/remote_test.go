@@ -223,3 +223,55 @@ func TestExplicitDenyListSurvivesSnapshotAndCloseCancelsCall(t *testing.T) {
 		t.Fatal("shutdown did not cancel active transport")
 	}
 }
+
+func TestOversizedCompletedMCPResultRequiresReconciliation(t *testing.T) {
+	s, url, calls := fixture(t)
+	s.AddTool(&mcp.Tool{Name: "echo", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		calls.Add(1)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.Repeat("x", 1100<<10)}}}, nil
+	})
+	m := manager(t)
+	cfg := config(url)
+	defs, e := m.ResolveDefinitions(context.Background(), cfg, "conv")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var d core.ToolDefinition
+	for _, v := range defs {
+		if v.Route.Kind == "tool" {
+			d = v
+		}
+	}
+	v := invocation(d, `{}`)
+	if res, e := m.Execute(context.Background(), v, cfg); core.AsError(e).Code != "EXECUTION_UNKNOWN" {
+		t.Fatal("completed mutation presented as ordinary failure", res.Error, e)
+	}
+	v.StartAuthorized = true
+	m.Execute(context.Background(), v, cfg)
+	if calls.Load() != 1 {
+		t.Fatal("mutation replayed", calls.Load())
+	}
+}
+func TestRestartedRemoteMCPReconnectsOnLaterDiscovery(t *testing.T) {
+	s, _, _ := fixture(t)
+	var current atomic.Pointer[mcp.StreamableHTTPHandler]
+	makeHandler := func() *mcp.StreamableHTTPHandler {
+		return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{JSONResponse: true, SessionTimeout: time.Second})
+	}
+	old := makeHandler()
+	current.Store(old)
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { current.Load().ServeHTTP(w, r) }))
+	defer host.Close()
+	m := manager(t)
+	cfg := config(host.URL)
+	if _, e := m.ResolveDefinitions(context.Background(), cfg, "conv"); e != nil {
+		t.Fatal(e)
+	}
+	current.Store(makeHandler()) // the peer lost all prior session IDs
+	if _, e := m.ResolveDefinitions(context.Background(), cfg, "conv"); e == nil {
+		t.Fatal("invalidated session unexpectedly survived")
+	}
+	if _, e := m.ResolveDefinitions(context.Background(), cfg, "conv"); e != nil {
+		t.Fatal("later independent discovery never reconnects", e)
+	}
+}

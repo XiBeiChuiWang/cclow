@@ -221,8 +221,7 @@ func project(m core.Message) core.Message {
 		result.Stdout = excerpt(result.Stdout, 2048)
 		result.Stderr = excerpt(result.Stderr, 1024)
 		if len(result.Data) > 2048 {
-			raw, _ := json.Marshal(map[string]any{"truncated": true, "preview": excerpt(string(result.Data), 1024)})
-			result.Data = raw
+			result.Data = projectData(result.Data)
 		}
 		result.Truncated = true
 		raw, _ := json.Marshal(result)
@@ -232,4 +231,25 @@ func project(m core.Message) core.Message {
 	}
 	m.Content = []core.ContentBlock{{Type: "text", Text: strings.ToValidUTF8(text, "�")}}
 	return m
+}
+
+// Preserve evidence from every retrieval hit rather than a prefix of the first
+// hit. Each excerpt remains paired with its document and citation. Metadata that
+// alone exceeds the context window is rejected by ordinary budget checks.
+func projectData(data json.RawMessage) json.RawMessage {
+	var v struct {
+		KnowledgeSourceID string               `json:"knowledge_source_id"`
+		Status            string               `json:"status"`
+		Evidence          core.RetrievalResult `json:"evidence"`
+	}
+	if json.Unmarshal(data, &v) == nil && v.KnowledgeSourceID != "" && v.Evidence.Hits != nil {
+		for i := range v.Evidence.Hits {
+			v.Evidence.Hits[i].Snippet = excerpt(v.Evidence.Hits[i].Snippet, 512)
+			v.Evidence.Hits[i].Title = excerpt(v.Evidence.Hits[i].Title, 256)
+		}
+		raw, _ := json.Marshal(map[string]any{"knowledge_source_id": v.KnowledgeSourceID, "status": v.Status, "evidence": v.Evidence, "context_projection": "bounded excerpts per hit; original results retained"})
+		return raw
+	}
+	raw, _ := json.Marshal(map[string]any{"truncated": true, "preview": excerpt(string(data), 1024)})
+	return raw
 }
