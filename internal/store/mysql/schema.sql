@@ -134,3 +134,45 @@ CREATE TABLE IF NOT EXISTS operations (
  UNIQUE KEY operation_run (tenant_id,run_id),
  KEY operation_list (tenant_id,created_at,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS run_delivery_targets (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY (tenant_id,run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS deliveries (
+ order_id BIGINT NOT NULL AUTO_INCREMENT,
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ status VARCHAR(24) NOT NULL,
+ next_attempt_at DATETIME(6) NULL,
+ lease_owner VARCHAR(96) NULL,
+ lease_until DATETIME(6) NULL,
+ epoch BIGINT NOT NULL DEFAULT 0,
+ created_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY (order_id),
+ UNIQUE KEY delivery_identity (tenant_id,id),
+ KEY delivery_claim (status,next_attempt_at,lease_until),
+ KEY delivery_list (tenant_id,created_at,id),
+ KEY delivery_conversation (tenant_id,conversation_id,order_id,status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS delivery_attempts (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ delivery_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ created_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY (tenant_id,id),
+ KEY delivery_attempt_list (tenant_id,delivery_id,created_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS async_operations (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ created_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY (tenant_id,id),
+ KEY async_operation_list (tenant_id,created_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

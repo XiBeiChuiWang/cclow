@@ -38,12 +38,18 @@ type Agent struct {
 	MaxRunSeconds         int                `json:"max_run_seconds,omitempty"`
 }
 type Binding struct {
-	ID              string   `json:"id"`
-	Kind            string   `json:"kind"`
-	AgentID         string   `json:"agent_id"`
-	AllowedAgentIDs []string `json:"allowed_agent_ids,omitempty"`
+	Disabled         bool                 `json:"disabled,omitempty"`
+	Webhook          *core.WebhookIngress `json:"webhook,omitempty"`
+	Feishu           *core.FeishuConfig   `json:"feishu,omitempty"`
+	AllowedOutputIDs []string             `json:"allowed_output_ids,omitempty"`
+	DefaultOutputID  string               `json:"default_output_id,omitempty"`
+	ID               string               `json:"id"`
+	Kind             string               `json:"kind"`
+	AgentID          string               `json:"agent_id"`
+	AllowedAgentIDs  []string             `json:"allowed_agent_ids,omitempty"`
 }
 type Tenant struct {
+	WebhookEndpoints []core.WebhookEndpoint `json:"webhook_endpoints,omitempty"`
 	MCPServers       []core.MCPServer       `json:"mcp_servers,omitempty"`
 	KnowledgeSources []core.KnowledgeSource `json:"knowledge_sources,omitempty"`
 	Skills           []core.SkillSource     `json:"skills,omitempty"`
@@ -177,8 +183,8 @@ func Load(path string) (*Config, error) {
 				return nil, fmt.Errorf("invalid binding or agent reference")
 			}
 			bindings[b.ID] = true
-			if b.Kind != "api" {
-				return nil, fmt.Errorf("binding kind is not implemented in this release")
+			if b.Kind != "api" && b.Kind != "webhook" && b.Kind != "feishu" {
+				return nil, fmt.Errorf("unsupported binding kind")
 			}
 			for _, id := range b.AllowedAgentIDs {
 				if !agents[id] {
@@ -241,7 +247,7 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 			continue
 		}
 		for _, b := range t.Bindings {
-			if b.ID != bindingID {
+			if b.ID != bindingID || b.Disabled {
 				continue
 			}
 			if agentID == "" {
@@ -287,7 +293,7 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 							return core.AgentConfig{}, fmt.Errorf("unknown summary model reference")
 						}
 					}
-					resolved := core.AgentConfig{MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
+					resolved := core.AgentConfig{BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: t.Execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
 					raw, _ := json.Marshal(resolved)
 					sum := sha256.Sum256(raw)
 					resolved.Version = hex.EncodeToString(sum[:])
@@ -312,6 +318,9 @@ type Environment struct {
 }
 
 func (c *Config) validateExecution() error {
+	if e := c.validateChannels(); e != nil {
+		return e
+	}
 	if e := c.validateExtensions(); e != nil {
 		return e
 	}
@@ -322,6 +331,21 @@ func (c *Config) validateExecution() error {
 	for _, t := range c.Tenants {
 		for _, m := range t.Models {
 			reserved[m.APIKeyEnv] = true
+		}
+		for _, e := range t.WebhookEndpoints {
+			reserved[e.SigningKeyEnv] = true
+		}
+		for _, b := range t.Bindings {
+			if b.Webhook != nil {
+				for _, ref := range b.Webhook.Keys {
+					reserved[ref] = true
+				}
+			}
+			if b.Feishu != nil {
+				reserved[b.Feishu.AppSecretEnv] = true
+				reserved[b.Feishu.VerificationTokenEnv] = true
+				reserved[b.Feishu.EncryptKeyEnv] = true
+			}
 		}
 	}
 	if c.Environment.DataRoot == "" {

@@ -254,6 +254,9 @@ func (s *Store) finishLocked(ctx context.Context, tx *sql.Tx, c *convRecord, r *
 	if e := s.appendEvent(ctx, tx, c, l.RunID, kind, map[string]any{"run_id": l.RunID, "status": status, "final_message_ids": r.value.FinalMessageIDs, "error": problem}); e != nil {
 		return e
 	}
+	if e := s.enqueueDelivery(ctx, tx, c, *r, kind); e != nil {
+		return e
+	}
 	_, e := tx.ExecContext(ctx, "UPDATE conversations SET active_run_id=NULL,lease_owner=NULL,lease_until=NULL WHERE tenant_id=? AND id=? AND execution_epoch=?", l.TenantID, l.ConversationID, l.Epoch)
 	if e != nil {
 		return e

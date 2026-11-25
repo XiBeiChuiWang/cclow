@@ -37,6 +37,10 @@ type ModelConfig struct {
 }
 
 type AgentConfig struct {
+	BindingKind      string            `json:"binding_kind,omitempty"`
+	Feishu           *FeishuConfig     `json:"feishu,omitempty"`
+	Outputs          []WebhookEndpoint `json:"outputs,omitempty"`
+	DefaultOutputID  string            `json:"default_output_id,omitempty"`
 	MCPServers       []MCPServer       `json:"mcp_servers,omitempty"`
 	KnowledgeSources []KnowledgeSource `json:"knowledge_sources,omitempty"`
 	Context          ContextPolicy     `json:"context,omitempty"`
@@ -84,9 +88,12 @@ type CreateConversation struct {
 	Metadata           map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 type CreateRun struct {
-	SourceRequestID string                     `json:"source_request_id"`
-	Input           Input                      `json:"input"`
-	Metadata        map[string]json.RawMessage `json:"metadata,omitempty"`
+	DeliveryEndpointID string                     `json:"delivery_endpoint_id,omitempty"`
+	Reply              *FeishuReply               `json:"-"`
+	TriggerType        string                     `json:"-"`
+	SourceRequestID    string                     `json:"source_request_id"`
+	Input              Input                      `json:"input"`
+	Metadata           map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 type Conversation struct {
 	ID                 string                     `json:"id"`
@@ -216,6 +223,8 @@ type Page[T any] struct {
 	HasMore    bool   `json:"has_more"`
 }
 type ListOptions struct {
+	EndpointID         string
+	TargetRef          string
 	Kind               string
 	RunID              string
 	MediaType          string

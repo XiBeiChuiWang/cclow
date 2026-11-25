@@ -85,7 +85,7 @@ func (a *api) listOperations(ctx context.Context, c *app.RequestContext, p core.
 		return e
 	}
 	if target := c.Query("target_ref"); target != "" {
-		o.ConversationID = target
+		o.TargetRef = target
 	}
 	o.Kind = c.Query("kind")
 	if o.ConversationID != "" {

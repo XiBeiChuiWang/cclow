@@ -15,6 +15,7 @@ type Authorizer interface {
 	Authorize(context.Context, Principal, string, string) error
 }
 type Store interface {
+	DeliveryStore
 	CreateConversation(context.Context, Principal, CreateConversation, string) (Conversation, bool, error)
 	GetConversation(context.Context, string, string) (Conversation, error)
 	ListConversations(context.Context, string, ListOptions) (Page[Conversation], error)

@@ -68,7 +68,9 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 	hash, e := fingerprint(struct {
 		ConversationID string
 		Input          core.CreateRun
-	}{conversationID, cmd})
+		Reply          *core.FeishuReply
+		Trigger        string
+	}{conversationID, cmd, cmd.Reply, cmd.TriggerType})
 	if e != nil {
 		return result, false, e
 	}
@@ -110,10 +112,23 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		result = core.Run{ID: core.NewID("run"), TenantID: p.TenantID, ConversationID: conversationID, BindingID: cfg.BindingID, AgentID: cfg.AgentID, Status: "queued", Trigger: "api", SourceRequestID: cmd.SourceRequestID, ConfigRevision: cfg.Version, InitiatedBy: p, Input: cmd.Input, CreatedAt: now(), FinalMessageIDs: []string{}, ArtifactIDs: []string{}}
+		target, err := cfg.ResolveDelivery(cmd.DeliveryEndpointID, cmd.Reply)
+		if err != nil {
+			return err
+		}
+		trigger := cmd.TriggerType
+		if trigger == "" {
+			trigger = "api"
+		}
+		result = core.Run{ID: core.NewID("run"), TenantID: p.TenantID, ConversationID: conversationID, BindingID: cfg.BindingID, AgentID: cfg.AgentID, Status: "queued", Trigger: trigger, SourceRequestID: cmd.SourceRequestID, ConfigRevision: cfg.Version, InitiatedBy: p, Input: cmd.Input, CreatedAt: now(), FinalMessageIDs: []string{}, ArtifactIDs: []string{}}
 		_, err = tx.ExecContext(ctx, "INSERT INTO runs (tenant_id,id,conversation_id,status,created_at,data,config) VALUES (?,?,?,?,?,?,?)", p.TenantID, result.ID, conversationID, "queued", result.CreatedAt, jsonData(result), jsonData(cfg))
 		if err != nil {
 			return err
+		}
+		if target != nil {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO run_delivery_targets (tenant_id,run_id,data) VALUES (?,?,?)", p.TenantID, result.ID, jsonData(target)); err != nil {
+				return err
+			}
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO inbound_requests (tenant_id,binding_id,source_hash,payload_hash,run_id) VALUES (?,?,?,?,?)", p.TenantID, c.value.BindingID, digest(cmd.SourceRequestID), hash, result.ID)
 		if err != nil {
@@ -171,6 +186,11 @@ func (s *Store) RequestCancel(ctx context.Context, p core.Principal, id, key str
 			}
 			if err = s.appendEvent(ctx, tx, &c, id, kind, map[string]any{"run_id": id, "status": r.value.Status}); err != nil {
 				return err
+			}
+			if r.value.Status == "canceled" {
+				if err = s.enqueueDelivery(ctx, tx, &c, r, kind); err != nil {
+					return err
+				}
 			}
 		}
 		result = r.value

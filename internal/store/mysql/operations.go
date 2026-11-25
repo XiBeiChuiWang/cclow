@@ -58,7 +58,15 @@ func (s *Store) SubmitCompaction(ctx context.Context, p core.Principal, conv, fo
 func (s *Store) GetOperation(ctx context.Context, tenant, id string) (core.Operation, error) {
 	var v core.Operation
 	var opRaw, runRaw []byte
-	e := s.db.QueryRowContext(ctx, "SELECT o.data,r.data FROM operations o JOIN runs r ON r.tenant_id=o.tenant_id AND r.id=o.run_id WHERE o.tenant_id=? AND o.id=?", tenant, id).Scan(&opRaw, &runRaw)
+	e := s.db.QueryRowContext(ctx, "SELECT data FROM async_operations WHERE tenant_id=? AND id=?", tenant, id).Scan(&opRaw)
+	if e == nil {
+		e = json.Unmarshal(opRaw, &v)
+		return v, e
+	}
+	if !errors.Is(e, sql.ErrNoRows) {
+		return v, e
+	}
+	e = s.db.QueryRowContext(ctx, "SELECT o.data,r.data FROM operations o JOIN runs r ON r.tenant_id=o.tenant_id AND r.id=o.run_id WHERE o.tenant_id=? AND o.id=?", tenant, id).Scan(&opRaw, &runRaw)
 	if e != nil {
 		return v, noRows(e)
 	}
@@ -100,19 +108,23 @@ func (s *Store) ListOperations(ctx context.Context, tenant string, o core.ListOp
 	if limit < 1 || limit > 100 {
 		limit = 20
 	}
-	query := "SELECT data FROM operations WHERE tenant_id=?"
+	query := `SELECT data FROM (SELECT o.tenant_id,o.id,o.conversation_id,o.created_at,JSON_SET(o.data,'$.status',r.status) AS data,r.status FROM operations o JOIN runs r ON r.tenant_id=o.tenant_id AND r.id=o.run_id UNION ALL SELECT tenant_id,id,conversation_id,created_at,data,JSON_UNQUOTE(JSON_EXTRACT(data,'$.status')) AS status FROM async_operations) AS all_operations WHERE tenant_id=?`
 	args := []any{tenant}
 	query, args = constrainList(query, args, o)
 	if o.ConversationID != "" {
 		query += " AND conversation_id=?"
 		args = append(args, o.ConversationID)
 	}
+	if o.TargetRef != "" {
+		query += " AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.target_ref'))=?"
+		args = append(args, o.TargetRef)
+	}
 	if o.Kind != "" {
 		query += " AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.kind'))=?"
 		args = append(args, o.Kind)
 	}
 	if o.Status != "" {
-		query += " AND EXISTS (SELECT 1 FROM runs r WHERE r.tenant_id=operations.tenant_id AND r.id=operations.run_id AND r.status=?)"
+		query += " AND status=?"
 		args = append(args, o.Status)
 	}
 	if cur.ID != "" {
