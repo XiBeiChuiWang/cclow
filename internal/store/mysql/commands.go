@@ -11,6 +11,16 @@ import (
 
 func (s *Store) CreateConversation(ctx context.Context, p core.Principal, cmd core.CreateConversation, key string) (core.Conversation, bool, error) {
 	var result core.Conversation
+	var replay bool
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var err error
+		result, replay, err = s.createConversationInTx(ctx, tx, p, cmd, key)
+		return err
+	})
+	return result, replay, err
+}
+func (s *Store) createConversationInTx(ctx context.Context, tx *sql.Tx, p core.Principal, cmd core.CreateConversation, key string) (core.Conversation, bool, error) {
+	var result core.Conversation
 	replay := false
 	if !p.Allows(cmd.AgentID, cmd.BindingID) {
 		return result, false, core.NotFound()
@@ -19,7 +29,7 @@ func (s *Store) CreateConversation(ctx context.Context, p core.Principal, cmd co
 	if e != nil {
 		return result, false, e
 	}
-	e = s.transaction(ctx, func(tx *sql.Tx) error {
+	e = func() error {
 		cached, err := s.reserveKey(ctx, tx, p, "create-conversation", key, hash)
 		if err != nil {
 			return err
@@ -56,10 +66,20 @@ func (s *Store) CreateConversation(ctx context.Context, p core.Principal, cmd co
 			return retryConcurrentInsert(err)
 		}
 		return saveKey(ctx, tx, p, "create-conversation", key, result)
-	})
+	}()
 	return result, replay, e
 }
 func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID string, cmd core.CreateRun, key string, cfg core.AgentConfig) (core.Run, bool, error) {
+	var result core.Run
+	var replay bool
+	err := s.transaction(ctx, func(tx *sql.Tx) error {
+		var err error
+		result, replay, err = s.submitRunInTx(ctx, tx, p, conversationID, cmd, key, cfg)
+		return err
+	})
+	return result, replay, err
+}
+func (s *Store) submitRunInTx(ctx context.Context, tx *sql.Tx, p core.Principal, conversationID string, cmd core.CreateRun, key string, cfg core.AgentConfig) (core.Run, bool, error) {
 	var result core.Run
 	replay := false
 	if cmd.SourceRequestID == "" || cfg.TenantID != p.TenantID || !p.Allows(cfg.AgentID, cfg.BindingID) {
@@ -75,7 +95,7 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 		return result, false, e
 	}
 	op := "submit-run:" + conversationID
-	e = s.transaction(ctx, func(tx *sql.Tx) error {
+	e = func() error {
 		cached, err := s.reserveKey(ctx, tx, p, op, key, hash)
 		if err != nil {
 			return err
@@ -126,7 +146,7 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 		if trigger == "" {
 			trigger = "api"
 		}
-		result = core.Run{ID: core.NewID("run"), TenantID: p.TenantID, ConversationID: conversationID, BindingID: cfg.BindingID, AgentID: cfg.AgentID, Status: "queued", Trigger: trigger, SourceRequestID: cmd.SourceRequestID, ConfigRevision: cfg.Version, InitiatedBy: p, Input: cmd.Input, CreatedAt: now(), FinalMessageIDs: []string{}, ArtifactIDs: []string{}}
+		result = core.Run{Metadata: cmd.Metadata, ID: core.NewID("run"), TenantID: p.TenantID, ConversationID: conversationID, BindingID: cfg.BindingID, AgentID: cfg.AgentID, Status: "queued", Trigger: trigger, SourceRequestID: cmd.SourceRequestID, ConfigRevision: cfg.Version, InitiatedBy: p, Input: cmd.Input, CreatedAt: now(), FinalMessageIDs: []string{}, ArtifactIDs: []string{}}
 		if err = attachInputFiles(ctx, tx, p, conversationID, result.ID, cmd, &cfg); err != nil {
 			return err
 		}
@@ -150,7 +170,7 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 			return err
 		}
 		return saveKey(ctx, tx, p, op, key, result)
-	})
+	}()
 	return result, replay, e
 }
 func (s *Store) RequestCancel(ctx context.Context, p core.Principal, id, key string) (core.Run, bool, error) {

@@ -122,32 +122,33 @@ type Conversation struct {
 	UpdatedAt          time.Time                  `json:"updated_at"`
 }
 type Run struct {
-	CompactionCount           int        `json:"compaction_count"`
-	SummaryAttemptCount       int        `json:"summary_attempt_count"`
-	ContextOverflowRecoveries int        `json:"context_overflow_recoveries"`
-	ForceContextCompaction    bool       `json:"-"`
-	ID                        string     `json:"id"`
-	TenantID                  string     `json:"tenant_id"`
-	ConversationID            string     `json:"conversation_id"`
-	BindingID                 string     `json:"binding_id"`
-	AgentID                   string     `json:"agent_id"`
-	Status                    string     `json:"status"`
-	Trigger                   string     `json:"trigger_type"`
-	SourceRequestID           string     `json:"source_request_id"`
-	ConfigRevision            string     `json:"config_revision"`
-	InitiatedBy               Principal  `json:"initiated_by"`
-	Input                     Input      `json:"input"`
-	CreatedAt                 time.Time  `json:"created_at"`
-	StartedAt                 *time.Time `json:"started_at,omitempty"`
-	FinishedAt                *time.Time `json:"finished_at,omitempty"`
-	ModelStepCount            int        `json:"model_step_count"`
-	StepAttemptCount          int        `json:"step_attempt_count"`
-	AttemptCount              int        `json:"attempt_count"`
-	CancelRequested           bool       `json:"cancel_requested"`
-	FinalMessageIDs           []string   `json:"final_message_ids"`
-	ArtifactIDs               []string   `json:"artifact_ids"`
-	Usage                     Usage      `json:"usage"`
-	Error                     *Error     `json:"error,omitempty"`
+	Metadata                  map[string]json.RawMessage `json:"metadata,omitempty"`
+	CompactionCount           int                        `json:"compaction_count"`
+	SummaryAttemptCount       int                        `json:"summary_attempt_count"`
+	ContextOverflowRecoveries int                        `json:"context_overflow_recoveries"`
+	ForceContextCompaction    bool                       `json:"-"`
+	ID                        string                     `json:"id"`
+	TenantID                  string                     `json:"tenant_id"`
+	ConversationID            string                     `json:"conversation_id"`
+	BindingID                 string                     `json:"binding_id"`
+	AgentID                   string                     `json:"agent_id"`
+	Status                    string                     `json:"status"`
+	Trigger                   string                     `json:"trigger_type"`
+	SourceRequestID           string                     `json:"source_request_id"`
+	ConfigRevision            string                     `json:"config_revision"`
+	InitiatedBy               Principal                  `json:"initiated_by"`
+	Input                     Input                      `json:"input"`
+	CreatedAt                 time.Time                  `json:"created_at"`
+	StartedAt                 *time.Time                 `json:"started_at,omitempty"`
+	FinishedAt                *time.Time                 `json:"finished_at,omitempty"`
+	ModelStepCount            int                        `json:"model_step_count"`
+	StepAttemptCount          int                        `json:"step_attempt_count"`
+	AttemptCount              int                        `json:"attempt_count"`
+	CancelRequested           bool                       `json:"cancel_requested"`
+	FinalMessageIDs           []string                   `json:"final_message_ids"`
+	ArtifactIDs               []string                   `json:"artifact_ids"`
+	Usage                     Usage                      `json:"usage"`
+	Error                     *Error                     `json:"error,omitempty"`
 }
 
 func (r Run) Terminal() bool {

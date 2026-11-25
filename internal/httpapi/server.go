@@ -75,6 +75,7 @@ func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver *auth.R
 	a.registerControl(h)
 	a.registerFiles(h)
 	a.registerDiagnostics(h)
+	a.registerSchedules(h)
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) { writeJSON(c, 200, map[string]string{"status": "ok"}) })
 	h.GET("/readyz", func(ctx context.Context, c *app.RequestContext) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)

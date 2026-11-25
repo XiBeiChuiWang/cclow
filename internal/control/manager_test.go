@@ -128,6 +128,15 @@ func TestConfigurationSnapshotSurvivesQueuedRunAndRestart(t *testing.T) {
 		t.Fatal("tenant defaults or Skill bootstrap lost", old)
 	}
 	p := core.Principal{TenantID: "a", SubjectType: "application", SubjectID: "app"}
+	def := core.ScheduleDefinition{ID: "retain-binding", Trigger: core.ScheduleTrigger{Type: "interval", IntervalSeconds: 60}, BindingID: "api", AgentID: "agent", Enabled: true, InputTemplate: core.Input{Content: []core.ContentBlock{{Type: "text", Text: "scheduled"}}}}
+	if _, _, e = s.CreateSchedule(t.Context(), p, def, "schedule-create", old, false, time.Now()); e != nil {
+		t.Fatal(e)
+	}
+	binding, _ := s.GetResource(t.Context(), "a", "channel-bindings", "api")
+	if _, _, e = m.Mutate(t.Context(), p, "channel-bindings", "api", binding.Body, binding.Version, true, "retire-binding", nil); core.AsError(e).HTTPStatus != 409 {
+		t.Fatal("schedule target retired", e)
+	}
+
 	conv, _, e := s.CreateConversation(t.Context(), p, core.CreateConversation{BindingID: "api", AgentID: "agent"}, "conv")
 	if e != nil {
 		t.Fatal(e)

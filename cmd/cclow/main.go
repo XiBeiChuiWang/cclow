@@ -24,6 +24,7 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/model"
 	"github.com/XiBeiChuiWang/cclow/internal/processtool"
 	"github.com/XiBeiChuiWang/cclow/internal/retrieval"
+	"github.com/XiBeiChuiWang/cclow/internal/scheduler"
 	"github.com/XiBeiChuiWang/cclow/internal/skills"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
 	toolrouter "github.com/XiBeiChuiWang/cclow/internal/tools"
@@ -133,6 +134,15 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	}
 	runtime := agent.New(store, model.New(nil).WithSecrets(manager.Secrets), agent.Options{Guard: manager.Guard, Tools: router, MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
 	runtime.Start(ctx)
+	schedules := scheduler.New(store, func(ctx context.Context, v core.Schedule) (core.AgentConfig, error) {
+		return cfg.Resolve(v.TenantID, v.BindingID, v.AgentID)
+	}, scheduler.Options{Wake: runtime.Wake})
+	schedules.Start(ctx)
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = schedules.Close(closeCtx)
+	}()
 	deliveries := delivery.NewWorker(store, delivery.NewSender(nil).WithSecrets(manager.Secrets), delivery.Options{Enabled: func(v core.DeliveryClaim) bool {
 		return cfg.DeliveryEnabled(v.TenantID, v.BindingID, v.TargetKind, v.EndpointID)
 	}})
@@ -156,12 +166,16 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	shutdown, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	// Stop computation and close subscriptions before draining HTTP streams. Durable runs remain recoverable.
+	scheduleErr := schedules.Close(shutdown)
 	runtimeErr := runtime.Close(shutdown)
 	deliveryErr := deliveries.Close(shutdown)
 	httpErr := h.Shutdown(shutdown)
 	_ = h.Engine.Close()
 	if e != nil {
 		return fmt.Errorf("HTTP listener stopped: %w", e)
+	}
+	if scheduleErr != nil {
+		return fmt.Errorf("schedule shutdown timed out")
 	}
 	if deliveryErr != nil {
 		return fmt.Errorf("delivery shutdown timed out")

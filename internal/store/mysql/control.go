@@ -61,7 +61,7 @@ func (s *Store) ListResources(ctx context.Context, tenant string) ([]core.Contro
 	return listControl(ctx, s.db, tenant)
 }
 func (s *Store) ControlTenantIDs(ctx context.Context) ([]string, error) {
-	rows, e := s.db.QueryContext(ctx, "SELECT tenant_id FROM control_tenant_locks WHERE tenant_id<>'__control_global__' ORDER BY tenant_id")
+	rows, e := s.db.QueryContext(ctx, "SELECT tenant_id FROM control_resources WHERE kind='tenant' AND id=tenant_id ORDER BY tenant_id")
 	if e != nil {
 		return nil, e
 	}
@@ -93,11 +93,7 @@ func (s *Store) MutateResource(ctx context.Context, p core.Principal, m core.Res
 		}
 	}
 	e = s.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := tx.ExecContext(ctx, "INSERT IGNORE INTO control_tenant_locks(tenant_id) VALUES ('__control_global__')"); e != nil {
-			return e
-		}
-		var global string
-		if e := tx.QueryRowContext(ctx, "SELECT tenant_id FROM control_tenant_locks WHERE tenant_id='__control_global__' FOR UPDATE").Scan(&global); e != nil {
+		if e := lockControl(ctx, tx); e != nil {
 			return e
 		}
 

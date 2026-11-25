@@ -93,8 +93,12 @@ func (s *Store) DeleteInputFile(ctx context.Context, p core.Principal, id, key s
 		if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM input_file_refs WHERE tenant_id=? AND file_id=?", p.TenantID, id).Scan(&refs); e != nil {
 			return e
 		}
-		if refs > 0 {
-			return core.Conflict("FILE_IN_USE", "input file is referenced by retained task history")
+		var scheduled int
+		if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM schedule_file_refs WHERE tenant_id=? AND file_id=?", p.TenantID, id).Scan(&scheduled); e != nil {
+			return e
+		}
+		if refs > 0 || scheduled > 0 {
+			return core.Conflict("FILE_IN_USE", "input file is referenced by retained tasks or a schedule")
 		}
 		f.State = "deleted"
 		_, e = tx.ExecContext(ctx, "UPDATE input_files SET state='deleted',data=? WHERE tenant_id=? AND id=?", jsonData(f), p.TenantID, id)

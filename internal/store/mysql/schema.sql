@@ -245,3 +245,33 @@ CREATE TABLE IF NOT EXISTS workspaces (
  data JSON NOT NULL,
  PRIMARY KEY(tenant_id,id), UNIQUE KEY conversation_workspace(tenant_id,conversation_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS schedules (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ enabled BOOLEAN NOT NULL,retired BOOLEAN NOT NULL DEFAULT FALSE,
+ next_run_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY(tenant_id,id),KEY due_schedules(retired,enabled,next_run_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS schedule_revisions (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ schedule_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ version BIGINT NOT NULL,data JSON NOT NULL,
+ PRIMARY KEY(tenant_id,schedule_id,version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS schedule_firings (
+ order_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ schedule_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ scheduled_for DATETIME(6) NULL,run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ data JSON NOT NULL,
+ UNIQUE KEY firing_identity(tenant_id,id),UNIQUE KEY scheduled_point(tenant_id,schedule_id,scheduled_for),KEY schedule_history(tenant_id,schedule_id,order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS schedule_file_refs (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ schedule_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ file_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ PRIMARY KEY(tenant_id,schedule_id,file_id),KEY file_dependencies(tenant_id,file_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS control_serialization (id TINYINT NOT NULL PRIMARY KEY) ENGINE=InnoDB;

@@ -144,3 +144,25 @@ GET `/v1/files/{id}/content` 下载，DELETE `/v1/files/{id}` 取消未使用输
 声明式进程工具通过 `/v1/config/process-tools` 登记 id、name、description、input_schema、可选 output_schema、command argv 和 environment_id。程序预装在指定镜像内，通过 stdin 读取一个 JSON 对象，stdout 输出一个 JSON 值；命令不会在 Go 宿主执行。Agent 的 process_tool_ids 缺省选择本租户全部声明，`[]` 禁用。对模型展示稳定的 process_ 名称及描述，调用固定程序和环境版本，输入校验后才准备执行。
 
 输出 JSON 最多 64 KiB；输出无效或不匹配 Schema 时，记录“已执行但结果不符合协议”，不自动重跑。进程中断沿用 Docker 的核对恢复；不能确认的调用进入 needs_attention。CLI 绑定可以向选定环境补充 env_refs 和只读 mounts；Agent 用 environment_id、cli_binding_ids 选择，命令入口作为提示传给模型。不同绑定不能静默覆盖同名密钥或挂载；模型、数据库、平台和应用认证凭证不能通过 CLI 环境传入容器。
+
+定时计划通过 `/v1/schedules` 管理，凭证用途为 tenant_config。例如：
+
+```json
+{
+  "id": "daily-report",
+  "trigger": {"type": "cron", "expression": "0 9 * * *"},
+  "timezone": "Asia/Shanghai",
+  "binding_id": "web",
+  "input_template": {"content": [{"type": "text", "text": "生成日报"}]},
+  "conversation_policy": {"type": "independent"},
+  "misfire_policy": "coalesce",
+  "overlap_policy": "skip",
+  "enabled": true
+}
+```
+
+Cron 使用标准五字段；interval 可用 `{"type":"interval","interval_seconds":60}`。时区用 IANA 名称，默认 Asia/Shanghai，触发时刻保存为 UTC。独立会话是默认值；已有会话用 `{"type":"existing","conversation_id":"..."}`，Agent 和入口必须一致。重启错过多个触发点时，coalesce 仅执行一次并记录最早未处理点，下一点推进到未来；skip 记录跳过。夏令时按 robfig/cron v3.0.1 的日历 Next 计算，不存在的本地时刻跳过。
+
+firing、Run 和下一触发点同事务提交，同一 scheduled_for 唯一；多个进程不会重复创建该次任务。上次计划任务尚未结束时，后续点记录 overlap 跳过；needs_attention 也算未结束。`POST /v1/schedules/{id}/triggers`（JSON `{}`）手动触发，不消耗正常触发点，仍检查启用、重叠及容量。`/firings` 保留提交、跳过与失败原因；Run 使用同一模型/工具/投递链路。PATCH/DELETE 使用 GET 的 opaque ETag 和 Idempotency-Key，启用状态改变不取消已提交 Run。
+
+计划引用的文件不可删除，引用的 Agent/入口不可退役；先修改或退役计划。飞书计划需要绑定中显式配置 default_chat_id，Webhook 回调仍只能选择获准登记目标。用户的 Run metadata 会持久保存，计划自动添加 schedule_id、firing_id 和 scheduled_for，均不作为身份授权或系统指令。

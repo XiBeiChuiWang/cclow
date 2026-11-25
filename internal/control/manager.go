@@ -402,7 +402,37 @@ func (m *Manager) Mutate(ctx context.Context, p core.Principal, kind, id string,
 			}
 			all[other] = records
 		}
-		_, e = m.compose(all)
+		snapshot, e := m.compose(all)
+		if e == nil {
+			targets, err := m.Store.ScheduleTargets(ctx, p.TenantID)
+			if err != nil {
+				return err
+			}
+			for _, schedule := range targets {
+				valid := false
+				for _, tenant := range snapshot.Tenants {
+					if tenant.ID != p.TenantID {
+						continue
+					}
+					for _, binding := range tenant.Bindings {
+						if binding.ID != schedule.BindingID {
+							continue
+						}
+						if binding.AgentID == schedule.AgentID {
+							valid = true
+						}
+						for _, allowed := range binding.AllowedAgentIDs {
+							if allowed == schedule.AgentID {
+								valid = true
+							}
+						}
+					}
+				}
+				if !valid {
+					return core.Conflict("RESOURCE_IN_USE", "active schedule definition still references this Agent or binding")
+				}
+			}
+		}
 		if retired && e != nil {
 			return core.Conflict("RESOURCE_IN_USE", "resource has active dependencies")
 		}
