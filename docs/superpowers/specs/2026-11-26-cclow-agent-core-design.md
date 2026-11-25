@@ -159,7 +159,7 @@ HTTP 返回、模型结束、工具结束、Run 结束、结果投递成功是�
 - 接口从受校验的 ChannelBinding 或应用接入凭证解析租户；普通聊天内容不能指定另一个租户。
 - 缓存、事件订阅、MCP 连接、模型配置、知识检索、工作区和 CLI 配置分别带租户作用域。
 - 执行身份包含租户、会话、Run、工具调用及配置版本；由宿主生成，模型不能覆盖。
-- `IdentityResolver`、`Authorizer` 保留扩展接口。首版只做应用级访问范围，上层应用负责自己的用户与会话访问规则。
+- `IdentityResolver`、`Authorizer` 保留扩展接口。首版解析应用身份并预留用户身份，所有核心接口统一接收 Principal；用户登录与用户级授权后续接入。
 
 ### 5.2 会话映射
 
@@ -180,13 +180,30 @@ HTTP 返回、模型结束、工具结束、Run 结束、结果投递成功是�
 
 租户表示 AI 应用，飞书发消息的人表示外部用户，CLI 登录身份表示实际业务操作主体，三者不可混用。首版可以让同一应用固定使用一个已授权 CLI 账号，但必须在配置和运行记录中明确这一事实；模型不能通过聊天文本切换 CLI 账号或自行选择另一租户的凭证。
 
-InputEnvelope 可保留外部用户 ID、群 ID、话题根标识和渠道元数据，供未来 Authorizer 或业务 CLI 使用。Runtime 生成的 tenant、conversation、run、invocation、config_version 才是可信执行作用域。外部用户 ID 仅作为元数据时，不代表框架已经实现用户鉴权。
+InputEnvelope 可保留外部用户 ID、群 ID、话题根标识和渠道元数据，供渠道身份适配及业务 CLI 使用。租户与可选用户从可信 Principal 取得，Runtime 再生成 conversation、run、invocation、config_version 等执行作用域；模型与请求正文不能覆盖。飞书外部用户标识可由已校验的渠道事件保留，未来再映射统一 UserID，不能直接把聊天元数据当作已认证用户。
 
 ### 5.4 唯一性和上下文寿命
 
 同一飞书群的普通消息共享一个上下文，因此群成员输入在同一历史中可见；开启独立话题后映射到另一个 Conversation。群内是否仅响应 @机器人由渠道配置决定，不能依赖模型从所有群消息中自行判断。
 
 会话关闭、新建对话、清空有效上下文是显式管理动作；默认不因服务重启或一次 Run 结束重建会话。历史删除、产物清理和租户停用属于不同操作，应独立定义保留与恢复影响。
+
+### 5.5 统一调用身份 Principal
+
+凭证代表调用者，其解析结果同时支持租户与用户维度。第一版先实现应用主体，UserID 留空；后续接入用户认证时，在同一结构中填入可信 UserID，核心服务与资源接口不更换身份模型。Key 可以是不透明随机值，通过服务端查询关联身份；也可由后续认证适配器验证 Token 的声明，字段无需直接编码在 Key 字符串里。
+
+| 字段 | 含义与首版约定 |
+| --- | --- |
+| tenant_id | 普通租户调用必填，表示数据及能力所属租户；平台管理动作的目标租户从管理路径取得 |
+| subject_type | application、user、platform；首版租户凭证使用 application，user 为后续能力 |
+| subject_id | 租户范围内稳定的调用主体标识，与 subject_type 一起识别主体，不随凭证轮换改变 |
+| user_id | 可选的统一用户 ID；应用身份为空，用户认证接入后由可信认证适配器填入 |
+| credential_id | 当前 Key 或 Token 的追踪标识，只用于凭证管理和审计，不充当用户或稳定主体 ID |
+| scopes / resource_constraints | 凭证用途与允许的 Agent、绑定等范围，仍受租户和平台限制 |
+
+IdentityResolver 从凭证或受信渠道解析 Principal，Authorizer 接收 Principal、操作与资源；应用服务统一使用该身份执行读写。Conversation 保存 created_by_subject 与可选 created_by_user_id；Run、维护操作和处置记录保存 initiated_by_subject 与可选 initiated_by_user_id，均由宿主写入，不能从普通 metadata 复制。
+
+用户身份扩展不改变会话映射：群聊和话题仍按第 5.2 章共享或独立上下文，UserID 表示谁发起操作，不能直接作为所有会话的分组键。首版记录身份与保留接口，不实现用户目录、登录、组成员关系或用户级访问规则；后续 Authorizer 在同一 Principal 上增加校验。
 
 ## 6. 模型与配置
 
@@ -737,13 +754,13 @@ Hertz 承担路由、绑定与校验、应用凭证校验、请求追踪、错�
 
 Hertz 官方 SSE 说明支持事件 ID 与 Last-Event-ID，并强调 Writer 与 Handler 生命周期一致，见 [Hertz SSE](https://www.cloudwego.io/docs/hertz/tutorials/basic-feature/sse/)。工程选择服务端框架，不改变本文 JSON、HTTP 状态与事件契约。
 
-### 18.2 命名空间、凭证与租户解析
+### 18.2 命名空间、凭证与调用身份
 
 | 标记 | 凭证与调用方 | 可访问范围 |
 | --- | --- | --- |
 | P | 平台管理凭证，仅部署管理端持有 | /admin/v1，创建租户、发放或撤销租户凭证、设置平台限额 |
 | T | 租户配置凭证，固定绑定一个 tenant_id | 本租户 /v1/config、调度管理、诊断与异常处置；可调用本租户运行接口 |
-| A | 应用运行凭证，固定绑定一个 tenant_id 及允许的 Agent / ChannelBinding | 本应用会话、Run、事件、文件、产物及安全能力目录；不能修改模型 Key 或扩展配置 |
+| A | 运行凭证，解析 tenant_id、可选 user_id 及允许的 Agent / ChannelBinding；首版使用应用主体 | 本应用会话、Run、事件、文件、产物及安全能力目录；不能修改模型 Key 或扩展配置 |
 | W | 渠道专用签名或飞书协议认证 | 仅对应 binding_id 的入站回调，不复用管理凭证 |
 | O | 运维访问控制，部署侧网络限制或专用凭证 | 就绪、指标和受限运维信息 |
 
@@ -752,6 +769,8 @@ P、T、A 是首版应用级凭证用途，属于接口访问范围，不建设�
 P 首次由部署配置注入；平台通过管理 API 发放 T / A。凭证撤销立即阻止后续请求，运行中强制停用的处理遵循宿主限制。浏览器由应用 BFF 代理，或使用后续身份适配器发放的受限凭证；不向网页暴露 P / T。原生 EventSource 不能自定义 Bearer Header 时，采用支持 Header 的 fetch 流客户端或同源 BFF，不把长期 Key 放进 URL。
 
 应用凭证的资源约束必须落实在查询、下载和事件订阅中；不能只检查 tenant_id。A 是否可以读取该应用所有会话由其可信接入边界决定；最终用户之间的隔离由应用或未来 Authorizer 提供，不能把 external_user_id 当作已认证身份。
+
+所有凭证统一解析为第 5.5 章的 Principal，包含 tenant_id、subject_type、subject_id、可选 user_id、credential_id 和资源范围。首版 UserID 为空，后续用户认证直接复用该结构；不允许调用方通过 X-User-ID 或请求正文自报用户。幂等的调用主体使用稳定的 subject_type 与 subject_id，凭证轮换不改变主体；认证层与渠道适配器负责将可信外部用户映射到统一身份。
 
 ### 18.3 全局 HTTP 与数据约定
 
@@ -814,7 +833,7 @@ DELETE 配置资源表示从有效配置中退役，保留历史版本和运行�
 | POST | /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/rotations | P | 201 新凭证；旧凭证按显式过渡期限失效 |
 | POST | /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/revocations | P | 200 已撤销状态；重复撤销不改变结果 |
 
-租户创建输入为 name、description、limits、defaults；AccessKey 输入为 purpose、name、allowed_agent_ids、allowed_binding_ids、expires_at。平台限额为上限，租户配置不能放宽。停用租户阻止新输入和新工具启动，已启动的任务登记取消并按第 9 章收尾，不能把业务副作用描述为已回滚。
+租户创建输入为 name、description、limits、defaults；AccessKey 输入为 purpose、name、可选 subject_ref、allowed_agent_ids、allowed_binding_ids、expires_at。subject_ref 绑定稳定应用主体，首次可由宿主生成；响应元数据包含 subject_type、subject_id 和可选 user_id。首版只发放应用主体凭证，用户主体由后续认证能力接入，不能自行提交一个未验证 UserID 获得身份。平台限额为上限，租户配置不能放宽。停用租户阻止新输入和新工具启动，已启动的任务登记取消并按第 9 章收尾，不能把业务副作用描述为已回滚。
 
 ### 18.6 租户配置、版本与校验接口
 
