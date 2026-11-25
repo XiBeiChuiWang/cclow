@@ -115,9 +115,6 @@ func TestSkillSelectionIsPinnedDuringConfigurationResolve(t *testing.T) {
 		t.Fatal(old, e)
 	}
 	os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: reports\ndescription: reports method\n---\nupdated"), 0600)
-	if e = cfg.PrepareSkills(); e != nil {
-		t.Fatal(e)
-	}
 	next, e := cfg.Resolve("tenant_a", "binding_a", "")
 	if e != nil || next.Skills[0].Version == old.Skills[0].Version || next.Version == old.Version {
 		t.Fatal("new Run did not receive new Skill version", next, e)

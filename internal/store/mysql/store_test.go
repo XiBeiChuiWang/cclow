@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	contextbuilder "github.com/XiBeiChuiWang/cclow/internal/context"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
 	"github.com/XiBeiChuiWang/cclow/internal/testutil"
@@ -354,14 +355,14 @@ func TestHistoryLimitRejectsInsteadOfOmittingCurrentInput(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer tx.Rollback()
-	for i := 1; i <= 10000; i++ {
+	for i := 1; i <= 10001; i++ {
 		m := core.Message{ID: core.NewID("msg"), ConversationID: c.ID, RunID: "old", Role: "user", Seq: fmt.Sprint(i), Content: []core.ContentBlock{{Type: "text", Text: "old"}}}
 		raw, _ := json.Marshal(m)
 		if _, e = tx.Exec("INSERT INTO messages (tenant_id,conversation_id,id,run_id,seq,data,reasoning_content) VALUES (?,?,?,?,?,?,?)", "a", c.ID, m.ID, "old", i, raw, ""); e != nil {
 			t.Fatal(e)
 		}
 	}
-	if _, e = tx.Exec("UPDATE conversations SET next_seq=10000 WHERE tenant_id='a' AND id=?", c.ID); e != nil {
+	if _, e = tx.Exec("UPDATE conversations SET next_seq=10001 WHERE tenant_id='a' AND id=?", c.ID); e != nil {
 		t.Fatal(e)
 	}
 	if e = tx.Commit(); e != nil {
@@ -380,5 +381,36 @@ func TestHistoryLimitRejectsInsteadOfOmittingCurrentInput(t *testing.T) {
 		}
 	} else if core.AsError(e).Code != "HISTORY_LIMIT_EXCEEDED" {
 		t.Fatal(e)
+	}
+	if e = s.Finish(ctx, claim.Lease, "failed", core.Conflict("HISTORY_LIMIT_EXCEEDED", "history limit")); e != nil {
+		t.Fatal(e)
+	}
+	op, _, e := s.SubmitCompaction(ctx, principal("a"), c.ID, "", "repair", cfg("a"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	maintenance, e := s.Claim(ctx, "maintenance", 30*time.Second)
+	if e != nil {
+		t.Fatal(e)
+	}
+	state, e := s.ContextState(ctx, maintenance.Lease)
+	if e != nil {
+		t.Fatal("manual compaction cannot recover long history", e)
+	}
+	plan, e := contextbuilder.New(nil).Plan(maintenance.Config, state, nil, true)
+	if e != nil || !plan.NeedsCompaction {
+		t.Fatal(plan, e)
+	}
+	a, e := s.StartAttempt(ctx, maintenance.Lease, plan.SummaryRequest)
+	if e != nil {
+		t.Fatal(e)
+	}
+	v := core.Compaction{ID: core.NewID("compaction"), Summary: "checkpoint", CoveredUntilSeq: plan.CoveredUntilSeq, FirstKeptSeq: plan.FirstKeptSeq, ModelAttemptID: a.ID}
+	if e = s.CommitCompaction(ctx, maintenance.Lease, v, core.ModelResponse{Text: v.Summary, FinishReason: "stop"}, state.LastMessageSeq); e != nil {
+		t.Fatal(e)
+	}
+	saved, e := s.GetOperation(ctx, "a", op.ID)
+	if e != nil || saved.Status != "succeeded" {
+		t.Fatal(saved, e)
 	}
 }

@@ -51,7 +51,9 @@ type ContextState struct {
 	Messages       []Message
 	Compaction     *Compaction
 	LastMessageSeq string
-	Focus          string
+	// Truncated means Messages is a bounded prefix, usable only for compaction.
+	Truncated bool
+	Focus     string
 }
 type Compaction struct {
 	ID                     string    `json:"id"`

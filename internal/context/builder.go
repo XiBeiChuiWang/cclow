@@ -90,7 +90,7 @@ func (b *Builder) Plan(cfg core.AgentConfig, state core.ContextState, tools []co
 		out.Request.Messages = append(out.Request.Messages, toModel(m))
 	}
 	out.EstimatedInputTokens = b.countRequest(out.Request)
-	if !force && out.EstimatedInputTokens <= int(float64(available)*policy.TriggerRatio) {
+	if !force && !state.Truncated && out.EstimatedInputTokens <= int(float64(available)*policy.TriggerRatio) {
 		return out, nil
 	}
 	if len(groups) < 2 {

@@ -45,7 +45,18 @@ func readContextState(ctx context.Context, tx *sql.Tx, l core.Lease) (core.Conte
 	state.LastMessageSeq = fmt.Sprint(last)
 	state.Messages, e = readMessages(ctx, tx, l.TenantID, l.ConversationID, after, 10001, false)
 	if e == nil && len(state.Messages) > 10000 {
-		return state, core.Conflict("HISTORY_LIMIT_EXCEEDED", "effective history exceeds supported limit; compact before continuing")
+		state.Messages = state.Messages[:10000]
+		// Do not expose a prefix ending halfway through a tool group.
+		for i := 0; i < len(state.Messages); i++ {
+			if n := len(state.Messages[i].ToolCalls); n > 0 {
+				if i+n >= len(state.Messages) {
+					state.Messages = state.Messages[:i]
+					break
+				}
+				i += n
+			}
+		}
+		state.Truncated = true
 	}
 	return state, e
 }

@@ -104,6 +104,9 @@ func (s *Store) Admit(ctx context.Context, l core.Lease) ([]core.Message, error)
 			}
 		}
 		state, e := readContextState(ctx, tx, l)
+		if e == nil && state.Truncated {
+			return core.Conflict("HISTORY_LIMIT_EXCEEDED", "effective history exceeds supported limit; compact before continuing")
+		}
 		messages = state.Messages
 		return e
 	})
