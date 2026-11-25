@@ -28,6 +28,10 @@ type Store interface {
 	StartAttempt(context.Context, Lease, ModelRequest) (Attempt, error)
 	FailAttempt(context.Context, Lease, string, *Error) error
 	CommitResponse(context.Context, Lease, Attempt, ModelResponse) error
+	CommitToolBatch(context.Context, Lease, Attempt, ModelResponse, []ToolDefinition) error
+	PendingTools(context.Context, Lease) ([]ToolInvocation, error)
+	AuthorizeToolStart(context.Context, Lease, string) error
+	CommitToolResult(context.Context, Lease, string, ToolResult) error
 	Finish(context.Context, Lease, string, *Error) error
 	Messages(context.Context, string, string, int64, int) ([]Message, error)
 	Events(context.Context, string, string, int64, int) (EventPage, error)

@@ -129,14 +129,25 @@ func (s *Store) StartAttempt(ctx context.Context, l core.Lease, request core.Mod
 		if r.value.CancelRequested {
 			return core.Conflict("RUN_CANCELING", "run is being canceled")
 		}
-		if r.value.AttemptCount >= r.config.MaxAttempts {
+		if r.value.StepAttemptCount >= r.config.MaxAttempts {
 			return core.Conflict("ATTEMPT_BUDGET_EXCEEDED", "model attempt budget exhausted")
 		}
 		_, e = tx.ExecContext(ctx, "UPDATE model_attempts SET status='interrupted',finished_at=?,error_json=? WHERE tenant_id=? AND run_id=? AND status='running'", now(), jsonData(core.Conflict("PROCESS_INTERRUPTED", "previous model attempt was interrupted")), l.TenantID, l.RunID)
 		if e != nil {
 			return e
 		}
+		var pending int
+		if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tool_invocations WHERE tenant_id=? AND run_id=? AND state<>'completed'", l.TenantID, l.RunID).Scan(&pending); e != nil {
+			return e
+		}
+		if pending > 0 {
+			return core.Conflict("PENDING_TOOLS", "tool batch must finish before another model request")
+		}
+		if r.value.ModelStepCount >= r.config.MaxSteps {
+			return core.Conflict("STEP_BUDGET_EXCEEDED", "model step budget exhausted")
+		}
 		r.value.AttemptCount++
+		r.value.StepAttemptCount++
 		result = core.Attempt{ID: core.NewID("attempt"), MessageID: core.NewID("msg"), Number: r.value.AttemptCount}
 		_, e = tx.ExecContext(ctx, "INSERT INTO model_attempts (tenant_id,id,run_id,message_id,attempt_number,status,started_at,request_json) VALUES (?,?,?,?,?,'running',?,?)", l.TenantID, result.ID, l.RunID, result.MessageID, result.Number, now(), jsonData(request))
 		if e != nil {
@@ -186,6 +197,7 @@ func (s *Store) CommitResponse(ctx context.Context, l core.Lease, a core.Attempt
 		if e = s.appendMessage(ctx, tx, &c, &m); e != nil {
 			return e
 		}
+		r.value.ModelStepCount++
 		r.value.FinalMessageIDs = []string{m.ID}
 		r.value.Usage.InputTokens += response.Usage.InputTokens
 		r.value.Usage.OutputTokens += response.Usage.OutputTokens
@@ -213,6 +225,9 @@ func (s *Store) finishLocked(ctx context.Context, tx *sql.Tx, c *convRecord, r *
 	at := now()
 	r.value.Status = status
 	r.value.FinishedAt = &at
+	if status == "needs_attention" {
+		r.value.FinishedAt = nil
+	}
 	r.value.Error = problem
 	if status == "needs_attention" {
 		c.value.Blocked = true

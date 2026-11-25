@@ -88,3 +88,16 @@ CREATE TABLE IF NOT EXISTS model_attempts (
  PRIMARY KEY (tenant_id,id),
  UNIQUE KEY run_attempt (tenant_id,run_id,attempt_number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS tool_invocations (
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ conversation_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ run_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ attempt_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ position INT NOT NULL,
+ state VARCHAR(24) NOT NULL,
+ data JSON NOT NULL,
+ PRIMARY KEY (tenant_id,id),
+ UNIQUE KEY batch_position (tenant_id,attempt_id,position),
+ KEY pending_run_tools (tenant_id,run_id,state)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
