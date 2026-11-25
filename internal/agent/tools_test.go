@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -227,5 +228,53 @@ func TestRuntimeUnconfirmedToolCancellationBlocksFollowup(t *testing.T) {
 	next, e := s.GetRun(context.Background(), "a", follow.ID)
 	if e != nil || next.Status != "queued" {
 		t.Fatal("follow-up bypassed unconfirmed cancellation", next, e)
+	}
+}
+
+type preparingExecutor struct {
+	durableExecutor
+	preparing chan struct{}
+}
+
+func (e *preparingExecutor) Prepare(ctx context.Context, _ core.ToolInvocation, _ core.AgentConfig) error {
+	close(e.preparing)
+	<-ctx.Done()
+	return ctx.Err()
+}
+func TestCancellationDuringPrepareClosesEveryToolCall(t *testing.T) {
+	for _, count := range []int{1, 2} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			s := store(t)
+			r := input(t, s, "a", "", "operate")
+			exec := &preparingExecutor{preparing: make(chan struct{})}
+			startWithTools(t, s, providerFunc(func(context.Context, core.ModelRequest, func(core.Delta)) (core.ModelResponse, error) {
+				calls := []core.ToolCall{}
+				for i := range count {
+					calls = append(calls, core.ToolCall{ID: fmt.Sprint(i), Name: "shell", Arguments: `{"command":"operation"}`})
+				}
+				return core.ModelResponse{ToolCalls: calls, FinishReason: "tool_calls"}, nil
+			}), exec)
+			select {
+			case <-exec.preparing:
+			case <-time.After(time.Second):
+				t.Fatal("prepare not entered")
+			}
+			if _, _, e := s.RequestCancel(context.Background(), core.Principal{TenantID: "a", SubjectType: "application", SubjectID: "service"}, r.ID, "cancel"); e != nil {
+				t.Fatal(e)
+			}
+			wait(t, s, r, "canceled")
+			history, e := s.Messages(context.Background(), "a", r.ConversationID, 0, 100)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if len(history) != 2+count {
+				t.Fatalf("unpaired canceled tool call: %+v", history)
+			}
+			for _, m := range history[2:] {
+				if m.Role != "tool" || !strings.Contains(core.Input{Content: m.Content}.Text(), `"canceled":true`) {
+					t.Fatal("missing explicit canceled tool result", m)
+				}
+			}
+		})
 	}
 }
