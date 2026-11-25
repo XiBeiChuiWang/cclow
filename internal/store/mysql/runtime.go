@@ -203,6 +203,10 @@ func (s *Store) Finish(ctx context.Context, l core.Lease, status string, problem
 	})
 }
 func (s *Store) finishLocked(ctx context.Context, tx *sql.Tx, c *convRecord, r *runRecord, l core.Lease, status string, problem *core.Error) error {
+	if r.value.CancelRequested && status != "needs_attention" {
+		status = "canceled"
+		problem = nil
+	}
 	at := now()
 	r.value.Status = status
 	r.value.FinishedAt = &at

@@ -243,3 +243,23 @@ func TestPaginationCursorIsBoundToTenantAndFilters(t *testing.T) {
 		t.Fatal("cursor reused with changed filter")
 	}
 }
+
+func TestPersistedCancellationWinsBeforeFailureCompletion(t *testing.T) {
+	s, _ := setup(t)
+	c := conversation(t, s, "a", "")
+	r := submit(t, s, c, "cancel race", "race")
+	claim, e := s.Claim(ctx, "owner", time.Second)
+	if e != nil || claim == nil {
+		t.Fatal(e)
+	}
+	if _, _, e = s.RequestCancel(ctx, principal("a"), r.ID, "cancel-first"); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Finish(ctx, claim.Lease, "failed", core.Conflict("MODEL_FAILED", "model failed after cancellation")); e != nil {
+		t.Fatal(e)
+	}
+	got, e := s.GetRun(ctx, "a", r.ID)
+	if e != nil || got.Status != "canceled" || got.Error != nil {
+		t.Fatalf("persisted cancellation overwritten: %#v %v", got, e)
+	}
+}
