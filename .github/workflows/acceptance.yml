@@ -1,7 +1,7 @@
 name: acceptance
 on:
   push:
-    branches: [master, 'codex/**']
+    branches: [master]
   pull_request:
     branches: [master]
 permissions:
@@ -18,7 +18,7 @@ jobs:
           MYSQL_ROOT_HOST: '%'
         ports: ['3306:3306']
         options: >-
-          --health-cmd='mysqladmin ping -h localhost --silent'
+          --health-cmd="mysqladmin ping -h localhost --silent"
           --health-interval=5s --health-timeout=3s --health-retries=30
     env:
       CCLOW_TEST_MYSQL_DSN: root:test-only-password@tcp(127.0.0.1:3306)/mysql?parseTime=true&loc=UTC
