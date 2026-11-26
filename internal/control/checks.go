@@ -25,11 +25,22 @@ func (m *Manager) CreateCheck(ctx context.Context, p core.Principal, kind, id st
 	if command.Probe != "" && (kind != "model-profiles" || command.Probe != "tool_call") || len(command.Query) > 8192 || command.Query != "" && kind != "knowledge-sources" {
 		return core.Operation{}, false, core.Invalid("INVALID_CHECK", "unsupported check parameters")
 	}
-	r, e := m.Get(ctx, p.TenantID, kind, id)
+
+	projects, platform, e := m.Store.ConfigurationSnapshot(ctx)
 	if e != nil {
 		return core.Operation{}, false, e
 	}
-	snapshot, e := m.Snapshot(ctx)
+	var r core.ControlResource
+	for _, candidate := range projects[p.TenantID] {
+		if candidate.Kind == kind && candidate.ID == id && !candidate.Retired {
+			r = candidate
+			break
+		}
+	}
+	if r.ID == "" {
+		return core.Operation{}, false, core.NotFound()
+	}
+	snapshot, e := m.composeWithPlatform(projects, platform)
 	if e != nil {
 		return core.Operation{}, false, e
 	}
@@ -112,14 +123,19 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	ctx = core.WithCallScope(ctx, core.CallScope{OperationID: j.Operation.ID})
-	enabled, e := r.manager.Store.TenantEnabled(ctx, j.Resource.TenantID)
+	enabled, e := r.manager.Store.TenantEnabled(ctx, j.Operation.TenantID)
 	if e != nil {
 		return nil, e
 	}
 	if !enabled {
 		return nil, core.Conflict("TENANT_DISABLED", "tenant is disabled")
 	}
-	current, e := r.manager.Get(ctx, j.Resource.TenantID, j.Resource.Kind, j.Resource.ID)
+	var current core.ControlResource
+	if j.Resource.Scope == core.ScopePlatform {
+		current, e = r.manager.PlatformGet(ctx, j.Resource.Kind, j.Resource.ID)
+	} else {
+		current, e = r.manager.Get(ctx, j.Operation.TenantID, j.Resource.Kind, j.Resource.ID)
+	}
 	if e != nil {
 		return nil, e
 	}
@@ -146,7 +162,7 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 		if cfg.MaxOutputTokens < 1 {
 			cfg.MaxOutputTokens = 16
 		}
-		req := core.ModelRequest{TenantID: j.Resource.TenantID, Purpose: "connectivity_check", Config: cfg, Messages: []core.ModelMessage{{Role: "user", Content: "Reply with OK."}}}
+		req := core.ModelRequest{TenantID: j.Operation.TenantID, Purpose: "connectivity_check", Config: cfg, Messages: []core.ModelMessage{{Role: "user", Content: "Reply with OK."}}}
 		if j.Command.Probe == "tool_call" {
 			req.Messages[0].Content = "Call connectivity_probe with an empty object. This is a capability check."
 			req.Tools = []core.ToolDefinition{{Name: "connectivity_probe", Description: "No-op connectivity probe", Parameters: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}}
@@ -175,9 +191,9 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 		if e != nil {
 			return nil, e
 		}
-		defer r.mcp.Refresh(j.Resource.TenantID, j.Operation.ID)
+		defer r.mcp.Refresh(j.Operation.TenantID, j.Operation.ID)
 		raw, _ := json.Marshal(defs)
-		if e = r.manager.Store.PutCheckCapabilityCache(ctx, j, core.CapabilityCache{TenantID: j.Resource.TenantID, Kind: j.Resource.Kind, ResourceID: j.Resource.ID, ResourceRevision: j.Resource.RevisionID, DiscoveredAt: time.Now().UTC(), Data: raw}); e != nil {
+		if e = r.manager.Store.PutCheckCapabilityCache(ctx, j, core.CapabilityCache{TenantID: j.Operation.TenantID, Kind: j.Resource.Kind, ResourceID: j.Resource.ID, ResourceRevision: j.Resource.RevisionID, DiscoveredAt: time.Now().UTC(), Data: raw}); e != nil {
 			return nil, e
 		}
 		result["declaration_count"] = len(defs)
@@ -191,7 +207,7 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 		if query == "" {
 			query = "connectivity probe"
 		}
-		out, e := r.search.Search(ctx, core.RetrievalRequest{Source: source, TenantScope: j.Resource.TenantID, SourceIDs: source.SourceIDs, Query: query, TopK: 1})
+		out, e := r.search.Search(ctx, core.RetrievalRequest{Source: source, TenantScope: j.Operation.TenantID, SourceIDs: source.SourceIDs, Query: query, TopK: 1})
 		if e != nil {
 			return nil, e
 		}
@@ -207,7 +223,7 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 			if j.Config.Feishu == nil {
 				return nil, core.NotFound()
 			}
-			if e := r.sender.CheckFeishu(ctx, j.Resource.TenantID, j.Config.Feishu); e != nil {
+			if e := r.sender.CheckFeishu(ctx, j.Operation.TenantID, j.Config.Feishu); e != nil {
 				return nil, e
 			}
 			result["token_obtained"] = true
@@ -218,7 +234,7 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 				return nil, core.NotFound()
 			}
 			for _, ref := range b.Webhook.Keys {
-				if _, e := secret.Resolve(ctx, r.manager.Secrets, j.Resource.TenantID, "webhook", ref); e != nil {
+				if _, e := secret.Resolve(ctx, r.manager.Secrets, j.Operation.TenantID, "webhook", ref); e != nil {
 					return nil, e
 				}
 			}
@@ -239,7 +255,7 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 			return nil, core.Invalid("INVALID_SKILL", "Skill package could not be prepared")
 		}
 		raw, _ = json.Marshal(packages)
-		if e = r.manager.Store.PutCheckCapabilityCache(ctx, j, core.CapabilityCache{TenantID: j.Resource.TenantID, Kind: j.Resource.Kind, ResourceID: j.Resource.ID, ResourceRevision: j.Resource.RevisionID, DiscoveredAt: time.Now().UTC(), Data: raw}); e != nil {
+		if e = r.manager.Store.PutCheckCapabilityCache(ctx, j, core.CapabilityCache{TenantID: j.Operation.TenantID, Kind: j.Resource.Kind, ResourceID: j.Resource.ID, ResourceRevision: j.Resource.RevisionID, DiscoveredAt: time.Now().UTC(), Data: raw}); e != nil {
 			return nil, e
 		}
 		summaries := []map[string]any{}
@@ -251,4 +267,38 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 		return nil, core.NotFound()
 	}
 	return result, nil
+}
+
+func (m *Manager) CreateModelCheck(ctx context.Context, p core.Principal, ref core.ModelRef, cmd core.CheckCommand, key string) (core.Operation, bool, error) {
+	if ref.Scope == core.ScopeProject {
+		return m.CreateCheck(ctx, p, "model-profiles", ref.ID, cmd, key)
+	}
+	if ref.Scope != core.ScopePlatform || cmd.Query != "" || (cmd.Probe != "" && cmd.Probe != "tool_call") {
+		return core.Operation{}, false, core.Invalid("INVALID_CHECK", "invalid model reference or check")
+	}
+
+	projects, platform, e := m.Store.ConfigurationSnapshot(ctx)
+	if e != nil {
+		return core.Operation{}, false, e
+	}
+	var r core.ControlResource
+	for _, candidate := range platform {
+		if candidate.Kind == "model-profiles" && candidate.ID == ref.ID && !candidate.Retired {
+			r = candidate
+			break
+		}
+	}
+	if r.ID == "" {
+		return core.Operation{}, false, core.NotFound()
+	}
+	snapshot, e := m.composeWithPlatform(projects, platform)
+	if e != nil {
+		return core.Operation{}, false, e
+	}
+	for _, profile := range snapshot.PlatformModels {
+		if profile.ID == ref.ID {
+			return m.Store.CreateCheck(ctx, p, r, cmd, core.AgentConfig{TenantID: p.TenantID, Model: profile, ModelRef: &ref, ModelRevision: r.RevisionID}, key)
+		}
+	}
+	return core.Operation{}, false, core.NotFound()
 }

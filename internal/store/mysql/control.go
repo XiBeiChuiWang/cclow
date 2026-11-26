@@ -131,7 +131,7 @@ func (s *Store) MutateResource(ctx context.Context, p core.Principal, m core.Res
 			return core.Precondition(false)
 		}
 		at := now()
-		result = core.ControlResource{TenantID: p.TenantID, Kind: m.Kind, ID: m.ID, RevisionID: core.NewID("rev"), Version: old.Version + 1, Body: m.Body, Retired: m.Retired, CreatedAt: old.CreatedAt, UpdatedAt: at}
+		result = core.ControlResource{Scope: core.ScopeProject, TenantID: p.TenantID, Kind: m.Kind, ID: m.ID, RevisionID: core.NewID("rev"), Version: old.Version + 1, Body: m.Body, Retired: m.Retired, CreatedAt: old.CreatedAt, UpdatedAt: at}
 		if !exists {
 			result.CreatedAt = at
 		}

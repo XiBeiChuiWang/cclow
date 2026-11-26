@@ -77,7 +77,11 @@ func (m *Manager) validateReferences(tenant, kind string, raw []byte, all []core
 			return nil
 		}
 		if strings.HasPrefix(ref, "secret:") {
-			id := strings.TrimPrefix(ref, "secret:")
+			parsed, ok := core.ParseSecretReference(ref)
+			if !ok || parsed.Scope != core.ScopeProject || parsed.Version != "" {
+				return core.Invalid("INVALID_SECRET_REFERENCE", "project secret reference required")
+			}
+			id := parsed.ID
 			for _, r := range all {
 				if r.Kind == "secrets" && r.ID == id && !r.Retired {
 					var s struct {
@@ -101,6 +105,17 @@ func (m *Manager) validateReferences(tenant, kind string, raw []byte, all []core
 		switch x := v.(type) {
 		case map[string]any:
 			for k, item := range x {
+				if k == "credential_ref" {
+					raw, _ := json.Marshal(item)
+					var ref core.SecretRef
+					if json.Unmarshal(raw, &ref) != nil || ref.Scope != core.ScopeProject || ref.Version != "" || !config.ValidID(ref.ID) {
+						return core.Invalid("INVALID_SECRET_REFERENCE", "project model requires a project credential")
+					}
+					if e := check("secret:"+ref.ID, "model"); e != nil {
+						return e
+					}
+					continue
+				}
 				purpose := ""
 				switch k {
 				case "api_key_env":

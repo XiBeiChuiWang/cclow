@@ -69,6 +69,21 @@ func (a *adminAPI) register(h *server.Hertz) {
 			return nil
 		}))
 	}
+	for _, kind := range []string{"model-profiles", "secrets"} {
+		kind := kind
+		handler := a.wrap(func(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+			return a.platformResource(ctx, c, p, kind)
+		})
+		path := "/admin/v1/" + kind
+		h.GET(path, handler)
+		h.POST(path, handler)
+		h.GET(path+"/:resource_id", handler)
+		h.PATCH(path+"/:resource_id", handler)
+		h.DELETE(path+"/:resource_id", handler)
+	}
+	h.GET(project+"/available-models", a.wrap(a.availableModels))
+	h.POST(project+"/available-models/:scope/:resource_id/checks", a.wrap(a.checkAvailableModel))
+
 	h.GET(project+"/mcp-servers/:resource_id/tools", a.wrap(a.cachedTools))
 	h.GET(project+"/conversations", a.wrap(a.listConversations))
 	h.GET(project+"/conversations/:conversation_id", a.wrap(a.getConversation))

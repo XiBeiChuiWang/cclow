@@ -83,11 +83,33 @@ func TestManagedModelSecretRotationAndIndependentSnapshot(t *testing.T) {
 		t.Fatal(e)
 	}
 	uses, e := s.SecretUses(ctx, "a")
-	if e != nil || len(uses) != 2 || uses[0].Version == uses[1].Version {
+	if e != nil || len(uses) != 2 || uses[0].Version != uses[1].Version {
 		t.Fatal("credential versions were not recorded", uses, e)
 	}
-	if strings.Join(observed, ",") != "Bearer first-value,Bearer second-value" {
-		t.Fatal("pinned config did not resolve current secret", observed)
+	if strings.Join(observed, ",") != "Bearer first-value,Bearer first-value" {
+		t.Fatal("queued configuration changed its pinned credential", observed)
+	}
+
+	// A fresh resolver (including a process restart) selects the rotated revision,
+	// while the already admitted snapshot remains usable.
+	restarted, e := control.New(ctx, s, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	fresh, e := restarted.Snapshot(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	latest, e := fresh.Resolve("a", "api", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	request.Config = latest.Model
+	if _, e = client.Generate(ctx, request, func(core.Delta) {}); e != nil {
+		t.Fatal(e)
+	}
+	if observed[len(observed)-1] != "Bearer second-value" {
+		t.Fatal("new Run did not use rotated credential")
 	}
 	history, e := s.ListResourceRevisions(ctx, "a", "secrets", "key")
 	raw, _ := json.Marshal(history)

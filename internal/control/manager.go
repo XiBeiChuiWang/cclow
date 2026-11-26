@@ -139,6 +139,9 @@ func New(ctx context.Context, s *storemysql.Store, cfg *config.Config) (*Manager
 			}
 		}
 	}
+	if e = m.migrateModelReferences(ctx); e != nil {
+		return nil, e
+	}
 	m.Secrets = secret.NewResolver(s, m.Vault, m.AllowEnv)
 	return m, nil
 }
@@ -160,21 +163,20 @@ func (m *Manager) seed(ctx context.Context, tenant, kind, id string, body []byte
 	return e
 }
 func (m *Manager) Snapshot(ctx context.Context) (*config.Config, error) {
-	ids, e := m.Store.ControlTenantIDs(ctx)
+	projects, platform, e := m.Store.ConfigurationSnapshot(ctx)
 	if e != nil {
 		return nil, e
 	}
-	all := map[string][]core.ControlResource{}
-	for _, id := range ids {
-		r, e := m.Store.ListResources(ctx, id)
-		if e != nil {
-			return nil, e
-		}
-		all[id] = r
-	}
-	return m.compose(all)
+	return m.composeWithPlatform(projects, platform)
 }
 func (m *Manager) compose(all map[string][]core.ControlResource) (*config.Config, error) {
+	platform, e := m.Store.ListPlatformResources(context.Background())
+	if e != nil {
+		return nil, e
+	}
+	return m.composeWithPlatform(all, platform)
+}
+func (m *Manager) composeWithPlatform(all map[string][]core.ControlResource, platform []core.ControlResource) (*config.Config, error) {
 	var root map[string]json.RawMessage
 	if e := json.Unmarshal(m.base, &root); e != nil {
 		return nil, e
@@ -241,6 +243,69 @@ func (m *Manager) compose(all map[string][]core.ControlResource) (*config.Config
 			}
 		}
 	}
+	versions := map[string]string{}
+	secretVersions := map[string]string{}
+	for tenant, resources := range all {
+		for _, r := range resources {
+			if r.Retired {
+				continue
+			}
+			if r.Kind == "secrets" {
+				secretVersions[config.ModelVersionKey(tenant, core.ModelRef{Scope: core.ScopeProject, ID: r.ID})] = r.RevisionID
+			}
+			if r.Kind == "model-profiles" {
+				versions[config.ModelVersionKey(tenant, core.ModelRef{Scope: core.ScopeProject, ID: r.ID})] = r.RevisionID
+			}
+		}
+	}
+	var public []core.ModelConfig
+	for _, r := range platform {
+		if r.Retired {
+			continue
+		}
+		if r.Kind == "secrets" {
+			secretVersions[config.ModelVersionKey("", core.ModelRef{Scope: core.ScopePlatform, ID: r.ID})] = r.RevisionID
+		}
+		if r.Kind == "model-profiles" {
+			var profile core.ModelConfig
+			if e := json.Unmarshal(r.Body, &profile); e != nil {
+				return nil, e
+			}
+			public = append(public, profile)
+			versions[config.ModelVersionKey("", core.ModelRef{Scope: core.ScopePlatform, ID: r.ID})] = r.RevisionID
+		}
+	}
+	pin := func(tenant string, model *core.ModelConfig) {
+		if model.CredentialRef == nil {
+			if ref, ok := core.ParseSecretReference(model.APIKeyEnv); ok {
+				model.CredentialRef = &ref
+				model.APIKeyEnv = ""
+			}
+		}
+		if model.CredentialRef != nil {
+			copy := *model.CredentialRef
+			if copy.Version == "" {
+				copy.Version = secretVersions[config.ModelVersionKey(tenant, core.ModelRef{Scope: copy.Scope, ID: copy.ID})]
+			}
+			model.CredentialRef = &copy
+		}
+	}
+	for i := range public {
+		pin("", &public[i])
+	}
+	for _, tenant := range tenants {
+		var id string
+		json.Unmarshal(tenant["id"], &id)
+		var models []core.ModelConfig
+		if e := json.Unmarshal(tenant["models"], &models); e != nil {
+			return nil, e
+		}
+		for i := range models {
+			pin(id, &models[i])
+		}
+		tenant["models"] = j(models)
+	}
+	root["platform_models"] = j(public)
 	root["tenants"] = j(tenants)
 	var database config.Database
 	json.Unmarshal(root["database"], &database)
@@ -251,6 +316,7 @@ func (m *Manager) compose(all map[string][]core.ControlResource) (*config.Config
 	if e != nil {
 		return nil, core.Invalid("INVALID_CONFIGURATION", e.Error())
 	}
+	parsed.ModelRevisions = versions
 	if e = parsed.PrepareSkills(); e != nil {
 		return nil, core.Invalid("INVALID_SKILL", "Skill resources could not be prepared")
 	}
@@ -274,6 +340,14 @@ func (m *Manager) Get(ctx context.Context, tenant, kind, id string) (core.Contro
 	return r, e
 }
 func (m *Manager) Mutate(ctx context.Context, p core.Principal, kind, id string, raw []byte, expected int64, retired bool, key string, requestHash []byte) (core.ControlResource, bool, error) {
+	if len(requestHash) == 0 {
+		sum := sha256.Sum256(j(struct {
+			Body    json.RawMessage
+			Version int64
+			Retired bool
+		}{raw, expected, retired}))
+		requestHash = sum[:]
+	}
 	if len(requestHash) == 32 {
 		cached, found, e := m.Store.LookupRequest(ctx, p, "control:"+kind+":"+id, key, requestHash)
 		if e != nil {
@@ -298,71 +372,16 @@ func (m *Manager) Mutate(ctx context.Context, p core.Principal, kind, id string,
 	value["id"] = j(id)
 	var private []byte
 	if kind == "secrets" {
-		if m.Vault == nil {
-			return core.ControlResource{}, false, core.Invalid("VAULT_NOT_CONFIGURED", "deployment master key is required")
-		}
-		var body struct {
-			ID          string  `json:"id"`
-			Purpose     string  `json:"purpose"`
-			Value       *string `json:"value,omitempty"`
-			Disabled    bool    `json:"disabled,omitempty"`
-			Description string  `json:"description,omitempty"`
-			Mask        string  `json:"mask,omitempty"`
-		}
-		if e := Decode(j(value), &body); e != nil {
+		prepared, cipher, e := m.prepareSecret(ctx, core.ScopeProject, p.TenantID, id, value, expected)
+		if e != nil {
 			return core.ControlResource{}, false, e
 		}
-		if !validPurpose(body.Purpose) {
-			return core.ControlResource{}, false, core.Invalid("INVALID_SECRET_PURPOSE", "unsupported secret purpose")
+		if e = json.Unmarshal(prepared, &value); e != nil {
+			return core.ControlResource{}, false, e
 		}
-		if expected > 0 {
-			old, err := m.Store.GetResource(ctx, p.TenantID, kind, id)
-			if err != nil {
-				return core.ControlResource{}, false, err
-			}
-			var meta struct {
-				Purpose string `json:"purpose"`
-			}
-			json.Unmarshal(old.Body, &meta)
-			if meta.Purpose != body.Purpose {
-				return core.ControlResource{}, false, core.Invalid("INVALID_SECRET_PURPOSE", "secret purpose cannot change")
-			}
-		}
-		if body.Value != nil {
-			if len(*body.Value) == 0 || len(*body.Value) > 65536 {
-				return core.ControlResource{}, false, core.Invalid("INVALID_SECRET_VALUE", "secret value must contain 1 to 65536 bytes")
-			}
-			var e error
-			private, e = m.Vault.Seal(p.TenantID, id, expected+1, body.Purpose, []byte(*body.Value))
-			if e != nil {
-				return core.ControlResource{}, false, e
-			}
-		} else if expected > 0 {
-			old, cipher, e := m.Store.GetPrivateResource(ctx, p.TenantID, kind, id)
-			if e != nil {
-				return core.ControlResource{}, false, e
-			}
-			var meta struct {
-				Purpose string `json:"purpose"`
-			}
-			json.Unmarshal(old.Body, &meta)
-			if meta.Purpose != body.Purpose {
-				return core.ControlResource{}, false, core.Invalid("INVALID_SECRET_PURPOSE", "secret purpose cannot change")
-			}
-			clear, e := m.Vault.Open(p.TenantID, id, old.Version, meta.Purpose, cipher)
-			if e != nil {
-				return core.ControlResource{}, false, e
-			}
-			private, e = m.Vault.Seal(p.TenantID, id, expected+1, meta.Purpose, clear)
-			if e != nil {
-				return core.ControlResource{}, false, e
-			}
-		} else {
-			return core.ControlResource{}, false, core.Invalid("SECRET_VALUE_REQUIRED", "value is required")
-		}
-		delete(value, "value")
-		value["mask"] = j("********")
+		private = cipher
 	}
+
 	if kind == "skills" && !retired {
 		var path string
 		json.Unmarshal(value["path"], &path)

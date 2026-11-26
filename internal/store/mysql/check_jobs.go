@@ -17,6 +17,9 @@ func (s *Store) CreateCheck(ctx context.Context, p core.Principal, resource core
 		return op, false, e
 	}
 	operation := "check:" + resource.Kind + ":" + resource.ID
+	if resource.Scope == core.ScopePlatform {
+		operation = "check:platform:" + resource.Kind + ":" + resource.ID
+	}
 	e = s.transaction(ctx, func(tx *sql.Tx) error {
 		cached, e := s.reserveKey(ctx, tx, p, operation, key, hash)
 		if e != nil {
@@ -26,7 +29,7 @@ func (s *Store) CreateCheck(ctx context.Context, p core.Principal, resource core
 			replay = true
 			return json.Unmarshal(cached, &op)
 		}
-		if resource.TenantID != p.TenantID || resource.Retired {
+		if (resource.TenantID != p.TenantID && !(p.IsAdmin() && resource.Scope == core.ScopePlatform && resource.Kind == "model-profiles" && cfg.TenantID == p.TenantID)) || resource.Retired {
 			return core.NotFound()
 		}
 		if e = lockAdmission(ctx, tx); e != nil {
@@ -48,7 +51,11 @@ func (s *Store) CreateCheck(ctx context.Context, p core.Principal, resource core
 		if resource.Kind == "skills" {
 			kind = "skill_refresh"
 		}
-		op = core.Operation{ID: core.NewID("operation"), TenantID: p.TenantID, Kind: kind, TargetRef: "/v1/config/" + resource.Kind + "/" + resource.ID, Status: "queued", InitiatedBy: p, CreatedAt: at}
+		target := "/admin/v1/tenants/" + p.TenantID + "/" + resource.Kind + "/" + resource.ID
+		if resource.Scope == core.ScopePlatform {
+			target = "/admin/v1/model-profiles/" + resource.ID
+		}
+		op = core.Operation{ID: core.NewID("operation"), TenantID: p.TenantID, Kind: kind, TargetRef: target, Status: "queued", InitiatedBy: p, CreatedAt: at}
 		job := core.CheckJob{Operation: op, Resource: resource, Command: command, Config: cfg}
 		if _, e = tx.ExecContext(ctx, "INSERT INTO async_operations(tenant_id,id,conversation_id,created_at,data) VALUES(?,?,'',?,?)", p.TenantID, op.ID, at, jsonData(op)); e != nil {
 			return e

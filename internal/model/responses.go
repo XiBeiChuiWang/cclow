@@ -74,7 +74,7 @@ func responsesInput(request core.ModelRequest) ([]any, error) {
 
 func (c *Client) generateResponses(parent context.Context, request core.ModelRequest, emit func(core.Delta)) (core.ModelResponse, error) {
 	var empty core.ModelResponse
-	credential, err := secret.Resolve(parent, c.secrets, request.TenantID, "model", request.Config.APIKeyEnv)
+	credential, err := secret.Resolve(parent, c.secrets, request.TenantID, "model", request.Config.CredentialReference())
 	if err != nil {
 		if parent.Err() != nil {
 			return empty, parent.Err()

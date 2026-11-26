@@ -30,7 +30,12 @@ func resourceView(r core.ControlResource) map[string]any {
 	out := map[string]any{}
 	json.Unmarshal(r.Body, &out)
 	out["id"] = r.ID
-	out["tenant_id"] = r.TenantID
+	if r.Scope == core.ScopePlatform {
+		out["scope"] = core.ScopePlatform
+	} else {
+		out["tenant_id"] = r.TenantID
+		out["scope"] = core.ScopeProject
+	}
 	out["revision_id"] = r.RevisionID
 	out["version"] = r.Version
 	out["retired"] = r.Retired

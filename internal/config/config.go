@@ -27,6 +27,8 @@ type Database struct {
 	DSNEnv string `json:"dsn_env"`
 }
 type Agent struct {
+	ModelRef              *core.ModelRef     `json:"model_ref,omitempty"`
+	SummaryModelRef       *core.ModelRef     `json:"summary_model_ref,omitempty"`
 	ProcessToolIDs        []string           `json:"process_tool_ids,omitempty"`
 	EnvironmentID         string             `json:"environment_id,omitempty"`
 	CLIBindingIDs         []string           `json:"cli_binding_ids,omitempty"`
@@ -36,7 +38,7 @@ type Agent struct {
 	SummaryModelProfileID string             `json:"summary_model_profile_id,omitempty"`
 	SkillNames            []string           `json:"skill_names,omitempty"`
 	ID                    string             `json:"id"`
-	ModelProfileID        string             `json:"model_profile_id"`
+	ModelProfileID        string             `json:"model_profile_id,omitempty"`
 	SystemPrompt          string             `json:"system_prompt"`
 	MaxSteps              int                `json:"max_steps,omitempty"`
 	MaxAttempts           int                `json:"max_attempts,omitempty"`
@@ -78,6 +80,8 @@ type Tenant struct {
 	Bindings              []Binding              `json:"bindings"`
 }
 type Config struct {
+	PlatformModels []core.ModelConfig      `json:"platform_models,omitempty"`
+	ModelRevisions map[string]string       `json:"-"`
 	Limits         core.RuntimeLimits      `json:"limits,omitempty"`
 	CORSOrigins    []string                `json:"cors_origins,omitempty"`
 	Source         func() (*Config, error) `json:"-"`
@@ -154,6 +158,9 @@ func Parse(raw []byte) (*Config, error) {
 	if c.Database.DSNEnv == "" || (adminRef == "" && (len(c.Tenants) == 0 || len(c.AccessKeys) == 0)) {
 		return nil, fmt.Errorf("database and administrator or application credentials are required")
 	}
+	if _, e := normalizeModels(&c.PlatformModels, core.ScopePlatform, c.deploymentReferences()); e != nil {
+		return nil, e
+	}
 	tenantIDs := map[string]bool{}
 	for ti := range c.Tenants {
 		t := &c.Tenants[ti]
@@ -164,46 +171,9 @@ func Parse(raw []byte) (*Config, error) {
 		if _, e := t.Limits.Effective(c.Limits); e != nil {
 			return nil, e
 		}
-		models := map[string]bool{}
-		for mi := range t.Models {
-			m := &t.Models[mi]
-			if !validID(m.ID) || models[m.ID] || m.ModelID == "" || !validSecretRef(m.APIKeyEnv) || c.deploymentReferences()[m.APIKeyEnv] {
-				return nil, fmt.Errorf("invalid or duplicate model configuration")
-			}
-			models[m.ID] = true
-			if m.Protocol == "" {
-				m.Protocol = "openai_chat"
-			}
-			if m.Protocol != "openai_chat" && m.Protocol != "openai_responses" {
-				return nil, fmt.Errorf("unsupported model protocol")
-			}
-			u, e := url.Parse(m.Endpoint)
-			if e != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-				return nil, fmt.Errorf("invalid model endpoint")
-			}
-			if m.ContextWindow == 0 {
-				m.ContextWindow = 64000
-			}
-			if m.MaxOutputTokens == 0 {
-				m.MaxOutputTokens = 4096
-			}
-			if m.TimeoutSeconds == 0 {
-				m.TimeoutSeconds = 120
-			}
-			if m.ContextWindow < 1024 || m.MaxOutputTokens < 1 || m.MaxOutputTokens >= m.ContextWindow || m.TimeoutSeconds < 1 || m.TimeoutSeconds > 3600 {
-				return nil, fmt.Errorf("invalid model limits")
-			}
-			for k := range m.Parameters {
-				if k == "model" || k == "messages" || k == "stream" || k == "stream_options" || k == "tools" || k == "max_tokens" {
-					return nil, fmt.Errorf("reserved model parameter")
-				}
-				if m.Protocol == "openai_responses" {
-					switch k {
-					case "input", "store", "previous_response_id", "conversation", "background", "max_output_tokens", "max_completion_tokens", "include":
-						return nil, fmt.Errorf("reserved Responses model parameter")
-					}
-				}
-			}
+		models, e := normalizeModels(&t.Models, core.ScopeProject, c.deploymentReferences())
+		if e != nil {
+			return nil, e
 		}
 		if t.DefaultModelProfileID != "" && !models[t.DefaultModelProfileID] {
 			return nil, fmt.Errorf("unknown tenant default model")
@@ -214,27 +184,38 @@ func Parse(raw []byte) (*Config, error) {
 		agents := map[string]bool{}
 		for ai := range t.Agents {
 			a := &t.Agents[ai]
-			if a.ModelProfileID == "" {
-				a.ModelProfileID = t.DefaultModelProfileID
+			if a.ModelRef != nil && a.ModelProfileID != "" {
+				return nil, fmt.Errorf("conflicting model references")
 			}
-			if a.Context == (core.ContextPolicy{}) {
-				a.Context = t.DefaultContext
-			}
-			if !validID(a.ID) || agents[a.ID] || !models[a.ModelProfileID] {
-				return nil, fmt.Errorf("invalid agent or model reference")
-			}
-			if a.SummaryModelProfileID != "" && !models[a.SummaryModelProfileID] {
-				return nil, fmt.Errorf("unknown summary model reference")
-			}
-			for _, m := range t.Models {
-				if m.ID == a.ModelProfileID {
-					var err error
-					a.Context, err = a.Context.Normalize(m)
-					if err != nil {
-						return nil, err
-					}
-					break
+			if a.ModelRef == nil {
+				id := a.ModelProfileID
+				if id == "" {
+					id = t.DefaultModelProfileID
 				}
+				if id != "" {
+					a.ModelRef = &core.ModelRef{Scope: core.ScopeProject, ID: id}
+				}
+			}
+			if a.SummaryModelRef != nil && a.SummaryModelProfileID != "" {
+				return nil, fmt.Errorf("conflicting summary model references")
+			}
+			if a.SummaryModelRef == nil && a.SummaryModelProfileID != "" {
+				a.SummaryModelRef = &core.ModelRef{Scope: core.ScopeProject, ID: a.SummaryModelProfileID}
+			}
+			a.ModelProfileID = ""
+			a.SummaryModelProfileID = ""
+			m, found := c.lookupModel(*t, a.ModelRef)
+			if !validID(a.ID) || agents[a.ID] || !found {
+				return nil, fmt.Errorf("invalid Agent or scoped model reference")
+			}
+			if a.SummaryModelRef != nil {
+				if _, ok := c.lookupModel(*t, a.SummaryModelRef); !ok {
+					return nil, fmt.Errorf("unknown scoped summary model reference")
+				}
+			}
+			a.Context, err = a.Context.Normalize(m)
+			if err != nil {
+				return nil, err
 			}
 			agents[a.ID] = true
 			if a.MaxSteps == 0 {
@@ -338,7 +319,7 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 		return live.Resolve(tenantID, bindingID, agentID)
 	}
 	for _, t := range c.Tenants {
-		if t.ID != tenantID || t.Enabled != nil && !*t.Enabled {
+		if t.ID != tenantID || (t.Enabled != nil && !*t.Enabled) {
 			continue
 		}
 		for _, b := range t.Bindings {
@@ -350,8 +331,8 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 			}
 			if agentID != b.AgentID {
 				allowed := false
-				for _, v := range b.AllowedAgentIDs {
-					if v == agentID {
+				for _, id := range b.AllowedAgentIDs {
+					if id == agentID {
 						allowed = true
 					}
 				}
@@ -363,45 +344,60 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 				if a.ID != agentID {
 					continue
 				}
-				for _, m := range t.Models {
-					if m.ID != a.ModelProfileID {
-						continue
+				ref := a.ModelRef
+				if ref == nil {
+					id := a.ModelProfileID
+					if id == "" {
+						id = t.DefaultModelProfileID
 					}
-					packages, e := c.resolveSkills(t, a)
-					if e != nil {
-						return core.AgentConfig{}, e
-					}
-					policy, e := a.Context.Normalize(m)
-					if e != nil {
-						return core.AgentConfig{}, e
-					}
-					var summaryModel *core.ModelConfig
-					if a.SummaryModelProfileID != "" {
-						for _, candidate := range t.Models {
-							if candidate.ID == a.SummaryModelProfileID {
-								copy := candidate
-								summaryModel = &copy
-								break
-							}
-						}
-						if summaryModel == nil {
-							return core.AgentConfig{}, fmt.Errorf("unknown summary model reference")
-						}
-					}
-					execution, err := c.resolveExecution(t, a)
-					if err != nil {
-						return core.AgentConfig{}, err
-					}
-					processes, err := resolveProcesses(t, a)
-					if err != nil {
-						return core.AgentConfig{}, err
-					}
-					resolved := core.AgentConfig{ProcessTools: processes, CLICommands: resolveCLICommands(t, a), BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summaryModel, Skills: packages, Execution: execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
-					raw, _ := json.Marshal(resolved)
-					sum := sha256.Sum256(raw)
-					resolved.Version = hex.EncodeToString(sum[:])
-					return resolved, nil
+					ref = &core.ModelRef{Scope: core.ScopeProject, ID: id}
 				}
+				m, ok := c.lookupModel(t, ref)
+				if !ok {
+					return core.AgentConfig{}, core.NotFound()
+				}
+				if m.Disabled {
+					return core.AgentConfig{}, core.Conflict("MODEL_DISABLED", "selected model is disabled")
+				}
+				packages, e := c.resolveSkills(t, a)
+				if e != nil {
+					return core.AgentConfig{}, e
+				}
+				policy, e := a.Context.Normalize(m)
+				if e != nil {
+					return core.AgentConfig{}, e
+				}
+				summaryRef := a.SummaryModelRef
+				if summaryRef == nil && a.SummaryModelProfileID != "" {
+					summaryRef = &core.ModelRef{Scope: core.ScopeProject, ID: a.SummaryModelProfileID}
+				}
+				var summary *core.ModelConfig
+				if summaryRef != nil {
+					v, ok := c.lookupModel(t, summaryRef)
+					if !ok {
+						return core.AgentConfig{}, fmt.Errorf("unknown summary model reference")
+					}
+					if v.Disabled {
+						return core.AgentConfig{}, core.Conflict("MODEL_DISABLED", "summary model is disabled")
+					}
+					summary = &v
+				}
+				execution, e := c.resolveExecution(t, a)
+				if e != nil {
+					return core.AgentConfig{}, e
+				}
+				processes, e := resolveProcesses(t, a)
+				if e != nil {
+					return core.AgentConfig{}, e
+				}
+				result := core.AgentConfig{ModelRef: ref, ModelRevision: c.ModelRevisions[ModelVersionKey(tenantID, *ref)], SummaryModelRef: summaryRef, ProcessTools: processes, CLICommands: resolveCLICommands(t, a), BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summary, Skills: packages, Execution: execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
+				if summaryRef != nil {
+					result.SummaryModelRevision = c.ModelRevisions[ModelVersionKey(tenantID, *summaryRef)]
+				}
+				raw, _ := json.Marshal(result)
+				sum := sha256.Sum256(raw)
+				result.Version = hex.EncodeToString(sum[:])
+				return result, nil
 			}
 		}
 	}

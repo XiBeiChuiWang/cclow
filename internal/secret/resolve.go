@@ -43,12 +43,44 @@ func (r *Resolver) ResolveSecret(ctx context.Context, tenant, purpose, reference
 			return core.SecretValue{}, unavailable()
 		}
 	}
-	if strings.HasPrefix(reference, "secret:") {
-		if r.vault == nil {
+	if ref, ok := core.ParseSecretReference(reference); ok {
+		if r.vault == nil || ref.ID == "" || strings.ContainsAny(ref.ID, ":/@\x00\r\n") || len(ref.ID) > 96 {
 			return core.SecretValue{}, unavailable()
 		}
-		id := strings.TrimPrefix(reference, "secret:")
-		record, cipher, e := r.repository.GetPrivateResource(ctx, tenant, "secrets", id)
+		var record core.ControlResource
+		var cipher []byte
+		var e error
+		if ref.Scope == core.ScopePlatform {
+			if purpose != "model" {
+				return core.SecretValue{}, unavailable()
+			}
+			repository, ok := r.repository.(interface {
+				GetPrivatePlatformResource(context.Context, string, string) (core.ControlResource, []byte, error)
+				GetPrivatePlatformRevision(context.Context, string, string, string) (core.ControlResource, []byte, error)
+			})
+			if !ok {
+				return core.SecretValue{}, unavailable()
+			}
+			if ref.Version != "" {
+				record, cipher, e = repository.GetPrivatePlatformRevision(ctx, "secrets", ref.ID, ref.Version)
+			} else {
+				record, cipher, e = repository.GetPrivatePlatformResource(ctx, "secrets", ref.ID)
+			}
+		} else if ref.Scope == core.ScopeProject {
+			if ref.Version != "" {
+				repository, ok := r.repository.(interface {
+					GetPrivateResourceRevision(context.Context, string, string, string, string) (core.ControlResource, []byte, error)
+				})
+				if !ok {
+					return core.SecretValue{}, unavailable()
+				}
+				record, cipher, e = repository.GetPrivateResourceRevision(ctx, tenant, "secrets", ref.ID, ref.Version)
+			} else {
+				record, cipher, e = r.repository.GetPrivateResource(ctx, tenant, "secrets", ref.ID)
+			}
+		} else {
+			return core.SecretValue{}, unavailable()
+		}
 		if e != nil {
 			return core.SecretValue{}, unavailable()
 		}
@@ -59,11 +91,15 @@ func (r *Resolver) ResolveSecret(ctx context.Context, tenant, purpose, reference
 		if json.Unmarshal(record.Body, &meta) != nil || meta.Purpose != purpose || meta.Disabled || record.Retired {
 			return core.SecretValue{}, unavailable()
 		}
-		value, e := r.vault.Open(tenant, id, record.Version, purpose, cipher)
+		owner := tenant
+		if ref.Scope == core.ScopePlatform {
+			owner = ""
+		}
+		clear, e := r.vault.OpenScoped(ref.Scope, owner, ref.ID, record.Version, purpose, cipher)
 		if e != nil {
 			return core.SecretValue{}, unavailable()
 		}
-		return core.SecretValue{Value: string(value), Version: record.RevisionID}, nil
+		return core.SecretValue{Value: string(clear), Version: record.RevisionID}, nil
 	}
 	if r.allowEnv == nil || !r.allowEnv(tenant, purpose, reference) {
 		return core.SecretValue{}, unavailable()

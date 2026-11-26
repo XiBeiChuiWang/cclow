@@ -312,3 +312,31 @@ CREATE TABLE IF NOT EXISTS capability_cache (
  data JSON NOT NULL,
  PRIMARY KEY(tenant_id,kind,resource_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS platform_resources (
+ kind VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ version BIGINT NOT NULL,
+ data JSON NOT NULL,
+ private_value LONGBLOB NULL,
+ PRIMARY KEY(kind,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS platform_revisions (
+ id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ kind VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ resource_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ version BIGINT NOT NULL,
+ data JSON NOT NULL,
+ private_value LONGBLOB NULL,
+ PRIMARY KEY(id),
+ KEY resource_versions(kind,resource_id,version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+CREATE TABLE IF NOT EXISTS platform_request_keys (
+ subject_hash BINARY(32) NOT NULL,
+ operation VARCHAR(160) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ request_hash BINARY(32) NOT NULL,
+ payload_hash BINARY(32) NOT NULL,
+ response JSON NULL,
+ created_at DATETIME(6) NOT NULL,
+ PRIMARY KEY(subject_hash,operation,request_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

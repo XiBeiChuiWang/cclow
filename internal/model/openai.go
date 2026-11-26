@@ -82,7 +82,7 @@ func (c *Client) Generate(parent context.Context, request core.ModelRequest, emi
 		return core.ModelResponse{}, failure("MODEL_CONFIGURATION_INVALID", "unsupported model protocol", false)
 	}
 	var out core.ModelResponse
-	credential, secretErr := secret.Resolve(parent, c.secrets, request.TenantID, "model", request.Config.APIKeyEnv)
+	credential, secretErr := secret.Resolve(parent, c.secrets, request.TenantID, "model", request.Config.CredentialReference())
 	key := credential.Value
 	if secretErr != nil {
 		if parent.Err() != nil {

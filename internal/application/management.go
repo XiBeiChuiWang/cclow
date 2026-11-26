@@ -15,18 +15,25 @@ func (s *Management) Project(ctx context.Context, admin core.Principal, tenant s
 	if !admin.IsAdmin() {
 		return core.Principal{}, core.Forbidden()
 	}
-	cfg, e := s.Config.Current()
+
+	// Management must remain available when an Agent/model graph needs repair.
+	repository, ok := s.Store.(interface {
+		GetResource(context.Context, string, string, string) (core.ControlResource, error)
+	})
+	if !ok {
+		return core.Principal{}, core.NotFound()
+	}
+	project, e := repository.GetResource(ctx, tenant, "tenant", tenant)
 	if e != nil {
 		return core.Principal{}, e
 	}
-	for _, t := range cfg.Tenants {
-		if t.ID == tenant {
-			admin.TenantID = tenant
-			return admin, nil
-		}
+	if project.Retired {
+		return core.Principal{}, core.NotFound()
 	}
-	return core.Principal{}, core.NotFound()
+	admin.TenantID = tenant
+	return admin, nil
 }
+
 func (s *Management) Conversation(ctx context.Context, p core.Principal, id string) (core.Conversation, error) {
 	if !p.IsAdmin() || p.TenantID == "" {
 		return core.Conversation{}, core.Forbidden()

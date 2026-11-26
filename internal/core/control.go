@@ -25,6 +25,7 @@ type SecretResolver interface {
 	ResolveSecret(context.Context, string, string, string) (SecretValue, error)
 }
 type ControlResource struct {
+	Scope      string          `json:"scope,omitempty"`
 	TenantID   string          `json:"tenant_id"`
 	Kind       string          `json:"resource_kind"`
 	ID         string          `json:"id"`

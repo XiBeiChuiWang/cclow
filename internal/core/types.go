@@ -26,6 +26,9 @@ func (p Principal) Allows(agent, binding string) bool {
 }
 
 type ModelConfig struct {
+	CredentialRef   *SecretRef                 `json:"credential_ref,omitempty"`
+	Disabled        bool                       `json:"disabled,omitempty"`
+	Description     string                     `json:"description,omitempty"`
 	ID              string                     `json:"id"`
 	Protocol        string                     `json:"protocol"`
 	Endpoint        string                     `json:"endpoint"`
@@ -38,28 +41,32 @@ type ModelConfig struct {
 }
 
 type AgentConfig struct {
-	ProcessTools     []BoundProcessTool `json:"process_tools,omitempty"`
-	CLICommands      []CLICommand       `json:"cli_commands,omitempty"`
-	InputFiles       []InputFileRef     `json:"input_files,omitempty"`
-	BindingKind      string             `json:"binding_kind,omitempty"`
-	Feishu           *FeishuConfig      `json:"feishu,omitempty"`
-	Outputs          []WebhookEndpoint  `json:"outputs,omitempty"`
-	DefaultOutputID  string             `json:"default_output_id,omitempty"`
-	MCPServers       []MCPServer        `json:"mcp_servers,omitempty"`
-	KnowledgeSources []KnowledgeSource  `json:"knowledge_sources,omitempty"`
-	Context          ContextPolicy      `json:"context,omitempty"`
-	SummaryModel     *ModelConfig       `json:"summary_model,omitempty"`
-	Skills           []SkillPackage     `json:"skills,omitempty"`
-	Execution        *ExecutionConfig   `json:"execution,omitempty"`
-	TenantID         string             `json:"tenant_id"`
-	AgentID          string             `json:"agent_id"`
-	BindingID        string             `json:"binding_id"`
-	Version          string             `json:"version"`
-	SystemPrompt     string             `json:"system_prompt"`
-	Model            ModelConfig        `json:"model"`
-	MaxSteps         int                `json:"max_steps"`
-	MaxAttempts      int                `json:"max_attempts"`
-	MaxRunSeconds    int                `json:"max_run_seconds"`
+	ModelRef             *ModelRef          `json:"model_ref,omitempty"`
+	ModelRevision        string             `json:"model_revision,omitempty"`
+	SummaryModelRef      *ModelRef          `json:"summary_model_ref,omitempty"`
+	SummaryModelRevision string             `json:"summary_model_revision,omitempty"`
+	ProcessTools         []BoundProcessTool `json:"process_tools,omitempty"`
+	CLICommands          []CLICommand       `json:"cli_commands,omitempty"`
+	InputFiles           []InputFileRef     `json:"input_files,omitempty"`
+	BindingKind          string             `json:"binding_kind,omitempty"`
+	Feishu               *FeishuConfig      `json:"feishu,omitempty"`
+	Outputs              []WebhookEndpoint  `json:"outputs,omitempty"`
+	DefaultOutputID      string             `json:"default_output_id,omitempty"`
+	MCPServers           []MCPServer        `json:"mcp_servers,omitempty"`
+	KnowledgeSources     []KnowledgeSource  `json:"knowledge_sources,omitempty"`
+	Context              ContextPolicy      `json:"context,omitempty"`
+	SummaryModel         *ModelConfig       `json:"summary_model,omitempty"`
+	Skills               []SkillPackage     `json:"skills,omitempty"`
+	Execution            *ExecutionConfig   `json:"execution,omitempty"`
+	TenantID             string             `json:"tenant_id"`
+	AgentID              string             `json:"agent_id"`
+	BindingID            string             `json:"binding_id"`
+	Version              string             `json:"version"`
+	SystemPrompt         string             `json:"system_prompt"`
+	Model                ModelConfig        `json:"model"`
+	MaxSteps             int                `json:"max_steps"`
+	MaxAttempts          int                `json:"max_attempts"`
+	MaxRunSeconds        int                `json:"max_run_seconds"`
 }
 
 type ContentBlock struct {
