@@ -1,0 +1,17 @@
+{
+  "listen": "127.0.0.1:8080",
+  "database": {
+    "dsn_env": "CCLOW_MYSQL_DSN"
+  },
+  "max_active": 20,
+  "poll_millis": 200,
+  "admin_key_env": "CCLOW_ADMIN_KEY",
+  "master_key_env": "CCLOW_MASTER_KEY",
+  "tenants": [],
+  "access_keys": [],
+  "environment": {
+    "enabled_drivers": [
+      "docker"
+    ]
+  }
+}

@@ -31,6 +31,7 @@ func TestResponsesConnectivityCheckAllowsReasoningBudget(t *testing.T) {
 		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n\n")
 	}))
 	defer host.Close()
+	t.Setenv("CHECK_MASTER", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	t.Setenv("MODEL", "probe-key")
 	s, err := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
 	if err != nil {
@@ -40,7 +41,7 @@ func TestResponsesConnectivityCheckAllowsReasoningBudget(t *testing.T) {
 	if err = s.Migrate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Protocol: "openai_responses", Endpoint: host.URL, ModelID: "gpt-6.1-sol", APIKeyEnv: "MODEL", MaxOutputTokens: 16384}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", AgentID: "agent", Kind: "api"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
+	cfg := &config.Config{MasterKeyEnv: "CHECK_MASTER", Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Protocol: "openai_responses", Endpoint: host.URL, ModelID: "gpt-6.1-sol", APIKeyEnv: "MODEL", MaxOutputTokens: 16384}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", AgentID: "agent", Kind: "api"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
 	m, err := control.New(t.Context(), s, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +77,7 @@ func TestReadOnlyModelCheckWorkerPersistsSafeResult(t *testing.T) {
 		w.Write([]byte("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"OK\",\"reasoning_content\":\"private-provider-reasoning\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 	}))
 	defer host.Close()
+	t.Setenv("CHECK_MASTER", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	t.Setenv("MODEL", "probe-key")
 	s, e := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
 	if e != nil {
@@ -83,7 +85,7 @@ func TestReadOnlyModelCheckWorkerPersistsSafeResult(t *testing.T) {
 	}
 	defer s.Close()
 	s.Migrate(t.Context())
-	cfg := &config.Config{Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Endpoint: host.URL, ModelID: "model", APIKeyEnv: "MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", AgentID: "agent", Kind: "api"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
+	cfg := &config.Config{MasterKeyEnv: "CHECK_MASTER", Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Endpoint: host.URL, ModelID: "model", APIKeyEnv: "MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", AgentID: "agent", Kind: "api"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
 	manager, e := control.New(t.Context(), s, cfg)
 	if e != nil {
 		t.Fatal(e)
@@ -125,6 +127,7 @@ func TestReadOnlyModelCheckWorkerPersistsSafeResult(t *testing.T) {
 }
 
 func TestDisableTenantRegistersDurableCancellation(t *testing.T) {
+	t.Setenv("CHECK_MASTER", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	s, e := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
 	if e != nil {
 		t.Fatal(e)
@@ -133,7 +136,7 @@ func TestDisableTenantRegistersDurableCancellation(t *testing.T) {
 	if e = s.Migrate(t.Context()); e != nil {
 		t.Fatal(e)
 	}
-	cfg := &config.Config{Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Endpoint: "https://example.com", ModelID: "model", APIKeyEnv: "MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", AgentID: "agent", Kind: "api"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
+	cfg := &config.Config{MasterKeyEnv: "CHECK_MASTER", Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Endpoint: "https://example.com", ModelID: "model", APIKeyEnv: "MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", AgentID: "agent", Kind: "api"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
 	m, e := control.New(t.Context(), s, cfg)
 	if e != nil {
 		t.Fatal(e)

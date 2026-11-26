@@ -103,9 +103,7 @@ func (a *adminAPI) platformResource(ctx context.Context, c *app.RequestContext, 
 		return e
 	}
 	replay(c, dup)
-	if conditionalRead(c, control.ETag(r)) {
-		return nil
-	}
+	c.Response.Header.Set("ETag", control.ETag(r))
 	if method == "DELETE" {
 		c.SetStatusCode(204)
 		return nil

@@ -49,13 +49,13 @@ func saveSchedule(ctx context.Context, tx *sql.Tx, v core.Schedule) error {
 }
 func (s *Store) GetSchedule(ctx context.Context, p core.Principal, id string) (core.Schedule, error) {
 	v, e := readSchedule(ctx, s.db, p.TenantID, id, false)
-	if e == nil && (v.Retired || !p.Allows(v.AgentID, v.BindingID)) {
+	if e == nil && (v.Retired || !p.AllowsAgent(v.AgentID)) {
 		return core.Schedule{}, core.NotFound()
 	}
 	return v, e
 }
 func validateScheduleTarget(ctx context.Context, tx *sql.Tx, p core.Principal, d core.ScheduleDefinition, cfg core.AgentConfig, allowTenantFiles bool) error {
-	if cfg.TenantID != p.TenantID || d.AgentID != cfg.AgentID || d.BindingID != cfg.BindingID || !p.Allows(cfg.AgentID, cfg.BindingID) {
+	if cfg.TenantID != p.TenantID || d.AgentID != cfg.AgentID || d.BindingID != cfg.BindingID || !p.AllowsAgent(cfg.AgentID) {
 		return core.NotFound()
 	}
 	for _, target := range []struct{ kind, id string }{{"agents", d.AgentID}, {"channel-bindings", d.BindingID}} {
@@ -244,7 +244,7 @@ func (s *Store) UpdateSchedule(ctx context.Context, p core.Principal, id, expect
 		if e != nil {
 			return e
 		}
-		if old.Retired || !p.Allows(old.AgentID, old.BindingID) {
+		if old.Retired || !p.AllowsAgent(old.AgentID) {
 			return core.NotFound()
 		}
 		if expected == "" {
@@ -373,7 +373,7 @@ func (s *Store) ScheduleTargets(ctx context.Context, tenant string) ([]core.Sche
 // GetScheduleForMutation permits authenticated idempotent retirement replays.
 func (s *Store) GetScheduleForMutation(ctx context.Context, p core.Principal, id string) (core.Schedule, error) {
 	v, e := readSchedule(ctx, s.db, p.TenantID, id, false)
-	if e == nil && !p.Allows(v.AgentID, v.BindingID) {
+	if e == nil && !p.AllowsAgent(v.AgentID) {
 		return core.Schedule{}, core.NotFound()
 	}
 	return v, e

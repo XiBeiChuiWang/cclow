@@ -78,7 +78,7 @@ func (k *AccessCredential) UnmarshalJSON(raw []byte) error {
 }
 
 func (k AccessCredential) Principal() Principal {
-	return Principal{TenantID: k.TenantID, SubjectType: "application", SubjectID: k.SubjectID, AllowedAgentIDs: k.AllowedAgentIDs, AllowedBindingIDs: k.AllowedBindingIDs}
+	return Principal{TenantID: k.TenantID, SubjectType: "application", SubjectID: k.SubjectID, AllowedAgentIDs: k.AllowedAgentIDs}
 }
 
 type CredentialRepository interface {

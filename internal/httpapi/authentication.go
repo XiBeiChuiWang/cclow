@@ -29,7 +29,6 @@ func (a *runtimeAPI) wrap(fn endpoint) app.HandlerFunc {
 		}
 		if e == nil {
 			p.Access = core.ResourceAccess{}
-			p.AllowedBindingIDs = nil
 			c.Set("credential_purpose", core.PurposeAppRuntime)
 			e = fn(ctx, c, p)
 		}
@@ -49,7 +48,6 @@ func (a *adminAPI) wrap(fn endpoint) app.HandlerFunc {
 			p.UserID = nil
 			p.Access = core.ResourceAccess{}
 			p.AllowedAgentIDs = nil
-			p.AllowedBindingIDs = nil
 			if tenant := c.Param("tenant_id"); tenant != "" {
 				p, e = a.usecases.Project(ctx, p, tenant)
 			}

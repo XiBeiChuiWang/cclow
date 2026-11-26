@@ -43,7 +43,7 @@ func (s *Store) GetWorkspace(ctx context.Context, p core.Principal, id string) (
 	if e = json.Unmarshal(raw, &w); e != nil {
 		return w, e
 	}
-	if !p.Allows(w.AgentID, w.BindingID) {
+	if !p.AllowsAgent(w.AgentID) {
 		return core.Workspace{}, core.NotFound()
 	}
 	return w, nil

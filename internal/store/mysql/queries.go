@@ -167,9 +167,9 @@ func listCursor(tenant, kind string, o core.ListOptions) (cursor, error) {
 	}
 	filter := string(jsonData(struct {
 		Conversation, Status, Binding, Agent, External, Run, MediaType, Kind, Endpoint, Target, Purpose, Identity string
-		Agents, Bindings                                                                                          []string
+		Agents                                                                                                    []string
 		Access                                                                                                    core.ResourceAccess
-	}{o.ConversationID, o.Status, o.BindingID, o.AgentID, o.ExternalContextKey, o.RunID, o.MediaType, o.Kind, o.EndpointID, o.TargetRef, o.Purpose, identity, o.AllowedAgentIDs, o.AllowedBindingIDs, access}))
+	}{o.ConversationID, o.Status, o.BindingID, o.AgentID, o.ExternalContextKey, o.RunID, o.MediaType, o.Kind, o.EndpointID, o.TargetRef, o.Purpose, identity, o.AllowedAgentIDs, access}))
 	expected := cursor{Tenant: tenant, Kind: kind, Filter: base64.RawURLEncoding.EncodeToString(digest(filter))}
 	if o.Cursor == "" {
 		return expected, nil
@@ -299,7 +299,7 @@ func constrainList(query string, args []any, o core.ListOptions) (string, []any)
 	for _, f := range []struct {
 		path   string
 		values []string
-	}{{"$.agent_id", o.AllowedAgentIDs}, {"$.binding_id", o.AllowedBindingIDs}} {
+	}{{"$.agent_id", o.AllowedAgentIDs}} {
 		if f.values == nil {
 			continue
 		}

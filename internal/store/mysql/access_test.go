@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"strings"
 	"testing"
 	"time"
 )
@@ -236,5 +237,50 @@ func TestOwnedUnboundFileRemainsVisibleWithAgentGrant(t *testing.T) {
 	page, err := s.ListInputFiles(ctx, p, core.ListOptions{}, false)
 	if err != nil || len(page.Items) != 1 || page.Items[0].ID != f.ID {
 		t.Fatalf("own unbound upload disappeared from file list: %+v %v", page, err)
+	}
+}
+
+func TestLegacyMigrationPreservesDeliveryIdentityAndPayload(t *testing.T) {
+	s, dsn := setup(t)
+	c := conversation(t, s, "a", "")
+	run := submitDelivery(t, s, c, "migration output")
+	claim, e := s.Claim(ctx, "worker", time.Second)
+	if e != nil || claim == nil {
+		t.Fatal(claim, e)
+	}
+	if _, e = s.Admit(ctx, claim.Lease); e != nil {
+		t.Fatal(e)
+	}
+	attempt, e := s.StartAttempt(ctx, claim.Lease, core.ModelRequest{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.CommitResponse(ctx, claim.Lease, attempt, core.ModelResponse{Text: "preserved answer", FinishReason: "stop"}); e != nil {
+		t.Fatal(e)
+	}
+	before, e := s.ListDeliveries(ctx, "a", core.ListOptions{RunID: run.ID})
+	if e != nil || len(before.Items) != 1 {
+		t.Fatal(before, e)
+	}
+	db, e := sql.Open("mysql", dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer db.Close()
+	if _, e = db.Exec("UPDATE conversations SET data=JSON_REMOVE(data,'$.access','$.purpose') WHERE tenant_id=? AND id=?", "a", c.ID); e != nil {
+		t.Fatal(e)
+	}
+	for range 2 {
+		if e = s.Migrate(ctx); e != nil {
+			t.Fatal(e)
+		}
+	}
+	after, e := s.ListDeliveries(ctx, "a", core.ListOptions{RunID: run.ID})
+	if e != nil || len(after.Items) != 1 || after.Items[0].ID != before.Items[0].ID || after.Items[0].Status != before.Items[0].Status {
+		t.Fatal("migration changed Delivery", before, after, e)
+	}
+	first, e := s.ClaimDelivery(ctx, "sender", time.Second)
+	if e != nil || first == nil || first.Delivery.ID != before.Items[0].ID || !strings.Contains(string(first.Payload), "preserved answer") {
+		t.Fatal("migration changed outbox event", first, e)
 	}
 }

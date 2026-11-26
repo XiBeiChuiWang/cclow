@@ -23,12 +23,15 @@
       "agents": [
         {
           "id": "assistant",
-          "model_profile_id": "deepseek",
           "system_prompt": "你是文档助手。请清楚地回答问题。",
           "max_steps": 24,
           "max_attempts": 3,
           "max_run_seconds": 600,
-          "environment_id": "host"
+          "environment_id": "host",
+          "model_ref": {
+            "scope": "project",
+            "id": "deepseek"
+          }
         }
       ],
       "bindings": [
@@ -51,15 +54,16 @@
     {
       "tenant_id": "docs",
       "subject_id": "docs-web",
-      "key_env": "CCLOW_APP_KEY"
+      "key_env": "CCLOW_APP_KEY",
+      "purpose": "app_runtime"
     }
   ],
-  "platform_key_env": "CCLOW_PLATFORM_KEY",
   "master_key_env": "CCLOW_MASTER_KEY",
   "environment": {
     "data_root": "./data",
     "enabled_drivers": [
       "local"
     ]
-  }
+  },
+  "admin_key_env": "CCLOW_ADMIN_KEY"
 }

@@ -13,11 +13,11 @@
 5. 将 delta 显示为临时文本；用 `message.committed` 的完整消息替换临时文本，按 `run_id` 更新任务状态。
 6. 断线后恢复快照/事件。需要取消任务时明确调用取消接口。
 
-项目是租户隔离边界，一个项目有多个 Agent。Key 决定租户、稳定主体和允许的 Agent/Binding；请求体不能通过指定其他租户提升权限。浏览器产品不应向最终用户分发平台管理 Key；当前尚无最终用户登录/RBAC。
+项目是租户隔离边界，一个项目有多个 Agent。Key 决定项目、稳定服务主体和允许的 Agent；Binding 是固定 Agent 的接入路由。可信身份适配器还可注入 user_id，形成独立用户资源范围。请求体不能改变身份。应用凭证只访问 C 端，管理员凭证只访问 B 端；内核不提供最终用户登录/RBAC。
 
 ## 常用接口
 
-以下只是运行时最小集合，完整的 131 项接口、请求体及错误 Schema 见服务的 `/openapi.json`，仓库源文件是 [OpenAPI](api/openapi.json)。本批不新增路由。
+以下是运行时最小集合；C 端共有 30 项运行操作，完整定义见 [运行时说明](api/runtime.md) 和 [运行时 OpenAPI](api/runtime.json)。管理接口使用独立的 `/admin/v1/*` 契约，不在 C 端调用。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
@@ -32,7 +32,7 @@
 | GET | `/v1/conversations/{id}/events` | 分页补取持久事件 |
 | GET | `/v1/conversations/{id}/events/stream` | 历史重放与实时 SSE |
 
-所有业务请求携带 `Authorization: Bearer <key>`。POST 需要 `Idempotency-Key`；重试必须复用同一键和相同请求体，避免网络超时后重复提交。幂等键不代表所有外部业务操作都恰好执行一次。配置管理还需要对应用途的 Key 和 `If-Match`，详见 [部署指南](operations.md)。
+所有业务请求携带 `Authorization: Bearer <key>`。POST 需要 `Idempotency-Key`；重试必须复用同一键和相同请求体，避免网络超时后重复提交。幂等键不代表所有外部业务操作都恰好执行一次。管理配置使用 B 端管理员凭证和 `If-Match`，详见 [部署指南](operations.md)。
 
 ## 可运行的 curl 示例
 
@@ -125,7 +125,7 @@ data: {"schema_version":1,"id":"conv_example:8","type":"message.committed","tena
 
 游标属于其他会话、格式错误或超出已有历史时返回 400 `INVALID_EVENT_CURSOR`。事件请求仍需要鉴权；知道会话 ID 和游标不能跨租户读取。
 
-delta 没有持久 ID，不能将上一帧的 ID 套给它。浏览器原生 EventSource 的 `lastEventId` 可能沿用先前值，不能单凭这个属性把 delta 认成持久事件；应结合事件类型及信封判断。当前控制台通过 fetch + 原始帧解析器处理显式 ID，也可携带 Authorization 请求头。
+delta 没有持久 ID，不能将上一帧的 ID 套给它。浏览器原生 EventSource 的 `lastEventId` 可能沿用先前值，不能单凭这个属性把 delta 认成持久事件；应结合事件类型及信封判断。运行时客户端可通过 fetch + 原始帧解析器处理显式 ID，并携带 Authorization；管理控制台通过自己的 B 端 Cookie 会话订阅。
 
 delta 按 `(message_id, attempt_id, delta_index)` 去重；attempt 改变时替换旧临时内容。发现缺口后等待完整提交消息或快照，不把残缺拼接当成最终回答。重连不保证补发断线期间的字符片段，但可以恢复已提交的完整结果。模型重试也可能改变最终文本。
 
@@ -136,6 +136,7 @@ delta 按 `(message_id, attempt_id, delta_index)` 去重；attempt 改变时替�
 - 解析/消费回调失败时取消底层 reader；页面切换时 AbortController 终止旧请求。只 releaseLock 不会关闭网络订阅。
 - 持久事件按会话排序；瞬态 delta 与事实事件之间不承诺全局排序。`message.committed` 覆盖该消息的临时文本。
 - SSE 是会话级连接，一个 Run 完成后不会自动关闭；需要结束观察时主动取消读取。取消读取不会取消持久 Run。
+- 服务每 10 秒重新校验凭证和资源访问，过期发 `AUTHENTICATION_EXPIRED` 后关闭；重新认证再重连，不要重提业务输入。
 - 服务约每 10 秒发送注释心跳，客户端忽略注释。代理读取超时应留出心跳余量，禁用响应缓冲和缓存，确认不会因压缩聚合而延迟推送。长任务允许客户端断线后回来继续查看。
 
 Nginx 示例，按部署补充 TLS、上游和访问控制：

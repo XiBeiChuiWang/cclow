@@ -25,3 +25,7 @@ func (c *Config) AdminKeyReference() (string, error) {
 	}
 	return c.PlatformKeyEnv, nil
 }
+
+// IsDeploymentReference prevents credential import from laundering a reserved
+// database/admin/master/application environment value into a model secret.
+func (c *Config) IsDeploymentReference(ref string) bool { return c.deploymentReferences()[ref] }

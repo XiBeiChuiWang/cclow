@@ -35,7 +35,7 @@ func TestResolveApplicationIdentityAndRotation(t *testing.T) {
 	if a.TenantID != "a" || b.TenantID != "b" || a.SubjectType != "application" || a.UserID != nil || next.SubjectID != a.SubjectID {
 		t.Fatalf("identity mismatch: %#v %#v %#v", a, next, b)
 	}
-	if a.Allows("agent_b", "binding_a") {
+	if a.AllowsAgent("agent_b") {
 		t.Fatal("credential Agent constraint ignored")
 	}
 	if _, err = r.Resolve(context.Background(), "unknown"); err == nil {

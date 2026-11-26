@@ -60,7 +60,7 @@ func (s *Store) ResolveRun(ctx context.Context, p core.Principal, id, expected, 
 			if e = json.Unmarshal(cached, &op); e != nil {
 				return e
 			}
-			if !p.Allows(op.AgentID, op.BindingID) {
+			if !p.AllowsAgent(op.AgentID) {
 				return core.NotFound()
 			}
 			return nil
@@ -69,7 +69,7 @@ func (s *Store) ResolveRun(ctx context.Context, p core.Principal, id, expected, 
 		if e != nil {
 			return e
 		}
-		if !p.Allows(r.value.AgentID, r.value.BindingID) {
+		if !p.AllowsAgent(r.value.AgentID) {
 			return core.NotFound()
 		}
 		c, e := s.lockConversation(ctx, tx, p.TenantID, r.value.ConversationID)
@@ -249,7 +249,7 @@ func (s *Store) ListResolutions(ctx context.Context, p core.Principal, run strin
 	if e != nil {
 		return out, e
 	}
-	if !p.Allows(r.AgentID, r.BindingID) {
+	if !p.AllowsAgent(r.AgentID) {
 		return out, core.NotFound()
 	}
 	c, e := diagnosticOffset(p.TenantID, run, "resolutions", o.Cursor)

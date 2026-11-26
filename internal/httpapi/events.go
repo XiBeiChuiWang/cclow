@@ -57,7 +57,6 @@ func (a *runtimeAPI) stream(ctx context.Context, c *app.RequestContext, p core.P
 			return core.Unauthorized()
 		}
 		current.Access = core.ResourceAccess{}
-		current.AllowedBindingIDs = nil
 		_, e = a.conversation(ctx, current, id)
 		return e
 	})

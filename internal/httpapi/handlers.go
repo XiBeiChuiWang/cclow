@@ -188,7 +188,7 @@ func (a *runtimeAPI) catalog(_ context.Context, c *app.RequestContext, p core.Pr
 				if b.Kind != "api" || b.Disabled || b.ID == "_debug" {
 					continue
 				}
-				if !p.Allows(ag.ID, b.ID) {
+				if !p.AllowsAgent(ag.ID) {
 					continue
 				}
 				if _, e := a.cfg.Resolve(t.ID, b.ID, ag.ID); e == nil {

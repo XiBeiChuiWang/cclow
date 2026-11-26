@@ -35,6 +35,13 @@ func (m *Manager) AllowEnv(tenant, purpose, ref string) bool {
 	return m.allowed[tenant+"\x00"+purpose+"\x00"+ref]
 }
 func New(ctx context.Context, s *storemysql.Store, cfg *config.Config) (*Manager, error) {
+	for _, tenant := range cfg.Tenants {
+		for _, profile := range tenant.Models {
+			if profile.APIKeyEnv != "" && cfg.IsDeploymentReference(profile.APIKeyEnv) {
+				return nil, core.Invalid("INVALID_SECRET_REFERENCE", "deployment credentials cannot be used as model credentials")
+			}
+		}
+	}
 	raw, e := json.Marshal(cfg)
 	if e != nil {
 		return nil, e
@@ -138,6 +145,18 @@ func New(ctx context.Context, s *storemysql.Store, cfg *config.Config) (*Manager
 				return nil, e
 			}
 		}
+	}
+	for _, profile := range cfg.PlatformModels {
+		if _, e = m.Store.GetPlatformResource(ctx, "model-profiles", profile.ID); core.AsError(e).HTTPStatus == 404 {
+			if _, _, e = m.Store.MutatePlatformResource(ctx, core.Principal{SubjectType: "admin", SubjectID: "bootstrap"}, core.ResourceMutation{Kind: "model-profiles", ID: profile.ID, Body: j(profile), Key: "bootstrap"}); e != nil {
+				return nil, e
+			}
+		} else if e != nil {
+			return nil, e
+		}
+	}
+	if e = m.importBootstrapModelCredentials(ctx); e != nil {
+		return nil, e
 	}
 	if e = m.migrateModelReferences(ctx); e != nil {
 		return nil, e

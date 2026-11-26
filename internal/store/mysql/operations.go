@@ -12,7 +12,7 @@ import (
 func (s *Store) SubmitCompaction(ctx context.Context, p core.Principal, conv, focus, key string, cfg core.AgentConfig) (core.Operation, bool, error) {
 	var op core.Operation
 	replay := false
-	if cfg.TenantID != p.TenantID || !p.Allows(cfg.AgentID, cfg.BindingID) {
+	if cfg.TenantID != p.TenantID || !p.AllowsAgent(cfg.AgentID) {
 		return op, false, core.NotFound()
 	}
 	if len(focus) > 4096 {

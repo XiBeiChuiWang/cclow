@@ -159,7 +159,7 @@ func (s *Store) TriggerSchedule(ctx context.Context, p core.Principal, id, key s
 			if e = json.Unmarshal(cached, &run); e != nil {
 				return e
 			}
-			if !p.Allows(run.AgentID, run.BindingID) {
+			if !p.AllowsAgent(run.AgentID) {
 				return core.NotFound()
 			}
 			return nil
@@ -168,7 +168,7 @@ func (s *Store) TriggerSchedule(ctx context.Context, p core.Principal, id, key s
 		if e != nil {
 			return e
 		}
-		if v.Retired || !p.Allows(v.AgentID, v.BindingID) {
+		if v.Retired || !p.AllowsAgent(v.AgentID) {
 			return core.NotFound()
 		}
 		if !v.Enabled {
@@ -211,7 +211,7 @@ func (s *Store) ListScheduleFirings(ctx context.Context, p core.Principal, id st
 	if e != nil {
 		return out, e
 	}
-	if !p.Allows(v.AgentID, v.BindingID) {
+	if !p.AllowsAgent(v.AgentID) {
 		return out, core.NotFound()
 	}
 	cur, e := diagnosticOffset(p.TenantID, id, "schedule-firings", o.Cursor)

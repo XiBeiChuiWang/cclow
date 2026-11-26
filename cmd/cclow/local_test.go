@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
@@ -45,7 +46,8 @@ func TestLocalHostAcceptanceWithoutDocker(t *testing.T) {
 	t.Setenv("LOCAL_ACCEPT_MODEL", "fixture")
 	t.Setenv("LOCAL_ACCEPT_APP", "local-test-app")
 	root := t.TempDir()
-	cfg := map[string]any{"environment": map[string]any{"data_root": root, "docker_socket": "/no-docker.sock", "enabled_drivers": []string{"local"}}, "database": map[string]string{"dsn_env": "LOCAL_ACCEPT_DSN"}, "poll_millis": 10, "tenants": []any{map[string]any{"id": "local", "models": []any{map[string]any{"id": "model", "endpoint": vendor.URL, "api_key_env": "LOCAL_ACCEPT_MODEL", "model_id": "fixture"}}, "execution": map[string]any{"driver": "local", "timeout_seconds": 3}, "agents": []any{map[string]string{"id": "agent", "model_profile_id": "model"}}, "bindings": []any{map[string]string{"id": "web", "kind": "api", "agent_id": "agent"}}}}, "access_keys": []any{map[string]string{"tenant_id": "local", "subject_id": "app", "key_env": "LOCAL_ACCEPT_APP"}}}
+	t.Setenv("LOCAL_ACCEPT_MASTER", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{25}, 32)))
+	cfg := map[string]any{"master_key_env": "LOCAL_ACCEPT_MASTER", "environment": map[string]any{"data_root": root, "docker_socket": "/no-docker.sock", "enabled_drivers": []string{"local"}}, "database": map[string]string{"dsn_env": "LOCAL_ACCEPT_DSN"}, "poll_millis": 10, "tenants": []any{map[string]any{"id": "local", "models": []any{map[string]any{"id": "model", "endpoint": vendor.URL, "api_key_env": "LOCAL_ACCEPT_MODEL", "model_id": "fixture"}}, "execution": map[string]any{"driver": "local", "timeout_seconds": 3}, "agents": []any{map[string]string{"id": "agent", "model_profile_id": "model"}}, "bindings": []any{map[string]string{"id": "web", "kind": "api", "agent_id": "agent"}}}}, "access_keys": []any{map[string]string{"tenant_id": "local", "subject_id": "app", "key_env": "LOCAL_ACCEPT_APP"}}}
 	raw, _ := json.Marshal(cfg)
 	path := filepath.Join(t.TempDir(), "config.json")
 	if e := os.WriteFile(path, raw, 0600); e != nil {

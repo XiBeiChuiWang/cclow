@@ -251,7 +251,6 @@ func (s *Store) applyResourceStop(ctx context.Context, tx *sql.Tx, p core.Princi
 		return e
 	}
 	p.AllowedAgentIDs = nil
-	p.AllowedBindingIDs = nil
 	for _, id := range ids {
 		if _, e = s.requestCancelInTx(ctx, tx, p, id); e != nil {
 			return e

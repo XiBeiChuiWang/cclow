@@ -218,7 +218,7 @@ func (s *Store) Redeliver(ctx context.Context, p core.Principal, id, key string)
 		if e != nil {
 			return e
 		}
-		if !p.Allows(v.AgentID, v.BindingID) {
+		if !p.AllowsAgent(v.AgentID) {
 			return core.NotFound()
 		}
 		if v.Status == "pending" || v.Status == "sending" {

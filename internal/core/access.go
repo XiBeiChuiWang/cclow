@@ -57,7 +57,7 @@ func ConversationAccess(c Conversation) ResourceAccess {
 	return ResourceAccess{Mode: "admin", Owner: "unresolved:" + c.ID, Purpose: "business"}
 }
 func CanAccessConversation(p Principal, c Conversation) bool {
-	return p.TenantID == c.TenantID && p.Allows(c.AgentID, c.BindingID) && p.CanAccess(ConversationAccess(c))
+	return p.TenantID == c.TenantID && p.AllowsAgent(c.AgentID) && p.CanAccess(ConversationAccess(c))
 }
 func ChannelAccess(binding, external string) ResourceAccess {
 	raw, _ := json.Marshal([]string{binding, external})

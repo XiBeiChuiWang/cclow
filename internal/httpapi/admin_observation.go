@@ -257,7 +257,7 @@ func (a *adminAPI) cancelOperation(ctx context.Context, c *app.RequestContext, p
 
 func (a *adminAPI) operation(ctx context.Context, p core.Principal, id string) (core.Operation, error) {
 	v, e := a.store.GetOperation(ctx, p.TenantID, id)
-	if e == nil && !p.Allows(v.AgentID, v.BindingID) {
+	if e == nil && !p.AllowsAgent(v.AgentID) {
 		e = core.NotFound()
 	}
 	return v, e
@@ -268,7 +268,7 @@ func (a *adminAPI) getArtifact(ctx context.Context, c *app.RequestContext, p cor
 	if e != nil {
 		return e
 	}
-	if !p.Allows(v.AgentID, v.BindingID) {
+	if !p.AllowsAgent(v.AgentID) {
 		return core.NotFound()
 	}
 	writeJSON(c, 200, AdminArtifactView(v))
@@ -304,7 +304,7 @@ func (a *adminAPI) artifactContent(ctx context.Context, c *app.RequestContext, p
 	if e != nil {
 		return e
 	}
-	if !p.Allows(v.AgentID, v.BindingID) {
+	if !p.AllowsAgent(v.AgentID) {
 		return core.NotFound()
 	}
 	return a.download(ctx, c, v.ID, v.Size, v.SHA256, v.MediaType, v.Filename)

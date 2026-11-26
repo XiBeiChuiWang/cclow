@@ -83,7 +83,7 @@ func (a *runtimeAPI) uploadInput(ctx context.Context, c *app.RequestContext, p c
 		if e != nil {
 			return e
 		}
-		if !p.Allows(cfg.AgentID, cfg.BindingID) {
+		if !p.AllowsAgent(cfg.AgentID) {
 			return core.NotFound()
 		}
 		agent = cfg.AgentID

@@ -24,7 +24,7 @@ func TestDeterministicInputLimitFailureUnblocksQueue(t *testing.T) {
 	s := store(t)
 	first := input(t, s, "a", "", "bad files")
 	second := input(t, s, "a", first.ConversationID, "next")
-	claim, e := s.Claim(t.Context(), "old", 40*time.Millisecond)
+	claim, e := s.Claim(t.Context(), "old", time.Second)
 	if e != nil || claim == nil {
 		t.Fatal(e)
 	}
@@ -41,7 +41,7 @@ func TestDeterministicInputLimitFailureUnblocksQueue(t *testing.T) {
 	}
 	r := agent.New(inputLimitStore{s, first.ID}, providerFunc(func(context.Context, core.ModelRequest, func(core.Delta)) (core.ModelResponse, error) {
 		return core.ModelResponse{Text: "OK", FinishReason: "stop"}, nil
-	}), agent.Options{MaxActive: 2, PollInterval: 5 * time.Millisecond, LeaseDuration: 50 * time.Millisecond})
+	}), agent.Options{MaxActive: 2, PollInterval: 5 * time.Millisecond, LeaseDuration: time.Second})
 	r.Start(t.Context())
 	defer r.Close(context.Background())
 	saved := wait(t, s, first, "failed")

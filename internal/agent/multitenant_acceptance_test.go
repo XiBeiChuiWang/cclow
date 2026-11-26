@@ -59,7 +59,7 @@ func TestThreeTenantTwentyRunFailureRestartAcceptance(t *testing.T) {
 	}
 	old := []interrupted{}
 	for i := 0; i < 2; i++ {
-		claim, e := initial.Claim(ctx, "lost-process", 100*time.Millisecond)
+		claim, e := initial.Claim(ctx, "lost-process", time.Second)
 		if e != nil || claim == nil {
 			t.Fatal(claim, e)
 		}
@@ -139,7 +139,7 @@ func TestThreeTenantTwentyRunFailureRestartAcceptance(t *testing.T) {
 		return core.ModelResponse{Text: "answer " + text, FinishReason: "stop"}, nil
 	})
 	startWorker := func(s *storemysql.Store) *agent.Runtime {
-		r := agent.New(s, provider, agent.Options{MaxActive: 8, PollInterval: 5 * time.Millisecond, LeaseDuration: 300 * time.Millisecond})
+		r := agent.New(s, provider, agent.Options{MaxActive: 8, PollInterval: 5 * time.Millisecond, LeaseDuration: time.Second})
 		r.Start(ctx)
 		return r
 	}

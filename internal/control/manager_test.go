@@ -189,3 +189,107 @@ func TestConfigurationSnapshotSurvivesQueuedRunAndRestart(t *testing.T) {
 		t.Fatal("queued configuration changed", claim, e)
 	}
 }
+
+func TestBootstrapEnvironmentModelCredentialIsPinnedAcrossRestart(t *testing.T) {
+	ctx := context.Background()
+	s, e := storemysql.Open(ctx, testutil.MySQLDSN(t))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	if e = s.Migrate(ctx); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("PIN_MASTER", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{37}, 32)))
+	t.Setenv("PIN_BOOT_MODEL", "first-bootstrap-credential")
+	cfg := &config.Config{Database: config.Database{DSNEnv: "DB"}, AdminKeyEnv: "PIN_ADMIN", MasterKeyEnv: "PIN_MASTER", Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "m", Endpoint: "https://model.example", ModelID: "fixture", APIKeyEnv: "PIN_BOOT_MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelRef: &core.ModelRef{Scope: "project", ID: "m"}}}, Bindings: []config.Binding{{ID: "api", Kind: "api", AgentID: "agent"}}}}}
+	manager, e := control.New(ctx, s, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	snapshot, e := manager.Snapshot(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	old, e := snapshot.Resolve("a", "api", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if old.Model.CredentialRef == nil || old.Model.CredentialRef.Version == "" || old.Model.APIKeyEnv != "" {
+		t.Fatal("environment credential was not converted to a durable version reference")
+	}
+	t.Setenv("PIN_BOOT_MODEL", "second-bootstrap-credential")
+	restarted, e := control.New(ctx, s, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	snapshot, e = restarted.Snapshot(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	fresh, e := snapshot.Resolve("a", "api", "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	oldKey, e := restarted.Secrets.ResolveSecret(ctx, "a", "model", old.Model.CredentialReference())
+	if e != nil {
+		t.Fatal(e)
+	}
+	newKey, e := restarted.Secrets.ResolveSecret(ctx, "a", "model", fresh.Model.CredentialReference())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if oldKey.Value != "first-bootstrap-credential" || newKey.Value != "second-bootstrap-credential" || oldKey.Version == newKey.Version {
+		t.Fatal("restart changed the queued credential or failed to rotate new admission")
+	}
+	raw, _ := json.Marshal(fresh)
+	if bytes.Contains(raw, []byte("bootstrap-credential")) {
+		t.Fatal("plaintext credential entered configuration snapshot")
+	}
+}
+
+func TestBootstrapCredentialImportDoesNotHideReservedEnvironmentReference(t *testing.T) {
+	s, e := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	if e = s.Migrate(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("RESERVED_MASTER", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{31}, 32)))
+	cfg := &config.Config{Database: config.Database{DSNEnv: "DB"}, AdminKeyEnv: "ADMIN", MasterKeyEnv: "RESERVED_MASTER", Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "m", Endpoint: "https://model.example", ModelID: "fixture", APIKeyEnv: "RESERVED_MASTER"}}}}}
+	if _, e = control.New(t.Context(), s, cfg); e == nil {
+		t.Fatal("reserved master key was accepted as a model credential")
+	}
+}
+
+func TestBootstrapPublicModelsArePersisted(t *testing.T) {
+	s, e := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	if e = s.Migrate(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("PUBLIC_MASTER", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{29}, 32)))
+	cfg := &config.Config{Database: config.Database{DSNEnv: "DB"}, AdminKeyEnv: "ADMIN", MasterKeyEnv: "PUBLIC_MASTER", Tenants: []config.Tenant{{ID: "a"}}}
+	manager, e := control.New(t.Context(), s, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	p := core.Principal{SubjectType: "admin", SubjectID: "admin"}
+	if _, _, e = manager.PlatformMutate(t.Context(), p, "secrets", "vendor", []byte(`{"purpose":"model","value":"fixture"}`), 0, false, "public-key", nil); e != nil {
+		t.Fatal(e)
+	}
+	cfg.PlatformModels = []core.ModelConfig{{ID: "shared", Endpoint: "https://model.example", ModelID: "fixture", CredentialRef: &core.SecretRef{Scope: "platform", ID: "vendor"}}}
+	manager, e = control.New(t.Context(), s, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	models, e := manager.AvailableModels(t.Context(), "a")
+	if e != nil || len(models) != 1 || models[0].Scope != "platform" || models[0].ID != "shared" {
+		t.Fatal("bootstrap public model disappeared", e, models)
+	}
+}

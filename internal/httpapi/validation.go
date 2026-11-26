@@ -66,7 +66,7 @@ func limit(c *app.RequestContext) (int, error) {
 }
 func listOptions(c *app.RequestContext, p core.Principal) (core.ListOptions, error) {
 	n, e := limit(c)
-	return core.ListOptions{Principal: &p, Purpose: c.Query("purpose"), Limit: n, Cursor: c.Query("cursor"), ConversationID: c.Query("conversation_id"), Status: c.Query("status"), BindingID: c.Query("binding_id"), AgentID: c.Query("agent_id"), ExternalContextKey: c.Query("external_context_key"), AllowedAgentIDs: p.AllowedAgentIDs, AllowedBindingIDs: p.AllowedBindingIDs}, e
+	return core.ListOptions{Principal: &p, Purpose: c.Query("purpose"), Limit: n, Cursor: c.Query("cursor"), ConversationID: c.Query("conversation_id"), Status: c.Query("status"), BindingID: c.Query("binding_id"), AgentID: c.Query("agent_id"), ExternalContextKey: c.Query("external_context_key"), AllowedAgentIDs: p.AllowedAgentIDs}, e
 }
 func metadata(v any) error {
 	raw, _ := json.Marshal(v)

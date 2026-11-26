@@ -86,7 +86,6 @@ func (r *Resolver) ResolveCredential(ctx context.Context, key string) (core.Prin
 		return core.Principal{}, "", core.Unauthorized()
 	}
 	result.AllowedAgentIDs = slices.Clone(result.AllowedAgentIDs)
-	result.AllowedBindingIDs = slices.Clone(result.AllowedBindingIDs)
 	return result, purpose, nil
 }
 
@@ -112,7 +111,7 @@ func (r *Resolver) SetAdminKey(value string) error {
 func (r *Resolver) BootstrapCredentials() []core.AccessCredential {
 	out := []core.AccessCredential{}
 	for _, e := range r.entries {
-		out = append(out, core.AccessCredential{ID: fmt.Sprintf("bootstrap_%x", e.digest[:16]), TenantID: e.principal.TenantID, SubjectID: e.principal.SubjectID, Purpose: e.purpose, AllowedAgentIDs: e.principal.AllowedAgentIDs, AllowedBindingIDs: e.principal.AllowedBindingIDs, Digest: e.digest[:]})
+		out = append(out, core.AccessCredential{ID: fmt.Sprintf("bootstrap_%x", e.digest[:16]), TenantID: e.principal.TenantID, SubjectID: e.principal.SubjectID, Purpose: e.purpose, AllowedAgentIDs: e.principal.AllowedAgentIDs, Digest: e.digest[:]})
 	}
 	return out
 }

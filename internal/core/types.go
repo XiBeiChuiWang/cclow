@@ -12,17 +12,18 @@ import (
 )
 
 type Principal struct {
-	Access            ResourceAccess `json:"-"`
-	TenantID          string         `json:"tenant_id"`
-	SubjectType       string         `json:"subject_type"`
-	SubjectID         string         `json:"subject_id"`
-	UserID            *string        `json:"user_id,omitempty"`
-	AllowedAgentIDs   []string       `json:"-"`
-	AllowedBindingIDs []string       `json:"-"`
+	Access          ResourceAccess `json:"-"`
+	TenantID        string         `json:"tenant_id"`
+	SubjectType     string         `json:"subject_type"`
+	SubjectID       string         `json:"subject_id"`
+	UserID          *string        `json:"user_id,omitempty"`
+	AllowedAgentIDs []string       `json:"-"`
 }
 
-func (p Principal) Allows(agent, binding string) bool {
-	return (p.AllowedAgentIDs == nil || slices.Contains(p.AllowedAgentIDs, agent)) && (p.AllowedBindingIDs == nil || slices.Contains(p.AllowedBindingIDs, binding))
+// AllowsAgent checks credential scope. Binding routing is validated by the
+// application/configuration services and is not a credential grant dimension.
+func (p Principal) AllowsAgent(agent string) bool {
+	return p.AllowedAgentIDs == nil || slices.Contains(p.AllowedAgentIDs, agent)
 }
 
 type ModelConfig struct {
@@ -261,7 +262,6 @@ type ListOptions struct {
 	RunID                string
 	MediaType            string
 	AllowedAgentIDs      []string
-	AllowedBindingIDs    []string
 	AgentID              string
 	ExternalContextKey   string
 	Limit                int

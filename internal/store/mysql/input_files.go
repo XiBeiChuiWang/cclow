@@ -15,7 +15,7 @@ func fileAccess(f core.InputFile) core.ResourceAccess {
 	return f.UploadedBy.Scope()
 }
 func inputFileVisible(f core.InputFile, p core.Principal, manage bool) bool {
-	if f.TenantID != p.TenantID || (f.AgentID != "" && !p.Allows(f.AgentID, f.BindingID)) {
+	if f.TenantID != p.TenantID || (f.AgentID != "" && !p.AllowsAgent(f.AgentID)) {
 		return false
 	}
 	if manage && (p.IsAdmin() || p.SubjectType == "schedule") {
@@ -173,7 +173,6 @@ func (s *Store) ListInputFiles(ctx context.Context, p core.Principal, o core.Lis
 	filters := o
 	filters.Principal = nil
 	filters.AllowedAgentIDs = nil
-	filters.AllowedBindingIDs = nil
 	query, args = constrainList(query, args, filters)
 	if p.AllowedAgentIDs != nil {
 		query += " AND (COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data,'$.agent_id')),'')=''"

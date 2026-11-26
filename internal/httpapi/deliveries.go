@@ -8,7 +8,7 @@ import (
 
 func (a *adminAPI) delivery(ctx context.Context, p core.Principal, id string) (core.Delivery, error) {
 	v, e := a.store.GetDelivery(ctx, p.TenantID, id)
-	if e == nil && !p.Allows(v.AgentID, v.BindingID) {
+	if e == nil && !p.AllowsAgent(v.AgentID) {
 		e = core.NotFound()
 	}
 	return v, e

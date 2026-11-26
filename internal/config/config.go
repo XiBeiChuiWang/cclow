@@ -278,17 +278,6 @@ func Parse(raw []byte) (*Config, error) {
 					return nil, fmt.Errorf("unknown credential agent constraint")
 				}
 			}
-			for _, id := range k.AllowedBindingIDs {
-				found := false
-				for _, b := range t.Bindings {
-					if b.ID == id {
-						found = true
-					}
-				}
-				if !found {
-					return nil, fmt.Errorf("unknown credential binding constraint")
-				}
-			}
 		}
 	}
 	if err := c.validateProcesses(); err != nil {

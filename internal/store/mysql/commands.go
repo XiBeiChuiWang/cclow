@@ -22,7 +22,7 @@ func (s *Store) CreateConversation(ctx context.Context, p core.Principal, cmd co
 func (s *Store) createConversationInTx(ctx context.Context, tx *sql.Tx, p core.Principal, cmd core.CreateConversation, key string) (core.Conversation, bool, error) {
 	var result core.Conversation
 	replay := false
-	if !p.Allows(cmd.AgentID, cmd.BindingID) {
+	if !p.AllowsAgent(cmd.AgentID) {
 		return result, false, core.NotFound()
 	}
 	hash, e := fingerprint(cmd)
@@ -103,7 +103,7 @@ func (s *Store) SubmitRun(ctx context.Context, p core.Principal, conversationID 
 func (s *Store) submitRunInTx(ctx context.Context, tx *sql.Tx, p core.Principal, conversationID string, cmd core.CreateRun, key string, cfg core.AgentConfig) (core.Run, bool, error) {
 	var result core.Run
 	replay := false
-	if cmd.SourceRequestID == "" || cfg.TenantID != p.TenantID || !p.Allows(cfg.AgentID, cfg.BindingID) {
+	if cmd.SourceRequestID == "" || cfg.TenantID != p.TenantID || !p.AllowsAgent(cfg.AgentID) {
 		return result, false, core.Invalid("INVALID_INPUT", "source request id and matching tenant configuration required")
 	}
 	hash, e := fingerprint(struct {
@@ -259,7 +259,7 @@ func (s *Store) requestCancelInTx(ctx context.Context, tx *sql.Tx, p core.Princi
 	if err != nil {
 		return core.Run{}, err
 	}
-	if !p.Allows(r.value.AgentID, r.value.BindingID) {
+	if !p.AllowsAgent(r.value.AgentID) {
 		return core.Run{}, core.NotFound()
 	}
 	c, err := s.lockConversation(ctx, tx, p.TenantID, r.value.ConversationID)

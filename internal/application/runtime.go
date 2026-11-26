@@ -45,7 +45,7 @@ func (s *Runtime) CreateConversation(ctx context.Context, p core.Principal, in c
 		return core.Conversation{}, false, core.Invalid("INVALID_BINDING_KIND", "business conversations require an API binding")
 	}
 	in.AgentID = cfg.AgentID
-	if !p.Allows(in.AgentID, in.BindingID) {
+	if !p.AllowsAgent(in.AgentID) {
 		return core.Conversation{}, false, core.NotFound()
 	}
 	return s.Store.CreateConversation(ctx, p, in, key)

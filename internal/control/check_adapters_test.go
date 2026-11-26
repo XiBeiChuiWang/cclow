@@ -51,12 +51,13 @@ func TestResourceChecksDiscoverWithoutBusinessCalls(t *testing.T) {
 	skill := filepath.Join(root, "skill")
 	os.Mkdir(skill, 0700)
 	os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: example\ndescription: check skill\n---\nUse the CLI."), 0600)
+	t.Setenv("CHECK_MASTER", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	t.Setenv("MODEL", "model-key")
 	t.Setenv("APP_SECRET", "feishu-key")
 	t.Setenv("VERIFY", "verify")
 	t.Setenv("WEBHOOK", "hook")
 	t.Setenv("SEARCH", "search-key")
-	cfg := &config.Config{Environment: config.Environment{DataRoot: root}, Database: config.Database{DSNEnv: "DB"}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Endpoint: host.URL, ModelID: "model", APIKeyEnv: "MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", Kind: "api", AgentID: "agent"}, {ID: "feishu", Kind: "feishu", AgentID: "agent", Feishu: &core.FeishuConfig{AppID: "app", APIBase: host.URL, AppSecretEnv: "APP_SECRET", VerificationTokenEnv: "VERIFY", GroupPolicy: "all"}}, {ID: "webhook", Kind: "webhook", AgentID: "agent", Webhook: &core.WebhookIngress{Keys: map[string]string{"one": "WEBHOOK"}}}}, MCPServers: []core.MCPServer{{ID: "server", Transport: "http", Endpoint: mcphost.URL, TimeoutSeconds: 2}}, KnowledgeSources: []core.KnowledgeSource{{ID: "source", Endpoint: host.URL + "/search", APIKeyEnv: "SEARCH", SourceIDs: []string{"private-a"}, TopK: 1}}, Skills: []core.SkillSource{{Path: skill, Alias: "skill"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
+	cfg := &config.Config{MasterKeyEnv: "CHECK_MASTER", Environment: config.Environment{DataRoot: root}, Database: config.Database{DSNEnv: "DB"}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Endpoint: host.URL, ModelID: "model", APIKeyEnv: "MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", Kind: "api", AgentID: "agent"}, {ID: "feishu", Kind: "feishu", AgentID: "agent", Feishu: &core.FeishuConfig{AppID: "app", APIBase: host.URL, AppSecretEnv: "APP_SECRET", VerificationTokenEnv: "VERIFY", GroupPolicy: "all"}}, {ID: "webhook", Kind: "webhook", AgentID: "agent", Webhook: &core.WebhookIngress{Keys: map[string]string{"one": "WEBHOOK"}}}}, MCPServers: []core.MCPServer{{ID: "server", Transport: "http", Endpoint: mcphost.URL, TimeoutSeconds: 2}}, KnowledgeSources: []core.KnowledgeSource{{ID: "source", Endpoint: host.URL + "/search", APIKeyEnv: "SEARCH", SourceIDs: []string{"private-a"}, TopK: 1}}, Skills: []core.SkillSource{{Path: skill, Alias: "skill"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
 	s, e := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
 	if e != nil {
 		t.Fatal(e)
@@ -120,7 +121,7 @@ func TestRealEnvironmentConnectivityCheck(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer os.RemoveAll(root)
-	cfg := &config.Config{Environment: config.Environment{DataRoot: root, DockerSocket: socket}, Database: config.Database{DSNEnv: "DB"}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Endpoint: "https://example.com", ModelID: "model", APIKeyEnv: "MODEL"}}, Environments: []config.EnvironmentProfile{{ID: "sandbox", ExecutionConfig: core.ExecutionConfig{Image: os.Getenv("CCLOW_TEST_EXECUTOR_IMAGE"), Network: "none", UID: os.Getuid(), GID: os.Getgid(), MemoryMiB: 128, CPUMillis: 1000, PIDs: 32, TimeoutSeconds: 5}}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", Kind: "api", AgentID: "agent"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
+	cfg := &config.Config{MasterKeyEnv: "CHECK_MASTER", Environment: config.Environment{DataRoot: root, DockerSocket: socket}, Database: config.Database{DSNEnv: "DB"}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Endpoint: "https://example.com", ModelID: "model", APIKeyEnv: "MODEL"}}, Environments: []config.EnvironmentProfile{{ID: "sandbox", ExecutionConfig: core.ExecutionConfig{Image: os.Getenv("CCLOW_TEST_EXECUTOR_IMAGE"), Network: "none", UID: os.Getuid(), GID: os.Getgid(), MemoryMiB: 128, CPUMillis: 1000, PIDs: 32, TimeoutSeconds: 5}}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", Kind: "api", AgentID: "agent"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
 	s, e := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
 	if e != nil {
 		t.Fatal(e)

@@ -22,7 +22,7 @@ func (a *adminAPI) normalizeSchedule(p core.Principal, d core.ScheduleDefinition
 	if e != nil {
 		return d, cfg, e
 	}
-	if !p.Allows(cfg.AgentID, cfg.BindingID) {
+	if !p.AllowsAgent(cfg.AgentID) {
 		return d, cfg, core.NotFound()
 	}
 	d.AgentID = cfg.AgentID
