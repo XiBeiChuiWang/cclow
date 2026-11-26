@@ -26,8 +26,11 @@ export const labels: Record<string, string> = {
   max_output_tokens: "最大输出（Token）",
   timeout_seconds: "超时（秒）",
   parameters: "模型参数",
-  model_profile_id: "模型配置 ID",
-  summary_model_profile_id: "摘要模型 ID",
+  model_ref: "模型",
+  summary_model_ref: "摘要模型",
+  credential_ref: "密钥引用",
+  scope: "归属",
+
   system_prompt: "系统提示词",
   max_steps: "最多执行步骤",
   max_attempts: "最多重试次数",
@@ -165,7 +168,12 @@ export const defaults: Record<string, Record<string, unknown>> = {
     system_prompt: "你是一个可靠的助手，请清楚地回答问题。",
   },
   "channel-bindings": { kind: "api" },
-  environments: { driver:"docker", network: "none", memory_mib: 512, timeout_seconds: 60 },
+  environments: {
+    driver: "docker",
+    network: "none",
+    memory_mib: 512,
+    timeout_seconds: 60,
+  },
   "mcp-servers": { transport: "http", timeout_seconds: 30 },
   "knowledge-sources": { top_k: 5, timeout_seconds: 15 },
   secrets: { purpose: "model" },
@@ -180,6 +188,10 @@ export const defaults: Record<string, Record<string, unknown>> = {
     input_template: { content: [{ type: "text", text: "" }] },
   },
 };
+export interface ModelReference {
+  scope: "platform" | "project";
+  id: string;
+}
 export async function saveModel(
   api: Api,
   body: Record<string, unknown>,
@@ -188,43 +200,46 @@ export async function saveModel(
     version?: number;
     previous?: Record<string, unknown>;
     signal?: AbortSignal;
-    onSecretSaved?: (ref: string) => void;
+    scope?: "platform" | "project";
+    onSecretSaved?: (ref: ModelReference) => void;
   } = {},
-): Promise<unknown> {
-  const values = { ...body };
-  let savedRef = "";
+) {
+  const scope = options.scope || "project",
+    base = scope === "platform" ? "/admin/v1" : api.projectPath(),
+    values = { ...body };
+  let saved = false;
   if (password) {
-    const secretId = `model_${crypto.randomUUID().replaceAll("-", "")}`;
-    await api.request("/v1/config/secrets", {
+    const id = `model_${crypto.randomUUID().replaceAll("-", "")}`;
+    await api.request(`${base}/secrets`, {
       method: "POST",
-      purpose: "config",
       signal: options.signal,
       body: {
-        id: secretId,
+        id,
         purpose: "model",
         value: password,
-        description: `模型 ${body.id} 的 API Key`,
+        description: `模型 ${body.id} 的凭证`,
       },
     });
-    savedRef = `secret:${secretId}`;
-    values.api_key_env = savedRef;
-    options.onSecretSaved?.(savedRef);
+    values.credential_ref = { scope, id };
+    delete values.api_key_env;
+    saved = true;
+    options.onSecretSaved?.(values.credential_ref as ModelReference);
   }
+
   try {
     return await api.request(
-      `/v1/config/model-profiles${options.version ? "/" + encodeURIComponent(String(body.id)) : ""}`,
+      `${base}/model-profiles${options.version ? "/" + encodeURIComponent(String(values.id)) : ""}`,
       {
-        purpose: "config",
         method: options.version ? "PATCH" : "POST",
-        body: options.previous ? makePatch(options.previous, values) : values,
         version: options.version,
         signal: options.signal,
+        body: options.previous ? makePatch(options.previous, values) : values,
       },
     );
   } catch (error) {
-    if (savedRef)
+    if (saved)
       throw new Error(
-        `密钥已保存为 ${savedRef}，但模型配置尚未保存。${errorText(error)}`,
+        `密钥已加密保存，模型尚未保存。可保留当前表单重试。${errorText(error)}`,
       );
     throw error;
   }

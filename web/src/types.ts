@@ -1,12 +1,3 @@
-export interface Connection {
-  id: string;
-  name: string;
-  baseUrl: string;
-  tenantId: string;
-  appKey: string;
-  configKey: string;
-  platformKey: string;
-}
 export interface Page<T> {
   items: T[];
   has_more: boolean;

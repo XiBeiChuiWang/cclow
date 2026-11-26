@@ -1,109 +1,47 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  CalendarClock,
-  Pause,
-  Play,
-  Plus,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+import { useState } from "react";
+import { CalendarClock, Plus, RefreshCw } from "lucide-react";
 import { Api, errorText } from "./api";
-import {
-  Empty,
-  Loading,
-  Modal,
-  Notice,
-  PageHeading,
-  Status,
-} from "./components";
+import { Empty, Loading, Notice, PageHeading } from "./components";
 import { ResourceForm } from "./ResourceForm";
 import { useList } from "./useLoad";
 import type { Resource } from "./types";
-export interface Schedule extends Resource {
-  name?: string;
-  enabled: boolean;
-  generation: number;
-  trigger: { type: string; expression?: string; interval_seconds?: number };
-  next_run_at: string;
-  agent_id: string;
-  binding_id: string;
-}
-export function scheduleETag(
-  schedule: Pick<Schedule, "version" | "generation">,
-) {
-  return `"s${schedule.version}-g${schedule.generation}"`;
-}
 export function Schedules({ api }: { api: Api }) {
-  const data = useList<Schedule>(api, "/v1/schedules?limit=100");
-  const [editor, setEditor] = useState<Schedule | "new" | null>(null),
+  const base = api.projectPath("/schedules"),
+    data = useList<Resource>(api, base + "?limit=100");
+  const [editor, setEditor] = useState<Resource | "new" | null>(null),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
-    [busy, setBusy] = useState(""),
-    [history, setHistory] = useState<Schedule | null>(null);
-  const controller = useRef(new AbortController());
-  useEffect(() => {
-    const next = new AbortController();
-    controller.current = next;
-    return () => next.abort();
-  }, []);
-  const mutate = async (
-    schedule: Schedule,
-    action: "toggle" | "delete" | "trigger",
-  ) => {
-    if (
-      action !== "toggle" &&
-      !window.confirm(
-        action === "delete"
-          ? `删除定时任务 ${schedule.name || schedule.id}？`
-          : `立即运行 ${schedule.name || schedule.id}？`,
-      )
-    )
-      return;
-    setBusy(schedule.id);
+    [busy, setBusy] = useState("");
+  const action = async (item: Resource, kind: "trigger" | "retire") => {
+    setBusy(item.id);
     setError("");
-    setNotice("");
-    const signal = controller.current.signal;
     try {
-      const result = await api.request<{ id: string }>(
-        `/v1/schedules/${encodeURIComponent(schedule.id)}${action === "trigger" ? "/triggers" : ""}`,
-        {
-          purpose: "config",
-          method:
-            action === "trigger"
-              ? "POST"
-              : action === "delete"
-                ? "DELETE"
-                : "PATCH",
-          body:
-            action === "trigger"
-              ? {}
-              : action === "toggle"
-                ? { enabled: !schedule.enabled }
-                : undefined,
-          version: action === "trigger" ? undefined : scheduleETag(schedule),
-          signal,
-        },
-      );
-      if (signal.aborted) return;
-      setNotice(
-        action === "trigger"
-          ? `任务已提交，运行 ID：${result.id}`
-          : action === "delete"
-            ? "定时任务已删除"
-            : "定时任务状态已更新",
-      );
+      if (kind === "trigger") {
+        const run = await api.request<Resource>(`${base}/${item.id}/triggers`, {
+          method: "POST",
+          body: {},
+        });
+        setNotice(`已提交真实任务 ${run.id}，可到运行记录查看。`);
+      } else {
+        if (!window.confirm(`退役计划 ${item.id}？`)) return;
+        await api.request(`${base}/${item.id}`, {
+          method: "DELETE",
+          version: `"s${item.version}-g${item.generation}"`,
+        });
+      }
       data.refresh();
     } catch (e) {
-      if (!signal.aborted) setError(errorText(e));
+      setError(errorText(e));
     } finally {
-      if (!signal.aborted) setBusy("");
+      setBusy("");
     }
   };
   return (
-    <div className="settings-page">
+    <>
       <PageHeading
+        eyebrow="自动运行"
         title="定时任务"
-        description="按时间安排 Agent 工作，支持 Cron 和固定间隔。"
+        description="按 Cron 或固定间隔调用已配置的 Agent，沿用正常执行队列和投递规则。"
         action={
           <>
             <button className="button" onClick={data.refresh}>
@@ -112,7 +50,7 @@ export function Schedules({ api }: { api: Api }) {
             </button>
             <button className="button primary" onClick={() => setEditor("new")}>
               <Plus size={16} />
-              添加任务
+              新建计划
             </button>
           </>
         }
@@ -124,103 +62,75 @@ export function Schedules({ api }: { api: Api }) {
           <Loading />
         ) : !data.items.length ? (
           <Empty
-            icon={<CalendarClock size={26} />}
-            title="让 Agent 按时开始工作"
+            icon={<CalendarClock size={27} />}
+            title="还没有定时任务"
             action={
               <button className="button" onClick={() => setEditor("new")}>
-                添加第一个定时任务
+                创建第一个计划
               </button>
             }
           >
-            例如每天整理资料、定期检索知识或生成报告。
+            例如每日知识整理、后台巡检和定时飞书通知。
           </Empty>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>任务</th>
-                  <th>触发规则</th>
-                  <th>下次运行</th>
+                  <th>计划</th>
+                  <th>规则 / 时区</th>
+                  <th>Agent / 接入</th>
+                  <th>状态</th>
                   <th>操作</th>
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((schedule) => (
-                  <tr key={schedule.id}>
+                {data.items.map((item) => (
+                  <tr key={item.id}>
                     <td>
-                      <div className="resource-name">
-                        <span className="resource-icon">
-                          <CalendarClock size={18} />
-                        </span>
-                        <div>
-                          <strong>{schedule.name || schedule.id}</strong>
-                          <small>
-                            {schedule.agent_id} ·{" "}
-                            {schedule.enabled ? "已启用" : "已暂停"}
-                          </small>
-                        </div>
-                      </div>
+                      <strong>{String(item.name || item.id)}</strong>
+                      <small>{item.id}</small>
                     </td>
                     <td>
-                      <code>
-                        {schedule.trigger.type === "cron"
-                          ? schedule.trigger.expression
-                          : `每 ${schedule.trigger.interval_seconds} 秒`}
-                      </code>
+                      {String(
+                        (item.trigger as Resource).expression ||
+                          (item.trigger as Resource).interval_seconds + " 秒",
+                      )}
+                      <small>{String(item.timezone)}</small>
                     </td>
                     <td>
-                      <span className="cell-description">
-                        {schedule.enabled
-                          ? new Date(schedule.next_run_at).toLocaleString(
-                              "zh-CN",
-                            )
-                          : "暂停中"}
+                      {String(item.agent_id)}
+                      <small>{String(item.binding_id)}</small>
+                    </td>
+                    <td>
+                      <span className="status-pill">
+                        {item.migration_required
+                          ? "需要迁移"
+                          : item.enabled
+                            ? "启用"
+                            : "停用"}
                       </span>
                     </td>
                     <td>
-                      <div className="table-actions">
-                        <button
-                          className="text-button"
-                          onClick={() => setHistory(schedule)}
-                        >
-                          记录
-                        </button>
-                        <button
-                          className="text-button"
-                          onClick={() => setEditor(schedule)}
-                        >
-                          编辑
-                        </button>
-                        <button
-                          className="icon-button"
-                          disabled={!!busy}
-                          aria-label={`${schedule.enabled ? "暂停" : "启用"} ${schedule.id}`}
-                          onClick={() => mutate(schedule, "toggle")}
-                        >
-                          {schedule.enabled ? (
-                            <Pause size={15} />
-                          ) : (
-                            <Play size={15} />
-                          )}
-                        </button>
-                        <button
-                          className="icon-button"
-                          disabled={!!busy}
-                          aria-label={`立即触发 ${schedule.id}`}
-                          onClick={() => mutate(schedule, "trigger")}
-                        >
-                          <Play size={15} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          disabled={!!busy}
-                          aria-label={`删除 ${schedule.id}`}
-                          onClick={() => mutate(schedule, "delete")}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
+                      <button
+                        className="text-button"
+                        disabled={busy === item.id || !item.enabled}
+                        onClick={() => action(item, "trigger")}
+                      >
+                        立即执行
+                      </button>
+                      <button
+                        className="text-button"
+                        onClick={() => setEditor(item)}
+                      >
+                        配置
+                      </button>
+                      <button
+                        className="text-button danger"
+                        onClick={() => action(item, "retire")}
+                      >
+                        退役
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -241,76 +151,7 @@ export function Schedules({ api }: { api: Api }) {
             data.refresh();
           }}
         />
-      )}{" "}
-      {history && (
-        <Firings
-          api={api}
-          schedule={history}
-          onClose={() => setHistory(null)}
-        />
       )}
-    </div>
-  );
-}
-function Firings({
-  api,
-  schedule,
-  onClose,
-}: {
-  api: Api;
-  schedule: Schedule;
-  onClose: () => void;
-}) {
-  const data = useList<Resource>(
-    api,
-    `/v1/schedules/${encodeURIComponent(schedule.id)}/firings?limit=100`,
-  );
-  return (
-    <Modal
-      title="触发记录"
-      subtitle={schedule.name || schedule.id}
-      onClose={onClose}
-      wide
-    >
-      <div className="modal-body">
-        {data.error && <Notice>{data.error}</Notice>}
-        {data.loading ? (
-          <Loading />
-        ) : !data.items.length ? (
-          <Empty title="暂无触发记录" />
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>状态</th>
-                  <th>运行 ID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      {new Date(String(item.occurred_at)).toLocaleString(
-                        "zh-CN",
-                      )}
-                    </td>
-                    <td>
-                      <Status value={String(item.status)} />
-                    </td>
-                    <td>
-                      <span className="inline-code">
-                        {String(item.run_id || item.reason || "—")}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </Modal>
+    </>
   );
 }

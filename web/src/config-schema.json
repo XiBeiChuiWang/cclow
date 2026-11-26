@@ -643,5 +643,248 @@
       "signing_key_env"
     ],
     "type": "object"
+  },
+  "tenant": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "default_model_profile_id": {
+        "type": "string"
+      },
+      "default_max_steps": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "default_max_attempts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10
+      },
+      "default_max_run_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "default_context": {
+        "additionalProperties": false,
+        "properties": {
+          "keep_recent_tokens": {
+            "type": "integer"
+          },
+          "max_compactions": {
+            "type": "integer"
+          },
+          "max_summary_attempts": {
+            "type": "integer"
+          },
+          "safety_tokens": {
+            "type": "integer"
+          },
+          "summary_tokens": {
+            "type": "integer"
+          },
+          "trigger_ratio": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "limits": {
+        "additionalProperties": false,
+        "properties": {
+          "max_active_checks": {
+            "type": "integer"
+          },
+          "max_active_runs": {
+            "type": "integer"
+          },
+          "max_check_jobs": {
+            "type": "integer"
+          },
+          "max_environment_cpu_millis": {
+            "type": "integer"
+          },
+          "max_environment_memory_mib": {
+            "type": "integer"
+          },
+          "max_environment_pids": {
+            "type": "integer"
+          },
+          "max_environment_seconds": {
+            "type": "integer"
+          },
+          "max_queued_runs": {
+            "type": "integer"
+          },
+          "max_ready_files": {
+            "type": "integer"
+          },
+          "max_schedules": {
+            "type": "integer"
+          },
+          "min_interval_seconds": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "additionalProperties": false
+  },
+  "schedules": {
+    "additionalProperties": false,
+    "properties": {
+      "agent_id": {
+        "type": "string"
+      },
+      "binding_id": {
+        "type": "string"
+      },
+      "conversation_policy": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "independent",
+              "existing"
+            ],
+            "default": "independent"
+          }
+        },
+        "type": "object"
+      },
+      "delivery_endpoint_id": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean",
+        "default": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "input_template": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "file_id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
+      "metadata": {
+        "additionalProperties": {},
+        "type": "object"
+      },
+      "misfire_policy": {
+        "type": "string",
+        "enum": [
+          "coalesce",
+          "skip"
+        ],
+        "default": "coalesce"
+      },
+      "name": {
+        "type": "string"
+      },
+      "overlap_policy": {
+        "type": "string",
+        "enum": [
+          "skip"
+        ],
+        "default": "skip"
+      },
+      "timezone": {
+        "type": "string",
+        "default": "Asia/Shanghai"
+      },
+      "trigger": {
+        "additionalProperties": false,
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "interval_seconds": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "cron",
+              "interval"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object",
+        "oneOf": [
+          {
+            "properties": {
+              "type": {
+                "const": "cron"
+              }
+            },
+            "required": [
+              "expression"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "interval"
+              }
+            },
+            "required": [
+              "interval_seconds"
+            ]
+          }
+        ]
+      }
+    },
+    "required": [
+      "trigger",
+      "binding_id",
+      "input_template"
+    ],
+    "type": "object"
   }
 }

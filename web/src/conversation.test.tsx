@@ -9,35 +9,53 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const emptyHistory = (path: string) => new Response(JSON.stringify(
-  path.includes("/snapshot")
-    ? { messages: [], pending_runs: [], conversation: { blocked: false }, last_event_id: "c:0" }
-    : { items: [], has_more: false },
-));
+const emptyHistory = (path: string) =>
+  new Response(
+    JSON.stringify(
+      path.includes("/snapshot")
+        ? {
+            messages: [],
+            pending_runs: [],
+            conversation: { blocked: false },
+            last_event_id: "c:0",
+          }
+        : { items: [], has_more: false },
+    ),
+  );
 
 test.each([
   { status: 401, stage: "snapshot" },
   { status: 403, stage: "events/stream" },
   { status: 404, stage: "events/stream" },
   { status: 400, stage: "events/stream" },
-])("stops reconnecting on permanent $status from $stage", async ({ status, stage }) => {
-  vi.useFakeTimers();
-  let rejected = 0;
-  vi.stubGlobal("fetch", async (path: string) => {
-    if (path.includes(`/${stage}`)) {
-      rejected++;
-      return new Response(JSON.stringify({ code: "DENIED", detail: "拒绝访问" }), { status });
-    }
-    return emptyHistory(path);
-  });
-  const { result } = renderHook(() => useConversation(newApi, "c"));
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  expect(result.current.stream).toBe("连接已停止");
-  expect(result.current.error).not.toBe("");
-  expect(result.current.loading).toBe(false);
-  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-  expect(rejected).toBe(1);
-});
+])(
+  "stops reconnecting on permanent $status from $stage",
+  async ({ status, stage }) => {
+    vi.useFakeTimers();
+    let rejected = 0;
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.includes(`/${stage}`)) {
+        rejected++;
+        return new Response(
+          JSON.stringify({ code: "DENIED", detail: "拒绝访问" }),
+          { status },
+        );
+      }
+      return emptyHistory(path);
+    });
+    const { result } = renderHook(() => useConversation(newApi, "c"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.stream).toBe("连接已停止");
+    expect(result.current.error).not.toBe("");
+    expect(result.current.loading).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(rejected).toBe(1);
+  },
+);
 
 test("increases reconnect backoff when successful HTTP streams immediately close", async () => {
   vi.useFakeTimers();
@@ -45,23 +63,35 @@ test("increases reconnect backoff when successful HTTP streams immediately close
   vi.stubGlobal("fetch", async (path: string) => {
     if (!path.includes("/events/stream")) return emptyHistory(path);
     opened++;
-    return new Response('event: stream.ready\ndata: {}\n\n', {
+    return new Response("event: stream.ready\ndata: {}\n\n", {
       headers: { "Content-Type": "text/event-stream" },
     });
   });
   const { result } = renderHook(() => useConversation(newApi, "c"));
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
   expect(opened).toBe(1);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
   expect(opened).toBe(2);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
   expect(opened).toBe(2);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
   expect(opened).toBe(3);
   expect(result.current.error).toContain("正在自动重连");
-  await act(async () => { await vi.advanceTimersByTimeAsync(3_999); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3_999);
+  });
   expect(opened).toBe(3);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
   expect(opened).toBe(4);
 });
 
@@ -71,25 +101,38 @@ test("resets reconnect backoff after a stream remains stable for ten seconds", a
   vi.stubGlobal("fetch", async (path: string, options: RequestInit) => {
     if (!path.includes("/events/stream")) return emptyHistory(path);
     opened++;
-    return new Response(new ReadableStream({
-      start(c) {
-        if (opened < 3) c.close();
-        else {
-          const timer = setTimeout(() => c.close(), 10_000);
-          options.signal?.addEventListener("abort", () => {
-            clearTimeout(timer);
-            c.error(new Error("aborted"));
-          }, { once: true });
-        }
-      },
-    }), { headers: { "Content-Type": "text/event-stream" } });
+    return new Response(
+      new ReadableStream({
+        start(c) {
+          if (opened < 3) c.close();
+          else {
+            const timer = setTimeout(() => c.close(), 10_000);
+            options.signal?.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(timer);
+                c.error(new Error("aborted"));
+              },
+              { once: true },
+            );
+          }
+        },
+      }),
+      { headers: { "Content-Type": "text/event-stream" } },
+    );
   });
   renderHook(() => useConversation(newApi, "c"));
-  await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(3_000);
+  });
   expect(opened).toBe(3);
-  await act(async () => { await vi.advanceTimersByTimeAsync(10_999); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_999);
+  });
   expect(opened).toBe(3);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
   expect(opened).toBe(4);
 });
 
@@ -101,19 +144,34 @@ test("retries a rate-limited subscription and reconnects using the snapshot boun
     if (!path.includes("/events/stream")) return emptyHistory(path);
     opened++;
     if (opened === 1)
-      return new Response(JSON.stringify({ code: "RATE_LIMITED" }), { status: 429 });
+      return new Response(JSON.stringify({ code: "RATE_LIMITED" }), {
+        status: 429,
+      });
     cursor = new Headers(options.headers).get("Last-Event-ID");
-    return new Response(new ReadableStream({
-      start(c) {
-        c.enqueue(new TextEncoder().encode('event: stream.ready\ndata: {}\n\n'));
-        options.signal?.addEventListener("abort", () => c.error(new Error("aborted")), { once: true });
-      },
-    }), { headers: { "Content-Type": "text/event-stream" } });
+    return new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(
+            new TextEncoder().encode("event: stream.ready\ndata: {}\n\n"),
+          );
+          options.signal?.addEventListener(
+            "abort",
+            () => c.error(new Error("aborted")),
+            { once: true },
+          );
+        },
+      }),
+      { headers: { "Content-Type": "text/event-stream" } },
+    );
   });
   const { result } = renderHook(() => useConversation(newApi, "c"));
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
   expect(result.current.stream).toBe("正在重连");
-  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
   expect(result.current.stream).toBe("已连接");
   expect(cursor).toBe("c:0");
   expect(result.current.error).toBe("");
@@ -124,12 +182,19 @@ test("cancels a non-SSE response body before reconnecting", async () => {
   let canceled = false;
   vi.stubGlobal("fetch", async (path: string) => {
     if (!path.includes("/events/stream")) return emptyHistory(path);
-    return new Response(new ReadableStream({
-      cancel() { canceled = true; },
-    }), { headers: { "Content-Type": "text/html" } });
+    return new Response(
+      new ReadableStream({
+        cancel() {
+          canceled = true;
+        },
+      }),
+      { headers: { "Content-Type": "text/html" } },
+    );
   });
   const { result } = renderHook(() => useConversation(newApi, "c"));
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
   expect(result.current.stream).toBe("正在重连");
   expect(canceled).toBe(true);
 });
@@ -155,7 +220,7 @@ test("refreshes again when a terminal event arrives during an older refresh", as
           }),
           { headers: { "Content-Type": "text/event-stream" } },
         );
-      if (path.startsWith("/v1/runs?")) {
+      if (path.includes("/runs?")) {
         queries++;
         if (queries === 2)
           return new Promise<Response>((resolve) => {
@@ -205,7 +270,7 @@ test("refreshes again when a terminal event arrives during an older refresh", as
   );
   await waitFor(() => expect(result.current.runs[0]?.status).toBe("succeeded"));
 });
-const newApi = new Api({ appKey: "key" });
+const newApi = new Api("p", "csrf");
 
 test("recovers every run page including older queued work", async () => {
   vi.stubGlobal(
@@ -224,7 +289,7 @@ test("recovers every run page including older queued work", async () => {
           }),
           { headers: { "Content-Type": "text/event-stream" } },
         );
-      const value = path.startsWith("/v1/runs?")
+      const value = path.includes("/runs?")
         ? path.includes("cursor=older")
           ? { items: [{ id: "older", status: "queued" }], has_more: false }
           : {
@@ -365,10 +430,7 @@ test("aborts the former workspace and never applies its late history response", 
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, options: RequestInit) => {
-      if (
-        path.includes("/snapshot") &&
-        new Headers(options.headers).get("Authorization") === "Bearer old"
-      ) {
+      if (path.includes("/snapshot") && path.includes("/tenants/p-old/")) {
         oldSignal = options.signal!;
         return oldSnapshot;
       }
@@ -400,8 +462,8 @@ test("aborts the former workspace and never applies its late history response", 
       );
     }),
   );
-  const oldApi = new Api({ appKey: "old" }),
-    newApi = new Api({ appKey: "new" });
+  const oldApi = new Api("p-old", "csrf"),
+    newApi = new Api("p-new", "csrf");
   const { result, rerender } = renderHook(
     ({ api }) => useConversation(api, "c"),
     { initialProps: { api: oldApi } },

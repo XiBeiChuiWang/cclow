@@ -81,16 +81,21 @@ export function useConversation(api: Api, id: string) {
     const committed = new Set<string>();
     const refresh = async (history = false) => {
       const [snapshot, runPage, historyItems] = await Promise.all([
-        api.request<Snapshot>(`/v1/conversations/${id}/snapshot?limit=100`, {
-          signal,
-        }),
+        api.request<Snapshot>(
+          api.projectPath(`/conversations/${id}/snapshot?limit=100`),
+          {
+            signal,
+          },
+        ),
         api.all<Run>(
-          `/v1/runs?conversation_id=${encodeURIComponent(id)}&limit=100`,
+          api.projectPath(
+            `/runs?conversation_id=${encodeURIComponent(id)}&limit=100`,
+          ),
           signal,
         ),
         history
           ? api.all<Message>(
-              `/v1/conversations/${id}/messages?limit=100`,
+              api.projectPath(`/conversations/${id}/messages?limit=100`),
               signal,
             )
           : Promise.resolve([]),
@@ -147,7 +152,7 @@ export function useConversation(api: Api, id: string) {
           const cursor = await refresh(true);
           if (!alive()) break;
           const response = await api.response(
-            `/v1/conversations/${id}/events/stream`,
+            api.projectPath(`/conversations/${id}/events/stream`),
             {
               signal,
               headers: {
@@ -169,8 +174,11 @@ export function useConversation(api: Api, id: string) {
           await parseSSE(response.body, (event) => {
             if (!alive()) return;
             const data = JSON.parse(event.data);
-            if (event.event === "stream.error")
+            if (event.event === "stream.error") {
+              if (data.code === "AUTHENTICATION_EXPIRED")
+                throw new ApiError(401, data.code, "登录已过期，请重新登录");
               throw new Error("事件流需要重新连接");
+            }
             if (event.event === "assistant.delta")
               setDrafts((old) => mergeDelta(old, committed, data));
             if (event.event === "message.committed") {

@@ -63,6 +63,11 @@ func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver core.Id
 
 // NewManaged shares configuration hooks with the runtime and check worker.
 func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.IdentityResolver, cfg *config.Config, artifacts core.ArtifactStore, manager *control.Manager, opts ...hzconfig.Option) *server.Hertz {
+	// Programmatic hosts receive the same deployment default as config.Parse
+	// and environment.NewExecutor. Publish effective capabilities, never null.
+	if cfg.Environment.EnabledDrivers == nil {
+		cfg.Environment.EnabledDrivers = []string{"docker"}
+	}
 	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize((20 << 20) + (64 << 10)), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
 	h := server.New(append(options, opts...)...)
 	a := &dependencies{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts, channels: channel.New(store, cfg)}

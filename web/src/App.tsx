@@ -1,268 +1,365 @@
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  Activity,
+  ArrowLeft,
+  Blocks,
   BookOpen,
   Bot,
-  Cable,
   CalendarClock,
-  ChevronDown,
-  CircleHelp,
+  ChevronRight,
   Code2,
-  KeyRound,
+  FlaskConical,
+  FolderKanban,
   Layers3,
+  LogOut,
   Menu,
-  MessageSquare,
   Network,
-  Plug,
-  Plus,
   Settings2,
   SlidersHorizontal,
-  Terminal,
-  Webhook,
   X,
 } from "lucide-react";
-import { Api } from "./api";
-import { Chat } from "./Chat";
-import { ConnectionDialog } from "./ConnectionDialog";
-import { useConnections } from "./connection";
-import { Logo } from "./components";
-
-export const navigation = [
-  { id: "overview", label: "应用概览", icon: Layers3 },
-  { id: "model-profiles", label: "模型服务", icon: SlidersHorizontal },
-  { id: "agents", label: "Agent 配置", icon: Bot },
+import { Api, errorText, type Session } from "./api";
+import { Logo, Loading, Notice } from "./components";
+import { Platform, ProjectSettings } from "./Platform";
+import { Settings } from "./Settings";
+import { Workbench } from "./Workbench";
+import { Monitor } from "./Monitor";
+import { useList } from "./useLoad";
+import type { Resource } from "./types";
+export const projectNavigation = [
+  { id: "overview", label: "项目概览", icon: Layers3 },
+  { id: "workbench", label: "调试工作台", icon: FlaskConical },
+  { id: "runs", label: "运行记录", icon: Activity },
+  { id: "agents", label: "Agents", icon: Bot },
   { id: "channel-bindings", label: "接入渠道", icon: Network },
+  { id: "model-profiles", label: "项目模型", icon: SlidersHorizontal },
+  { id: "tools", label: "工具与知识", icon: Blocks },
   { id: "environments", label: "执行环境", icon: Code2 },
-  { id: "cli-bindings", label: "CLI 绑定", icon: Terminal },
-  { id: "skills", label: "Skills", icon: BookOpen },
-  { id: "mcp-servers", label: "MCP 服务", icon: Plug },
-  { id: "knowledge-sources", label: "知识检索", icon: BookOpen },
-  { id: "process-tools", label: "进程工具", icon: Terminal },
-  { id: "webhook-endpoints", label: "Webhook 输出", icon: Webhook },
-  { id: "secrets", label: "密钥管理", icon: KeyRound },
   { id: "schedules", label: "定时任务", icon: CalendarClock },
-  { id: "platform", label: "租户管理", icon: Layers3 },
+  { id: "settings", label: "项目设置", icon: Settings2 },
 ];
-function useRoute() {
-  const [route, setRoute] = useState(
-    () => window.location.hash.slice(2) || "chat",
-  );
+export function App() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
-    const change = () => setRoute(window.location.hash.slice(2) || "chat");
+    // Remove only this application's retired, tab-scoped credential cache.
+    try {
+      window.sessionStorage.removeItem("cclow.connections.v1");
+    } catch {
+      /* storage may be disabled */
+    }
+    const controller = new AbortController();
+    void new Api()
+      .request<Session>("/console/session", { signal: controller.signal })
+      .then(setSession)
+      .catch(() => {
+        if (!controller.signal.aborted) setSession(null);
+      });
+    const expired = () => setSession(null);
+    window.addEventListener("console:session-expired", expired);
+    return () => {
+      controller.abort();
+      window.removeEventListener("console:session-expired", expired);
+    };
+  }, []);
+  if (session === undefined)
+    return (
+      <div className="login-page">
+        <Loading />
+      </div>
+    );
+  return session ? (
+    <Console session={session} onLogout={() => setSession(null)} />
+  ) : (
+    <Login onLogin={setSession} />
+  );
+}
+function Login({ onLogin }: { onLogin: (s: Session) => void }) {
+  const [key, setKey] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  return (
+    <main className="login-page">
+      <section className="login-intro">
+        <div className="brand">
+          <Logo />
+          <strong>cclow</strong>
+          <span>AGENT CONSOLE</span>
+        </div>
+        <div className="login-copy">
+          <span className="eyebrow">从一个核心，构建多个应用</span>
+          <h1>
+            把 Agent 能力
+            <br />
+            变成可复用的服务。
+          </h1>
+          <p>
+            统一管理项目、模型和工具，在独立工作台验证真实任务，再连接你的网页与飞书机器人。
+          </p>
+          <div className="login-pills">
+            <span>
+              <FolderKanban size={16} />
+              多项目
+            </span>
+            <span>
+              <Network size={16} />
+              多渠道
+            </span>
+            <span>
+              <FlaskConical size={16} />
+              真实调试
+            </span>
+          </div>
+        </div>
+        <small>Go Core + 独立管理 Web · HTTP / SSE</small>
+      </section>
+      <section className="login-form">
+        <div className="login-card">
+          <span className="eyebrow">管理员入口</span>
+          <h2>登录管理后台</h2>
+          <p>一次登录，管理所有项目。</p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              setError("");
+              try {
+                onLogin(
+                  await new Api().request<Session>("/console/session", {
+                    method: "POST",
+                    body: { admin_key: key },
+                  }),
+                );
+              } catch (e) {
+                setError(errorText(e));
+              } finally {
+                setKey("");
+                setBusy(false);
+              }
+            }}
+          >
+            <label className="field">
+              <span className="field-label">管理员口令</span>
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                placeholder="输入部署时配置的管理员口令"
+              />
+            </label>
+            {error && <Notice>{error}</Notice>}
+            <button className="button primary" disabled={busy}>
+              {busy ? "正在登录…" : "登录管理后台"}
+              <ChevronRight size={17} />
+            </button>
+          </form>
+          <small>口令只用于本次登录，管理凭证由 Web 服务保管。</small>
+        </div>
+      </section>
+    </main>
+  );
+}
+function Console({
+  session,
+  onLogout,
+}: {
+  session: Session;
+  onLogout: () => void;
+}) {
+  const [route, setRoute] = useState(
+      () => window.location.hash.slice(2) || "projects",
+    ),
+    [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const change = () => {
+      setRoute(window.location.hash.slice(2) || "projects");
+      setMobile(false);
+    };
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
-  return route;
-}
-export function App({
-  Settings,
-}: {
-  Settings?: ComponentType<{
-    api: Api;
-    section: string;
-    onConnect: () => void;
-  }>;
-}) {
-  const route = useRoute(),
-    { current, connections, select } = useConnections();
-  const [dialog, setDialog] = useState<"edit" | "create" | null>(null),
-    [mobile, setMobile] = useState(false);
-  const [ready, setReady] = useState(false);
-  const identity = [
-    current.id,
-    current.baseUrl,
-    current.tenantId,
-    current.appKey,
-    current.configKey,
-    current.platformKey,
-  ].join("\0");
-  const api = useMemo(() => new Api(current), [identity]);
+  const globalApi = useMemo(
+      () => new Api("", session.csrf_token),
+      [session.csrf_token],
+    ),
+    projects = useList<Resource>(globalApi, "/admin/v1/tenants?limit=100");
+  const [root, id, tab = "overview"] = route.split("?")[0].split("/"),
+    projectId = root === "p" ? id : "",
+    project = projects.items.find((p) => p.id === projectId),
+    api = useMemo(
+      () => new Api(projectId, session.csrf_token),
+      [projectId, session.csrf_token],
+    );
+  const [drivers, setDrivers] = useState<string[]>([]);
   useEffect(() => {
     const controller = new AbortController();
-    const check = () => {
-      void api
-        .ready(controller.signal)
-        .then((r) => {
-          if (!controller.signal.aborted) setReady(r);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setReady(false);
-        });
-    };
-    setReady(false);
-    check();
-    const timer = setInterval(check, 15000);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, [api]);
-  const settings = route.startsWith("settings"),
-    section = route.split("/")[1] || "overview";
-  const go = () => setMobile(false);
+    void globalApi
+      .request<{ enabled_execution_drivers: string[] }>("/admin/v1/info", {
+        signal: controller.signal,
+      })
+      .then((info) => {
+        if (!controller.signal.aborted)
+          setDrivers(info.enabled_execution_drivers || []);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [globalApi]);
+  const title =
+    projectNavigation.find((n) => n.id === tab)?.label || "项目概览";
   return (
-    <div className="app-shell">
-      <aside className={`sidebar ${mobile ? "is-open" : ""}`}>
-        <a className="brand" href="#/chat" onClick={go}>
-          <Logo small />
-          <span>cclow</span>
-          <span className="brand-tag">CONSOLE</span>
+    <div className="console-shell">
+      <aside className={`console-sidebar ${mobile ? "open" : ""}`}>
+        <a href="#/projects" className="brand">
+          <Logo />
+          <strong>cclow</strong>
+          <span>CONSOLE</span>
         </a>
-        <div className="workspace-select">
-          <div className="workspace-icon">{current.name.slice(0, 1)}</div>
-          <div>
-            <span>当前应用</span>
-            <select
-              aria-label="切换应用"
-              value={current.id}
-              onChange={(e) => select(e.target.value)}
-            >
-              {connections.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <button
-            className="icon-button"
-            aria-label="添加应用连接"
-            onClick={() => setDialog("create")}
+        <button
+          className="icon-button mobile-close"
+          onClick={() => setMobile(false)}
+          aria-label="关闭导航"
+        >
+          <X size={20} />
+        </button>
+        <nav className="platform-links">
+          <a
+            href="#/projects"
+            className={!projectId && root !== "models" ? "active" : ""}
           >
-            <Plus size={16} />
-          </button>
-        </div>
-        <div className="nav-group-label">工作空间</div>
-        <a
-          className={`nav-item ${!settings ? "active" : ""}`}
-          href="#/chat"
-          onClick={go}
-        >
-          <MessageSquare size={18} />
-          对话
-        </a>
-        <a
-          className={`nav-item ${settings ? "active" : ""}`}
-          href="#/settings/overview"
-          onClick={go}
-        >
-          <Settings2 size={18} />
-          配置中心
-        </a>
-        {settings && (
+            <FolderKanban size={18} />
+            所有项目
+          </a>
+          <a href="#/models" className={root === "models" ? "active" : ""}>
+            <SlidersHorizontal size={18} />
+            公共模型
+          </a>
+        </nav>
+        {projectId && (
           <>
-            <div className="nav-divider" />
-            <nav className="settings-nav">
-              {navigation.map(({ id, label, icon: Icon }) => (
+            <div className="project-picker">
+              <small>当前项目</small>
+              <select
+                aria-label="切换项目"
+                value={projectId}
+                onChange={(e) =>
+                  (window.location.hash = `/p/${e.target.value}/overview`)
+                }
+              >
+                {projects.items.map((p) => (
+                  <option value={p.id} key={p.id}>
+                    {String(p.name || p.id)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <nav className="project-links">
+              {projectNavigation.map((item) => (
                 <a
-                  href={`#/settings/${id}`}
-                  className={`nav-item ${section === id ? "active" : ""}`}
-                  key={id}
-                  onClick={go}
+                  key={item.id}
+                  href={`#/p/${projectId}/${item.id}`}
+                  className={tab === item.id ? "active" : ""}
                 >
-                  <Icon size={17} />
-                  {label}
+                  <item.icon size={18} />
+                  {item.label}
                 </a>
               ))}
             </nav>
           </>
         )}
-        {!settings && (
-          <div className="sidebar-card">
-            <div className="sidebar-card-icon">
-              <Layers3 size={19} />
-            </div>
-            <strong>让 Agent 连接你的工作</strong>
-            <p>接入模型、工具与知识，构建自己的 AI 应用。</p>
-            <a href="#/settings/overview">配置我的应用</a>
-          </div>
-        )}
-        <div className="sidebar-bottom">
-          <button className="nav-item" onClick={() => setDialog("edit")}>
-            <Cable size={18} />
-            连接设置
-          </button>
-          <a
-            className="nav-item"
-            href="https://github.com/XiBeiChuiWang/cclow"
-            target="_blank"
-            rel="noreferrer"
+        <div className="sidebar-footer">
+          <span className="admin-dot" />
+          统一管理员
+          <button
+            className="icon-button"
+            aria-label="退出登录"
+            onClick={async () => {
+              try {
+                await globalApi.request("/console/session", {
+                  method: "DELETE",
+                });
+              } finally {
+                onLogout();
+              }
+            }}
           >
-            <CircleHelp size={18} />
-            项目文档
-          </a>
-          <div className="sidebar-user">
-            <span className="user-avatar">{current.name.slice(0, 1)}</span>
-            <div>
-              <strong>{current.name}</strong>
-              <small>{current.tenantId || "未选择应用"}</small>
-            </div>
-            <button
-              className="icon-button"
-              aria-label="编辑当前连接"
-              onClick={() => setDialog("edit")}
-            >
-              <Settings2 size={16} />
-            </button>
-          </div>
+            <LogOut size={16} />
+          </button>
         </div>
       </aside>
       {mobile && (
         <button
-          className="sidebar-scrim"
+          className="sidebar-shade"
           aria-label="关闭导航"
           onClick={() => setMobile(false)}
         />
       )}
-      <main className="main-panel">
-        <header className="topbar">
-          <div className="topbar-left">
-            <button
-              className="icon-button mobile-menu"
-              aria-label={mobile ? "关闭菜单" : "打开菜单"}
-              onClick={() => setMobile(!mobile)}
-            >
-              {mobile ? <X size={20} /> : <Menu size={20} />}
-            </button>
-            <span>{current.name}</span>
-            <span className="breadcrumb-divider">/</span>
+      <div className="console-main">
+        <header className="console-topbar">
+          <button
+            className="icon-button mobile-menu"
+            onClick={() => setMobile(true)}
+            aria-label="展开导航"
+          >
+            <Menu size={21} />
+          </button>
+          <div className="breadcrumbs">
+            <a href="#/projects">工作空间</a>
+            {projectId && (
+              <>
+                <ChevronRight size={14} />
+                <span>{String(project?.name || projectId)}</span>
+              </>
+            )}
+            <ChevronRight size={14} />
             <strong>
-              {settings
-                ? navigation.find((v) => v.id === section)?.label || "配置中心"
-                : "对话工作空间"}
+              {projectId ? title : root === "models" ? "公共模型" : "所有项目"}
             </strong>
           </div>
-          <div className="topbar-right">
-            <span className={`service-status ${ready ? "ready" : ""}`}>
-              <i />
-              {ready ? "服务已就绪" : "服务未连接"}
-            </span>
-            <button
-              className="connection-button"
-              onClick={() => setDialog("edit")}
-            >
-              连接设置
-              <ChevronDown size={14} />
-            </button>
-          </div>
+          <span className="service-label">
+            <span />
+            管理控制台
+          </span>
         </header>
-        <div className="content-panel" key={identity}>
-          {settings && Settings ? (
-            <Settings
+        <main className="console-content">
+          {!projectId ? (
+            root === "models" ? (
+              <Settings
+                api={globalApi}
+                section="model-profiles"
+                scope="platform"
+                projects={projects.items}
+              />
+            ) : (
+              <Platform api={globalApi} projects={projects} drivers={drivers} />
+            )
+          ) : projects.loading ? (
+            <Loading />
+          ) : !project ? (
+            <Notice>
+              没有找到此项目。<a href="#/projects">返回项目列表</a>
+            </Notice>
+          ) : tab === "workbench" ? (
+            <Workbench key={projectId} api={api} />
+          ) : tab === "runs" ? (
+            <Monitor key={projectId} api={api} />
+          ) : tab === "settings" ? (
+            <ProjectSettings
               api={api}
-              section={section}
-              onConnect={() => setDialog("edit")}
+              project={project}
+              onSaved={projects.refresh}
             />
           ) : (
-            <Chat api={api} onConnect={() => setDialog("edit")} />
+            <Settings
+              key={`${projectId}:${tab}`}
+              api={api}
+              section={tab}
+              enabledDrivers={drivers}
+              project={project}
+            />
           )}
-        </div>
-      </main>
-      {dialog && (
-        <ConnectionDialog
-          create={dialog === "create"}
-          onClose={() => setDialog(null)}
-        />
-      )}
+        </main>
+      </div>
     </div>
   );
 }

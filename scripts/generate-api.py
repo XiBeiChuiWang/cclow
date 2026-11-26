@@ -22,7 +22,7 @@ for domain in ('runtime', 'admin'):
                  'environments': 'Environment', 'cli-bindings': 'CLIBinding', 'skills': 'Skill',
                  'mcp-servers': 'MCPServer', 'knowledge-sources': 'KnowledgeSource',
                  'process-tools': 'ProcessTool', 'channel-bindings': 'ChannelBinding',
-                 'webhook-endpoints': 'WebhookEndpoint'}
+                 'webhook-endpoints': 'WebhookEndpoint', 'tenant': 'Tenant', 'schedules': 'ScheduleDefinition'}
         schemas = doc['components']['schemas']
         def expand(value):
             if isinstance(value, dict):
@@ -32,7 +32,7 @@ for domain in ('runtime', 'admin'):
             if isinstance(value, list):
                 return [expand(v) for v in value]
             return value
-        fields = {kind: expand(schemas[name + 'Write']) for kind, name in names.items()}
+        fields = {kind: expand(schemas[name if kind == 'schedules' else name + 'Write']) for kind, name in names.items()}
         outputs[ROOT / 'web/src/config-schema.json'] = json.dumps(fields, ensure_ascii=False, indent=2) + '\n'
 for path, content in outputs.items():
     if args.check:

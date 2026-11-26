@@ -1,170 +1,237 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowRight,
+  BookOpen,
   Bot,
-  Cable,
   CheckCircle2,
-  Layers3,
+  ChevronRight,
+  FlaskConical,
+  Network,
   Plus,
   RefreshCw,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
-  Trash2,
 } from "lucide-react";
 import { Api, errorText } from "./api";
 import { Empty, Loading, Notice, PageHeading } from "./components";
-import { navigation } from "./App";
 import { ResourceForm } from "./ResourceForm";
-import { Platform } from "./Platform";
 import { Schedules } from "./Schedules";
 import { useList } from "./useLoad";
 import type { Resource } from "./types";
-
-const descriptions: Record<string, string> = {
-  "model-profiles": "连接模型服务，管理端点、凭证和生成参数。",
-  agents: "定义 Agent 的模型、系统指令、工具范围与上下文策略。",
-  "channel-bindings": "将 Agent 接入网页、飞书机器人或 Webhook。",
-  environments: "配置脚本和 CLI 的隔离执行环境。",
-  "cli-bindings": "连接现有业务 CLI，复用你的业务操作与权限。",
-  skills: "登记服务端 Skill 包，按需读取能力和操作指南。",
-  "mcp-servers": "通过 MCP 接入外部工具、资源和提示词。",
-  "knowledge-sources": "连接独立维护的知识检索服务。",
-  "process-tools": "将命令声明为带输入、输出 Schema 的 Agent 工具。",
-  "webhook-endpoints": "配置任务结果的签名投递地址。",
-  secrets: "管理当前应用的加密密钥，已保存的明文不会再次返回。",
+const descriptions: Record<string, { title: string; description: string }> = {
+  "model-profiles": {
+    title: "项目模型",
+    description: "为项目连接专属模型，或选择平台公共模型。",
+  },
+  agents: {
+    title: "Agents",
+    description: "组合模型、指令和能力，同一项目可以拥有多个 Agent。",
+  },
+  "channel-bindings": {
+    title: "接入渠道",
+    description:
+      "一个机器人绑定一个默认 Agent；多个机器人可以复用同一个 Agent。",
+  },
+  environments: {
+    title: "执行环境",
+    description:
+      "项目分别选择部署启用的 local 或 Docker 模式，Agent 绑定具名环境。",
+  },
+  "cli-bindings": {
+    title: "CLI",
+    description: "挂载现有业务命令，业务鉴权和审批继续由 CLI 承接。",
+  },
+  skills: {
+    title: "Skills",
+    description: "接入服务端已有的 Skill 包，为 Agent 提供可按需读取的指导。",
+  },
+  "mcp-servers": { title: "MCP", description: "连接外部工具、资源和提示词。" },
+  "knowledge-sources": {
+    title: "知识检索",
+    description: "连接外部维护的知识检索系统。",
+  },
+  "process-tools": {
+    title: "进程工具",
+    description: "将固定命令声明为带输入、输出 Schema 的工具。",
+  },
+  "webhook-endpoints": {
+    title: "结果投递",
+    description: "将任务结果可靠投递到业务回调。",
+  },
+  secrets: {
+    title: "项目密钥",
+    description: "仅保存加密值，已保存的明文不会再次显示。",
+  },
 };
 export function Settings({
   api,
   section,
-  onConnect,
+  scope = "project",
+  project,
+  projects = [],
+  enabledDrivers,
 }: {
   api: Api;
   section: string;
-  onConnect: () => void;
+  scope?: "project" | "platform";
+  project?: Resource;
+  projects?: Resource[];
+  enabledDrivers?: string[];
 }) {
-  if (
-    !(section === "platform"
-      ? api.connection.platformKey
-      : api.connection.configKey)
-  )
+  const [tab, setTab] = useState("cli-bindings"),
+    [modelScope, setModelScope] = useState<"project" | "platform">("project");
+  if (section === "overview") return <Overview api={api} project={project!} />;
+  if (section === "schedules") return <Schedules api={api} />;
+  if (section === "tools")
     return (
-      <div className="settings-page">
+      <>
         <PageHeading
-          title={section === "platform" ? "租户管理" : "配置中心"}
-          description="管理 Agent 服务的模型、工具和应用配置。"
+          eyebrow="能力库"
+          title="工具与知识"
+          description="项目统一维护能力，在 Agent 中按需选择。"
         />
-        <Empty
-          icon={<Cable size={26} />}
-          title={`填写${section === "platform" ? "平台" : "租户配置"} Key`}
-          action={
-            <button className="button primary" onClick={onConnect}>
-              打开连接设置
+        <div className="tabs">
+          {[
+            "cli-bindings",
+            "skills",
+            "mcp-servers",
+            "knowledge-sources",
+            "process-tools",
+            "webhook-endpoints",
+            "secrets",
+          ].map((kind) => (
+            <button
+              key={kind}
+              className={tab === kind ? "active" : ""}
+              onClick={() => setTab(kind)}
+            >
+              {descriptions[kind].title}
             </button>
-          }
-        >
-          应用 Key 用于运行任务，配置 Key 用于管理当前应用。
-        </Empty>
-      </div>
+          ))}
+        </div>
+        <ResourcePage key={tab} api={api} kind={tab} embedded />
+      </>
     );
-  if (section === "platform") return <Platform key="platform" api={api} />;
-  if (section === "schedules") return <Schedules key="schedules" api={api} />;
-  if (section === "overview") return <Overview key="overview" api={api} />;
-  if (!descriptions[section])
+  if (section === "model-profiles" && scope === "project")
     return (
-      <Empty
-        title="没有这个配置页面"
-        action={
-          <a className="button" href="#/settings/overview">
-            返回应用概览
-          </a>
-        }
-      />
+      <>
+        <PageHeading
+          eyebrow="模型配置"
+          title="项目模型"
+          description="自建模型只属于当前项目，公共模型由平台统一提供。"
+        />
+        <div className="tabs">
+          <button
+            className={modelScope === "project" ? "active" : ""}
+            onClick={() => setModelScope("project")}
+          >
+            项目自建
+          </button>
+          <button
+            className={modelScope === "platform" ? "active" : ""}
+            onClick={() => setModelScope("platform")}
+          >
+            平台公共
+          </button>
+        </div>
+        <ResourcePage
+          key={modelScope}
+          api={api}
+          kind={section}
+          scope={modelScope}
+          embedded
+        />
+      </>
     );
-  return <ResourcePage key={section} api={api} kind={section} />;
+  return (
+    <ResourcePage
+      key={`${scope}:${section}`}
+      api={api}
+      kind={section}
+      scope={scope}
+      projects={projects}
+      enabledDrivers={enabledDrivers}
+    />
+  );
 }
-function ResourcePage({ api, kind }: { api: Api; kind: string }) {
-  const path = `/v1/config/${kind}`;
-  const data = useList<Resource>(api, path + "?limit=100");
+function ResourcePage({
+  api,
+  kind,
+  scope = "project",
+  embedded = false,
+  projects = [],
+  enabledDrivers,
+}: {
+  api: Api;
+  kind: string;
+  scope?: "project" | "platform";
+  embedded?: boolean;
+  projects?: Resource[];
+  enabledDrivers?: string[];
+}) {
+  const definition = descriptions[kind] || {
+      title: kind,
+      description: "管理项目配置。",
+    },
+    base =
+      scope === "platform" ? `/admin/v1/${kind}` : api.projectPath(`/${kind}`),
+    data = useList<Resource>(api, base + "?limit=100");
   const [search, setSearch] = useState(""),
     [editor, setEditor] = useState<Resource | "new" | null>(null),
-    [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
-    [busy, setBusy] = useState("");
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(""),
+    [checkProject, setCheckProject] = useState(
+      api.tenantId || projects[0]?.id || "",
+    ),
+    [callbackBase, setCallbackBase] = useState("");
   const controller = useRef(new AbortController());
   useEffect(() => {
-    const next = new AbortController();
-    controller.current = next;
-    return () => next.abort();
+    const c = new AbortController();
+    controller.current = c;
+    return () => c.abort();
   }, []);
-  const nav = navigation.find((v) => v.id === kind)!,
-    Icon = nav.icon;
-  const removable = async (resource: Resource) => {
-    if (!window.confirm(`删除 ${resource.id}？已有任务保留提交时的配置。`))
-      return;
-    setBusy(resource.id);
+  const check = async (item: Resource) => {
+    setBusy(item.id);
     setError("");
     setNotice("");
-    try {
-      await api.request(`${path}/${encodeURIComponent(resource.id)}`, {
-        method: "DELETE",
-        purpose: "config",
-        version: resource.version,
-        signal: controller.current.signal,
-      });
-      setNotice("配置已删除");
-      data.refresh();
-    } catch (e) {
-      if (!controller.current.signal.aborted) setError(errorText(e));
-    } finally {
-      if (!controller.current.signal.aborted) setBusy("");
-    }
-  };
-  const check = async (resource: Resource) => {
-    setBusy(resource.id);
-    setError("");
-    setNotice("检查已提交，正在等待结果…");
     const signal = controller.current.signal;
     try {
-      let operation = await api.request<{
-        id: string;
-        status: string;
-        error?: { message: string };
-        result?: unknown;
-      }>(
-        `${path}/${encodeURIComponent(resource.id)}/${kind === "skills" ? "refreshes" : "checks"}`,
-        { method: "POST", purpose: "config", body: {}, signal },
-      );
+      const project = api.tenantId || checkProject;
+      if (scope === "platform" && !project)
+        throw new Error("请先选择用于检查的项目");
+      const path =
+        scope === "platform"
+          ? `/admin/v1/tenants/${encodeURIComponent(project)}/available-models/platform/${item.id}/checks`
+          : `${base}/${item.id}/${kind === "skills" ? "refreshes" : "checks"}`;
+      let op = await api.request<Resource>(path, {
+        method: "POST",
+        body: {},
+        signal,
+      });
+      setNotice("已提交检查，正在等待结果…");
       for (
         let i = 0;
-        i < 30 && ["queued", "running", "pending"].includes(operation.status);
+        i < 45 &&
+        !signal.aborted &&
+        !["succeeded", "failed", "canceled"].includes(String(op.status));
         i++
       ) {
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 1000);
-          signal.addEventListener(
-            "abort",
-            () => {
-              clearTimeout(timer);
-              resolve();
-            },
-            { once: true },
-          );
-        });
+        await new Promise((resolve) => setTimeout(resolve, 1000));
         if (signal.aborted) return;
-        operation = await api.request(`/v1/operations/${operation.id}`, {
-          purpose: "config",
-          signal,
-        });
+        op = await api.request<Resource>(
+          `/admin/v1/tenants/${project}/operations/${op.id}`,
+          { signal },
+        );
       }
-      if (signal.aborted) return;
-      if (operation.status === "failed")
-        throw new Error(operation.error?.message || "资源检查未通过");
-      setNotice(
-        ["succeeded", "completed"].includes(operation.status)
-          ? "资源检查通过"
-          : `检查仍在进行，任务 ID：${operation.id}`,
-      );
-      if (kind === "skills") data.refresh();
+      if (op.status !== "succeeded")
+        throw new Error(
+          String(
+            (op.error as { message?: string })?.message ||
+              "检查尚未完成，请在运行记录的操作列表查看",
+          ),
+        );
+      setNotice("检查成功，配置可用。");
     } catch (e) {
       if (!signal.aborted) {
         setNotice("");
@@ -174,373 +241,367 @@ function ResourcePage({ api, kind }: { api: Api; kind: string }) {
       if (!signal.aborted) setBusy("");
     }
   };
-  const canCheck = [
-    "model-profiles",
-    "environments",
-    "mcp-servers",
-    "knowledge-sources",
-    "channel-bindings",
-    "skills",
-  ].includes(kind);
+  const retire = async (item: Resource) => {
+    if (!window.confirm(`退役配置「${item.id}」？已有任务保留配置快照。`))
+      return;
+    try {
+      await api.request(`${base}/${item.id}`, {
+        method: "DELETE",
+        version: item.version,
+      });
+      data.refresh();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const title =
+    scope === "platform"
+      ? kind === "model-profiles"
+        ? "公共模型"
+        : "平台模型密钥"
+      : definition.title;
+  const actions = (
+    <>
+      <button className="button" onClick={data.refresh}>
+        <RefreshCw size={15} />
+        刷新
+      </button>
+      <button className="button primary" onClick={() => setEditor("new")}>
+        <Plus size={16} />
+        {kind === "agents"
+          ? "新建 Agent"
+          : kind === "channel-bindings"
+            ? "添加接入"
+            : "添加配置"}
+      </button>
+    </>
+  );
+  const items = data.items.filter((item) =>
+    JSON.stringify(item).toLowerCase().includes(search.toLowerCase()),
+  );
   return (
-    <div className="settings-page">
-      <PageHeading
-        title={nav.label}
-        description={descriptions[kind]}
-        action={
-          <>
-            <button className="button" onClick={data.refresh}>
-              <RefreshCw size={15} />
-              刷新
-            </button>
-            <button className="button primary" onClick={() => setEditor("new")}>
-              <Plus size={16} />
-              添加
-              {kind === "model-profiles"
-                ? "模型"
-                : kind === "agents"
-                  ? " Agent"
-                  : "配置"}
-            </button>
-          </>
-        }
-      />
+    <>
+      {embedded ? (
+        <div className="section-title">
+          <h2>{title}</h2>
+          <div className="button-row">{actions}</div>
+        </div>
+      ) : (
+        <PageHeading
+          eyebrow={scope === "platform" ? "平台资源" : "项目配置"}
+          title={title}
+          description={definition.description}
+          action={actions}
+        />
+      )}
+      {scope === "platform" && !api.tenantId && projects.length > 0 && (
+        <label className="inline-select">
+          模型检查的项目
+          <select
+            value={checkProject}
+            onChange={(e) => setCheckProject(e.target.value)}
+          >
+            <option value="">请选择</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {String(p.name || p.id)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {kind === "environments" && (
+        <div className="setup-note">
+          部署允许：{enabledDrivers?.join(" / ") || "由服务部署配置决定"}
+          。本地模式在服务本机的项目/会话目录执行；Docker 模式需要已安装
+          Docker。
+        </div>
+      )}
       {(error || data.error) && <Notice>{error || data.error}</Notice>}
       {notice && <Notice success>{notice}</Notice>}
       <section className="panel">
-        <div className="table-toolbar">
-          <div className="search-box">
-            <Search size={16} />
-            <input
-              aria-label="搜索配置"
-              placeholder="搜索资源名称或端点"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          <span className="table-count">{data.items.length} 项配置</span>
+        <div className="resource-toolbar">
+          <Search size={17} />
+          <input
+            aria-label="搜索配置"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="搜索名称、端点或配置"
+          />
+          <span>{items.length} 项</span>
         </div>
         {data.loading ? (
           <Loading />
-        ) : data.items.length === 0 ? (
+        ) : !items.length ? (
           <Empty
-            icon={<Icon size={25} />}
-            title={`还没有${nav.label}`}
+            icon={<SlidersHorizontal size={27} />}
+            title={`还没有${title}`}
             action={
-              <button className="button" onClick={() => setEditor("new")}>
+              <button
+                className="button primary"
+                onClick={() => setEditor("new")}
+              >
                 <Plus size={15} />
                 添加第一项配置
               </button>
             }
           >
-            添加配置后，可以在 Agent 中选择和使用。
+            先保存配置，再到 Agent 中选择使用。
           </Empty>
         ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>资源</th>
-                  <th>配置摘要</th>
-                  <th>版本</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items
-                  .filter((v) =>
-                    `${v.id} ${v.endpoint || ""} ${v.name || ""}`
-                      .toLowerCase()
-                      .includes(search.toLowerCase()),
-                  )
-                  .map((resource) => (
-                    <tr key={resource.id}>
-                      <td>
-                        <div className="resource-name">
-                          <span className="resource-icon">
-                            <Icon size={18} />
-                          </span>
-                          <div>
-                            <strong>{resource.id}</strong>
-                            <small>
-                              {resource.model_id
-                                ? String(resource.model_id)
-                                : resource.updated_at
-                                  ? new Date(
-                                      String(resource.updated_at),
-                                    ).toLocaleDateString("zh-CN") + " 更新"
-                                  : "已配置"}
-                            </small>
-                          </div>
-                        </div>
-                      </td>
-                      <td>
-                        <span className="cell-description">
-                          {String(
-                            resource.endpoint ||
-                              resource.system_prompt ||
-                              resource.description ||
-                              resource.transport ||
-                              resource.kind ||
-                              resource.image ||
-                              resource.alias ||
-                              resource.url ||
-                              resource.purpose ||
-                              "—",
-                          )}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="badge">v{resource.version}</span>
-                      </td>
-                      <td>
-                        <div className="table-actions">
-                          {canCheck && (
-                            <button
-                              className="text-button"
-                              disabled={!!busy}
-                              onClick={() => check(resource)}
-                            >
-                              {busy === resource.id
-                                ? "处理中…"
-                                : kind === "skills"
-                                  ? "刷新"
-                                  : "检查"}
-                            </button>
-                          )}
-                          <button
-                            className="text-button"
-                            onClick={() => setEditor(resource)}
-                          >
-                            编辑
-                          </button>
-                          <button
-                            className="icon-button"
-                            aria-label={`删除 ${resource.id}`}
-                            disabled={!!busy}
-                            onClick={() => removable(resource)}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
+          <div className="resource-grid">
+            {items.map((item) => {
+              const ref = item.model_ref as
+                { scope?: string; id?: string } | undefined;
+              return (
+                <article className="resource-card" key={item.id}>
+                  <div className="resource-card-head">
+                    <span className="resource-icon">
+                      {kind === "agents" ? (
+                        <Bot size={20} />
+                      ) : kind === "channel-bindings" ? (
+                        <Network size={20} />
+                      ) : (
+                        <SlidersHorizontal size={20} />
+                      )}
+                    </span>
+                    <span
+                      className={`status-pill ${item.disabled ? "muted" : ""}`}
+                    >
+                      {item.disabled
+                        ? "已停用"
+                        : scope === "platform"
+                          ? "公共"
+                          : kind === "environments"
+                            ? String(item.driver || "docker")
+                            : kind === "channel-bindings"
+                              ? String(item.kind)
+                              : "已保存"}
+                    </span>
+                  </div>
+                  <h3>{item.id}</h3>
+                  <p>
+                    {String(
+                      item.model_id ||
+                        item.description ||
+                        item.endpoint ||
+                        item.system_prompt ||
+                        "准备就绪，可在 Agent 中选择。",
+                    )}
+                  </p>
+                  {ref && (
+                    <div className="resource-meta">
+                      {ref.scope === "platform" ? "公共模型" : "项目模型"} ·{" "}
+                      {ref.id}
+                    </div>
+                  )}
+                  {kind === "channel-bindings" && (
+                    <div className="resource-meta">
+                      关联 Agent：{String(item.agent_id)}
+                    </div>
+                  )}
+                  <footer>
+                    <small>版本 v{item.version}</small>
+                    <div>
+                      {kind === "agents" && (
+                        <a
+                          className="text-button"
+                          href={`#/p/${api.tenantId}/workbench?agent=${encodeURIComponent(item.id)}`}
+                        >
+                          调试
+                        </a>
+                      )}
+                      {[
+                        "model-profiles",
+                        "environments",
+                        "mcp-servers",
+                        "knowledge-sources",
+                        "channel-bindings",
+                        "skills",
+                      ].includes(kind) && (
+                        <button
+                          className="text-button"
+                          disabled={busy === item.id}
+                          onClick={() => check(item)}
+                        >
+                          {busy === item.id ? "检查中…" : "检查"}
+                        </button>
+                      )}
+                      <button
+                        className="text-button"
+                        onClick={() => setEditor(item)}
+                      >
+                        配置
+                      </button>
+                      <button
+                        className="text-button danger"
+                        onClick={() => retire(item)}
+                      >
+                        退役
+                      </button>
+                    </div>
+                  </footer>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
-      <p className="section-note">
-        <ShieldCheck size={14} />{" "}
-        配置按应用隔离，保存时检查版本。变更对新提交的任务生效。
-      </p>
+      {kind === "channel-bindings" && (
+        <section className="panel settings-card">
+          <h2>飞书接入：保存后配置事件订阅</h2>
+          <p>
+            填写可访问核心服务的 HTTPS 地址，复制对应回调到飞书开放平台。订阅
+            im.message.receive_v1，并启用机器人所需消息权限。
+          </p>
+          <input
+            aria-label="核心服务公网地址"
+            placeholder="https://你的核心公网域名（能访问 ingress 接口）"
+            value={callbackBase}
+            onChange={(e) =>
+              setCallbackBase(e.target.value.replace(/\/+$/, ""))
+            }
+          />
+          {data.items
+            .filter((item) => item.kind === "feishu")
+            .map((item) => (
+              <div className="callback-row" key={item.id}>
+                <strong>{item.id}</strong>
+                <code>
+                  {callbackBase || "$CORE_PUBLIC_URL"}/ingress/v1/feishu/
+                  {item.id}/events
+                </code>
+              </div>
+            ))}
+          <small>
+            私聊、群聊、群话题分别形成上下文。管理 Web 代理不转发机器人入站。
+          </small>
+        </section>
+      )}
       {editor && (
         <ResourceForm
           api={api}
           kind={kind}
-          title={kind === "model-profiles" ? "模型" : nav.label}
+          title={kind === "agents" ? "Agent" : title}
+          scope={scope}
+          basePath={base}
+          enabledDrivers={enabledDrivers}
           resource={editor === "new" ? undefined : editor}
           onClose={() => setEditor(null)}
           onSaved={() => {
             setEditor(null);
-            setNotice("配置已保存");
+            setNotice("配置已保存，新任务将使用最新版本。");
             data.refresh();
           }}
         />
       )}
-    </div>
+    </>
   );
 }
-function Overview({ api }: { api: Api }) {
-  const [tenant, setTenant] = useState<Resource>(),
-    [counts, setCounts] = useState<Record<string, number>>({}),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState(""),
-    [editing, setEditing] = useState(false),
-    [generation, refresh] = useState(0),
-    [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController(),
-      signal = controller.signal;
-    void Promise.all([
-      api.request<Resource>("/v1/config/tenant", { purpose: "config", signal }),
-      ...["model-profiles", "agents", "channel-bindings", "mcp-servers"].map(
-        (kind) =>
-          api.all<Resource>(`/v1/config/${kind}?limit=100`, signal, "config"),
-      ),
-    ])
-      .then(([record, ...lists]) => {
-        if (signal.aborted) return;
-        setTenant(record as Resource);
-        setCounts(
-          Object.fromEntries(
-            ["model-profiles", "agents", "channel-bindings", "mcp-servers"].map(
-              (kind, i) => [kind, (lists[i] as Resource[]).length],
-            ),
-          ),
-        );
-      })
-      .catch((e) => {
-        if (!signal.aborted) setError(errorText(e));
-      });
-    return () => controller.abort();
-  }, [api, generation]);
-  const validate = async () => {
-    setBusy(true);
-    setNotice("");
-    setError("");
-    try {
-      await api.request("/v1/config/validations", {
-        purpose: "config",
-        method: "POST",
-        body: {},
-      });
-      setNotice("当前应用配置校验通过");
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
+function Overview({ api, project }: { api: Api; project: Resource }) {
+  const agents = useList<Resource>(api, api.projectPath("/agents?limit=100")),
+    models = useList<Resource>(
+      api,
+      api.projectPath("/available-models?limit=100"),
+    ),
+    channels = useList<Resource>(
+      api,
+      api.projectPath("/channel-bindings?limit=100"),
+    ),
+    runs = useList<Resource>(api, api.projectPath("/runs?limit=6"));
   return (
-    <div className="settings-page">
+    <>
       <PageHeading
-        title="应用概览"
-        description="在这里连接模型、配置能力，让你的 Agent 开始工作。"
+        eyebrow="项目概览"
+        title={String(project.name || project.id)}
+        description={String(
+          project.description || "配置一次，让你的 Agent 在不同入口工作。",
+        )}
         action={
-          <button className="button" disabled={busy} onClick={validate}>
-            <CheckCircle2 size={16} />
-            校验配置
-          </button>
+          <a className="button primary" href={`#/p/${project.id}/workbench`}>
+            <FlaskConical size={17} />
+            打开调试工作台
+          </a>
         }
       />
-      {error && <Notice>{error}</Notice>}
-      {notice && <Notice success>{notice}</Notice>}
-      <div className="stats-grid">
+      <div className="stat-grid">
         {[
-          ["model-profiles", "模型服务", SlidersHorizontal, "已连接的模型配置"],
-          ["agents", "Agent", Bot, "当前应用的智能体"],
-          ["channel-bindings", "接入渠道", Layers3, "网页、飞书与 Webhook"],
-          ["mcp-servers", "MCP 服务", Cable, "已登记的外部能力"],
-        ].map(([kind, label, Icon, note]) => {
-          const Component = Icon as typeof Bot;
-          return (
-            <a
-              className="stat-card"
-              href={`#/settings/${kind}`}
-              key={String(kind)}
-            >
-              <div className="stat-card-top">
-                {String(label)}
-                <Component size={18} />
+          ["可用模型", models.items.length],
+          ["Agents", agents.items.length],
+          ["接入渠道", channels.items.length],
+          ["最近任务", runs.items.length],
+        ].map(([name, value]) => (
+          <div className="stat-card" key={name}>
+            <small>{name}</small>
+            <strong>{value}</strong>
+          </div>
+        ))}
+      </div>
+      <section className="panel settings-card">
+        <div className="section-title">
+          <h2>搭建你的应用</h2>
+          <span className="muted-text">建议按顺序完成</span>
+        </div>
+        <div className="setup-steps">
+          {[
+            {
+              title: "连接模型",
+              description: "使用公共模型或自建模型",
+              path: "model-profiles",
+              done: models.items.length > 0,
+            },
+            {
+              title: "配置 Agent",
+              description: "选择模型、环境和工具",
+              path: "agents",
+              done: agents.items.length > 0,
+            },
+            {
+              title: "调试与接入",
+              description: "验证任务，再连接网页或飞书",
+              path: "channel-bindings",
+              done: channels.items.length > 0,
+            },
+          ].map((step, i) => (
+            <a href={`#/p/${project.id}/${step.path}`} key={step.path}>
+              <span className={`step-number ${step.done ? "done" : ""}`}>
+                {step.done ? <CheckCircle2 size={20} /> : i + 1}
+              </span>
+              <div>
+                <h3>{step.title}</h3>
+                <p>{step.description}</p>
               </div>
-              <div className="stat-value">{counts[String(kind)] ?? "—"}</div>
-              <div className="stat-note">{String(note)}</div>
+              <ChevronRight size={17} />
             </a>
-          );
-        })}
-      </div>
-      <div className="setup-grid">
-        <section className="panel">
-          <div className="panel-header">
-            <div>
-              <h2>搭建你的应用</h2>
-              <p>从模型开始，把能力连接起来。</p>
+          ))}
+        </div>
+      </section>
+      <section className="panel settings-card">
+        <div className="section-title">
+          <h2>最近运行</h2>
+          <a className="text-button" href={`#/p/${project.id}/runs`}>
+            查看全部
+            <ArrowRight size={15} />
+          </a>
+        </div>
+        {runs.error && <Notice>{runs.error}</Notice>}
+        {!runs.items.length ? (
+          <Empty title="任务将在这里留下记录">
+            可以先到工作台发起一次真实调试。
+          </Empty>
+        ) : (
+          runs.items.map((run) => (
+            <div className="recent-run" key={run.id}>
+              <span className="status-pill">{String(run.status)}</span>
+              <div>
+                <strong>{String(run.agent_id)}</strong>
+                <small>{String(run.id)}</small>
+              </div>
+              <span>{String(run.trigger_type)}</span>
             </div>
-          </div>
-          <div className="panel-body">
-            {[
-              [
-                "model-profiles",
-                "配置模型",
-                "设置模型端点、API Key 和生成参数",
-                SlidersHorizontal,
-              ],
-              ["agents", "定义 Agent", "选择模型，编写系统指令并挂载工具", Bot],
-              [
-                "channel-bindings",
-                "连接应用入口",
-                "让 Agent 在网页、飞书或 Webhook 中工作",
-                Layers3,
-              ],
-            ].map(([kind, title, text, Icon]) => {
-              const Component = Icon as typeof Bot;
-              return (
-                <div className="setup-item" key={String(kind)}>
-                  <span className="setup-item-icon">
-                    <Component size={17} />
-                  </span>
-                  <div>
-                    <strong>{String(title)}</strong>
-                    <p>{String(text)}</p>
-                  </div>
-                  <a className="text-button" href={`#/settings/${kind}`}>
-                    配置
-                  </a>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-        <section className="panel">
-          <div className="panel-header">
-            <h2>应用信息</h2>
-            <button
-              className="text-button"
-              disabled={!tenant}
-              onClick={() => setEditing(true)}
-            >
-              编辑
-            </button>
-          </div>
-          <div className="panel-body">
-            <div className="info-list">
-              <div className="info-row">
-                <span>应用 ID</span>
-                <strong>{tenant?.id || "—"}</strong>
-              </div>
-              <div className="info-row">
-                <span>名称</span>
-                <strong>
-                  {String(tenant?.name || api.connection.name || "—")}
-                </strong>
-              </div>
-              <div className="info-row">
-                <span>说明</span>
-                <strong>{String(tenant?.description || "尚未填写")}</strong>
-              </div>
-              <div className="info-row">
-                <span>默认模型</span>
-                <strong>
-                  {String(tenant?.default_model_profile_id || "由 Agent 指定")}
-                </strong>
-              </div>
-              <div className="info-row">
-                <span>配置版本</span>
-                <strong>{tenant ? `v${tenant.version}` : "—"}</strong>
-              </div>
-            </div>
-            <p className="section-note">
-              一个应用对应一个独立租户。模型、会话、工具和密钥均归属当前应用。
-            </p>
-          </div>
-        </section>
-      </div>
-      {editing && tenant && (
-        <ResourceForm
-          api={api}
-          kind="tenant"
-          title="应用信息"
-          basePath="/v1/config/tenant"
-          resource={tenant}
-          onClose={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            refresh((v) => v + 1);
-          }}
-        />
-      )}
-    </div>
+          ))
+        )}
+      </section>
+    </>
   );
 }

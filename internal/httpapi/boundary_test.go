@@ -115,3 +115,18 @@ func TestRuntimeViewDoesNotExposeManagementOwnership(t *testing.T) {
 		t.Fatal("management observation lacks ownership classification")
 	}
 }
+
+func TestManagementInfoReportsEffectiveDeploymentDrivers(t *testing.T) {
+	f := setup(t, provider(answer))
+	res, b := f.request(t, "GET", "/admin/v1/info", "admin-key", "", nil)
+	expect(t, res, b, 200)
+	var info struct {
+		Drivers []string `json:"enabled_execution_drivers"`
+	}
+	if e := json.Unmarshal(b, &info); e != nil {
+		t.Fatal(e)
+	}
+	if len(info.Drivers) != 1 || info.Drivers[0] != "docker" {
+		t.Fatalf("deployment defaults were not reported: %s", b)
+	}
+}

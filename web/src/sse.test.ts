@@ -24,10 +24,10 @@ test("decodes UTF-8 split at every byte, CRLF and multiline data without inherit
 
 test("parses CR, LF and split CRLF without dispatching unfinished frames", async () => {
   const bytes = new TextEncoder().encode(
-    'id: c:8\revent: message.committed\rdata: 完整\r\r' +
-      'event: assistant.delta\r\ndata: 片段\r\n\r\n' +
-      'data: 下一帧\n\n' +
-      'data: 尚未结束\n',
+    "id: c:8\revent: message.committed\rdata: 完整\r\r" +
+      "event: assistant.delta\r\ndata: 片段\r\n\r\n" +
+      "data: 下一帧\n\n" +
+      "data: 尚未结束\n",
   );
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
@@ -49,7 +49,7 @@ test("cancels the source and releases its reader when a consumer rejects a frame
   let canceled = false;
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
-      c.enqueue(new TextEncoder().encode('event: stream.error\ndata: {}\n\n'));
+      c.enqueue(new TextEncoder().encode("event: stream.error\ndata: {}\n\n"));
     },
     cancel() {
       canceled = true;

@@ -1,11 +1,6 @@
 import { useEffect, useState } from "react";
-import { Api, errorText, type Purpose } from "./api";
-
-export function useList<T>(
-  api: Api,
-  path: string,
-  purpose: Purpose = "config",
-) {
+import { Api, errorText } from "./api";
+export function useList<T>(api: Api, path: string) {
   const [items, setItems] = useState<T[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -16,7 +11,7 @@ export function useList<T>(
     setError("");
     setItems([]);
     void api
-      .all<T>(path, controller.signal, purpose)
+      .all<T>(path, controller.signal)
       .then((value) => {
         if (!controller.signal.aborted) setItems(value);
       })
@@ -27,6 +22,6 @@ export function useList<T>(
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [api, path, purpose, generation]);
+  }, [api, path, generation]);
   return { items, loading, error, refresh: () => refresh((v) => v + 1) };
 }
