@@ -52,7 +52,8 @@ type ToolExecutor interface {
 }
 
 type ExecutionConfig struct {
-	Image          string            `json:"image"`
+	Driver         string            `json:"driver,omitempty"`
+	Image          string            `json:"image,omitempty"`
 	Network        string            `json:"network,omitempty"`
 	UID            int               `json:"uid,omitempty"`
 	GID            int               `json:"gid,omitempty"`
@@ -62,4 +63,12 @@ type ExecutionConfig struct {
 	TimeoutSeconds int               `json:"timeout_seconds,omitempty"`
 	CLIEnv         map[string]string `json:"cli_env_refs,omitempty"`
 	CLIMounts      map[string]string `json:"cli_mounts,omitempty"`
+}
+
+// ExecutionDriver preserves the meaning of configurations pinned before drivers existed.
+func ExecutionDriver(x *ExecutionConfig) string {
+	if x == nil || x.Driver == "" {
+		return "docker"
+	}
+	return x.Driver
 }

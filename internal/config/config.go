@@ -408,11 +408,15 @@ func (c *Config) DSN() (string, error) {
 }
 
 type Environment struct {
-	DataRoot     string `json:"data_root,omitempty"`
-	DockerSocket string `json:"docker_socket,omitempty"`
+	EnabledDrivers []string `json:"enabled_drivers,omitempty"`
+	DataRoot       string   `json:"data_root,omitempty"`
+	DockerSocket   string   `json:"docker_socket,omitempty"`
 }
 
 func (c *Config) validateExecution() error {
+	if e := c.validateDrivers(); e != nil {
+		return e
+	}
 	if e := c.validateChannels(); e != nil {
 		return e
 	}
@@ -498,46 +502,11 @@ func (c *Config) validateExecution() error {
 			if x == nil {
 				continue
 			}
-			_, digest, ok := strings.Cut(x.Image, "@sha256:")
-			decoded, err := hex.DecodeString(digest)
-			if !ok || err != nil || len(decoded) != 32 || strings.ContainsAny(x.Image, " \t\r\n") {
-				return fmt.Errorf("execution image must be pinned by sha256 digest")
-			}
-			if x.Network == "" {
-				x.Network = "none"
-			}
-			if x.Network == "host" || !validID(x.Network) {
-				return fmt.Errorf("execution network must be none, bridge or an isolated named network")
-			}
-			if x.UID == 0 {
-				x.UID = os.Getuid()
-				if x.UID == 0 {
-					x.UID = 1000
-				}
-			}
-			if x.GID == 0 {
-				x.GID = os.Getgid()
-			}
-			if x.MemoryMiB == 0 {
-				x.MemoryMiB = 256
-			}
-			if x.CPUMillis == 0 {
-				x.CPUMillis = 1000
-			}
-			if x.PIDs == 0 {
-				x.PIDs = 64
-			}
-			if x.TimeoutSeconds == 0 {
-				x.TimeoutSeconds = 120
-			}
-			if x.UID < 1 || x.GID < 0 || x.MemoryMiB < 32 || x.MemoryMiB > 65536 || x.CPUMillis < 100 || x.CPUMillis > 64000 || x.PIDs < 8 || x.PIDs > 4096 || x.TimeoutSeconds < 1 || x.TimeoutSeconds > 86400 {
-				return fmt.Errorf("invalid execution resource limits")
-			}
-			if !limits.AllowsEnvironment(x) {
-				return fmt.Errorf("environment exceeds tenant resource ceiling")
+			if e := c.normalizeExecution(x, limits); e != nil {
+				return e
 			}
 			for name, ref := range x.CLIEnv {
-				if !validEnvName(name) || !validSecretRef(ref) || reserved[ref] {
+				if !validEnvName(name) || !validSecretRef(ref) || reserved[ref] || x.Driver == "local" && reservedLocalEnv(name) {
 					return fmt.Errorf("CLI environment cannot reference platform or model secrets")
 				}
 			}
