@@ -153,3 +153,79 @@ test("restoring a saved debug conversation selects its bound Agent", async () =>
     ).toBe("other"),
   );
 });
+
+for (const lost of ["conversation", "run"] as const) {
+  test(`retries an ambiguous ${lost} response with the same command identities`, async () => {
+    const creations: { key: string | null; body: any }[] = [];
+    const submissions: { key: string | null; body: any }[] = [];
+    let lostOnce = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          const call = {
+            key: new Headers(init.headers).get("Idempotency-Key"),
+            body: JSON.parse(String(init.body)),
+          };
+          const creation = path.endsWith("/debug/conversations");
+          (creation ? creations : submissions).push(call);
+          if (!lostOnce && (lost === "conversation") === creation) {
+            lostOnce = true;
+            throw new TypeError("response lost after acceptance");
+          }
+          return Response.json(
+            creation
+              ? { id: "debug-c", agent_id: "agent" }
+              : {
+                  id: "debug-r",
+                  conversation_id: "debug-c",
+                  status: "succeeded",
+                },
+          );
+        }
+        if (path.includes("/agents?"))
+          return Response.json({ items: [{ id: "agent" }], has_more: false });
+        if (path.includes("/snapshot"))
+          return Response.json({
+            conversation: { blocked: false },
+            messages: [],
+            last_event_id: "debug-c:0",
+          });
+        if (path.includes("events/stream"))
+          return new Response(
+            new ReadableStream({
+              start(c) {
+                init?.signal?.addEventListener("abort", () => c.close(), {
+                  once: true,
+                });
+              },
+            }),
+            { headers: { "Content-Type": "text/event-stream" } },
+          );
+        return Response.json({ items: [], has_more: false });
+      }),
+    );
+    render(<Workbench api={new Api("project", "csrf")} />);
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("调试 Agent") as HTMLSelectElement).value,
+      ).toBe("agent"),
+    );
+    fireEvent.change(screen.getByLabelText("调试输入"), {
+      target: { value: "perform one business task" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await screen.findByText("response lost after acceptance");
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("调试输入") as HTMLTextAreaElement).value,
+      ).toBe(""),
+    );
+    const attempts = lost === "conversation" ? creations : submissions;
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0].key).toBeTruthy();
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(submissions.at(-1)?.body.source_request_id).toBeTruthy();
+  });
+}

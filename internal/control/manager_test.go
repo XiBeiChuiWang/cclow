@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/XiBeiChuiWang/cclow/internal/application"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/control"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
@@ -125,7 +126,9 @@ func TestConfigurationSnapshotSurvivesQueuedRunAndRestart(t *testing.T) {
 	}
 	defer s.Close()
 	s.Migrate(t.Context())
-	cfg := &config.Config{Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "base", Endpoint: "http://model.local", ModelID: "old", APIKeyEnv: "MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "base"}}, Bindings: []config.Binding{{ID: "api", Kind: "api", AgentID: "agent"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
+	t.Setenv("MODEL", "snapshot-fixture-key")
+	t.Setenv("SNAPSHOT_MASTER", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	cfg := &config.Config{MasterKeyEnv: "SNAPSHOT_MASTER", Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "base", Endpoint: "http://model.local", ModelID: "old", APIKeyEnv: "MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "base"}}, Bindings: []config.Binding{{ID: "api", Kind: "api", AgentID: "agent"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
 	skillPath := t.TempDir()
 	if e = os.WriteFile(filepath.Join(skillPath, "SKILL.md"), []byte("---\nname: guide\ndescription: Guide skill\n---\nRead the guide"), 0600); e != nil {
 		t.Fatal(e)
@@ -291,5 +294,66 @@ func TestBootstrapPublicModelsArePersisted(t *testing.T) {
 	models, e := manager.AvailableModels(t.Context(), "a")
 	if e != nil || len(models) != 1 || models[0].Scope != "platform" || models[0].ID != "shared" {
 		t.Fatal("bootstrap public model disappeared", e, models)
+	}
+}
+
+func TestMissingBootstrapCredentialCannotAdmitQueuedRunAcrossRestart(t *testing.T) {
+	ctx := t.Context()
+	s, e := storemysql.Open(ctx, testutil.MySQLDSN(t))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Close()
+	if e = s.Migrate(ctx); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("MISSING_BOOTSTRAP", "")
+	t.Setenv("MISSING_MASTER", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{42}, 32)))
+	cfg := &config.Config{AdminKeyEnv: "MISSING_ADMIN", MasterKeyEnv: "MISSING_MASTER", Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Protocol: "openai_chat", Endpoint: "http://unused.invalid", ModelID: "model", APIKeyEnv: "MISSING_BOOTSTRAP"}}, Agents: []config.Agent{{ID: "agent", ModelRef: &core.ModelRef{Scope: "project", ID: "model"}}}, Bindings: []config.Binding{{ID: "api", Kind: "api", AgentID: "agent"}}}}}
+	manager, e := control.New(ctx, s, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	cfg.Source = manager.Source
+	p := core.Principal{TenantID: "a", SubjectType: "application", SubjectID: "web"}
+	conv, _, e := s.CreateConversation(ctx, p, core.CreateConversation{AgentID: "agent", BindingID: "api"}, "conv")
+	if e != nil {
+		t.Fatal(e)
+	}
+	app := application.Runtime{Store: s, Config: cfg}
+	command := core.CreateRun{SourceRequestID: "pending", Input: core.Input{Content: []core.ContentBlock{{Type: "text", Text: "do not borrow a later key"}}}}
+	if _, _, e = app.Submit(ctx, p, conv.ID, command, "pending"); core.AsError(e).Code != "MODEL_CREDENTIAL_UNAVAILABLE" {
+		t.Fatalf("missing credential admitted an unpinned Run: %v", e)
+	}
+	page, e := s.ListRuns(ctx, "a", core.ListOptions{})
+	if e != nil || len(page.Items) != 0 {
+		t.Fatal("failed admission wrote queued work", page, e)
+	}
+	t.Setenv("MISSING_BOOTSTRAP", "new-after-restart")
+	restarted, e := control.New(ctx, s, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	cfg.Source = restarted.Source
+	run, _, e := app.Submit(ctx, p, conv.ID, command, "pending")
+	if e != nil {
+		t.Fatal(e)
+	}
+	claim, e := s.Claim(ctx, "inspect", time.Second)
+	if e != nil || claim == nil || claim.Run.ID != run.ID || claim.Config.Model.CredentialRef == nil || claim.Config.Model.CredentialRef.Version == "" {
+		t.Fatal("new admission did not pin credential", claim, e)
+	}
+	// An administrator may still use a registered bootstrap environment reference;
+	// the new model version must reuse its already imported immutable secret.
+	old, e := restarted.Get(ctx, "a", "model-profiles", "model")
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, _, e = restarted.Mutate(ctx, p, "model-profiles", "model", []byte(`{"id":"model","protocol":"openai_chat","endpoint":"http://unused.invalid","model_id":"model","api_key_env":"MISSING_BOOTSTRAP"}`), old.Version, false, "legacy-env-reference", nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if resolved, e := cfg.Resolve("a", "api", "agent"); e != nil || resolved.Model.CredentialRef == nil || resolved.Model.CredentialRef.Version == "" {
+		t.Fatal("registered environment reference lost its imported version", resolved, e)
 	}
 }

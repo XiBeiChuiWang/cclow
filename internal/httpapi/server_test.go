@@ -54,13 +54,15 @@ func setupConfigured(t *testing.T, p core.ModelProvider, mutate func(*config.Con
 	if e = s.Migrate(ctx); e != nil {
 		t.Fatal(e)
 	}
+	t.Setenv("TEST_MODEL", "fixture-model-key")
+	t.Setenv("TEST_API_MASTER", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	t.Setenv("TEST_API_A", "key-a")
 	t.Setenv("TEST_API_B", "key-b")
 	t.Setenv("TEST_API_NARROW", "narrow")
 	t.Setenv("TEST_API_DENIED", "denied")
 	t.Setenv("TEST_API_ADMIN", "admin-key")
 	t.Setenv("TEST_API_ISOLATED", "isolated")
-	cfg := &config.Config{PlatformKeyEnv: "TEST_API_ADMIN", Listen: "127.0.0.1:0", MaxActive: 20, PollMillis: 10}
+	cfg := &config.Config{MasterKeyEnv: "TEST_API_MASTER", PlatformKeyEnv: "TEST_API_ADMIN", Listen: "127.0.0.1:0", MaxActive: 20, PollMillis: 10}
 	for _, id := range []string{"a", "b"} {
 		cfg.Tenants = append(cfg.Tenants, config.Tenant{ID: id, Models: []core.ModelConfig{{ID: "m", Protocol: "openai_chat", ModelID: "test", Endpoint: "http://localhost", APIKeyEnv: "TEST_MODEL", TimeoutSeconds: 5}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "m", MaxSteps: 10, MaxAttempts: 2, MaxRunSeconds: 30}, {ID: "other", ModelProfileID: "m", MaxSteps: 10, MaxAttempts: 2, MaxRunSeconds: 30}}, Bindings: []config.Binding{{ID: "binding", Kind: "api", AgentID: "agent", AllowedAgentIDs: []string{"other"}}, {ID: "private", Kind: "api", AgentID: "other"}}})
 	}

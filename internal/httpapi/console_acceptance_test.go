@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/webconsole"
@@ -13,6 +14,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -138,5 +141,100 @@ func TestCoreWebAdministration(t *testing.T) {
 			}
 			time.Sleep(time.Second)
 		}
+	}
+}
+
+func TestWebSessionEndClosesRealSSEWithoutCancelingRun(t *testing.T) {
+	for _, end := range []string{"logout", "expiry"} {
+		t.Run(end, func(t *testing.T) {
+			entered, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			defer once.Do(func() { close(release) })
+			f := setup(t, provider(func(ctx context.Context, _ core.ModelRequest, _ func(core.Delta)) (core.ModelResponse, error) {
+				close(entered)
+				select {
+				case <-release:
+					return core.ModelResponse{Text: "Run survived Web session", FinishReason: "stop"}, nil
+				case <-ctx.Done():
+					return core.ModelResponse{}, ctx.Err()
+				}
+			}))
+			conv := f.conversation(t, "key-a", "binding", "agent")
+			run := f.submit(t, conv, "key-a", "session-end")
+			select {
+			case <-entered:
+			case <-time.After(3 * time.Second):
+				t.Fatal("Run did not start")
+			}
+			base := time.Now()
+			var stamp atomic.Int64
+			stamp.Store(base.UnixNano())
+			const origin = "http://console.test"
+			handler, e := webconsole.New(webconsole.Options{CoreURL: f.url, Origin: origin, AdminKeyEnv: "TEST_API_ADMIN", AssetRoot: t.TempDir(), AllowHTTP: true, Now: func() time.Time { return time.Unix(0, stamp.Load()) }})
+			if e != nil {
+				t.Fatal(e)
+			}
+			web := httptest.NewServer(handler)
+			defer web.Close()
+			client := &http.Client{Timeout: 5 * time.Second}
+			login, _ := http.NewRequest("POST", web.URL+"/console/session", strings.NewReader(`{"admin_key":"admin-key"}`))
+			login.Header.Set("Origin", origin)
+			login.Header.Set("Content-Type", "application/json")
+			response, e := client.Do(login)
+			if e != nil {
+				t.Fatal(e)
+			}
+			var session struct {
+				CSRF string `json:"csrf_token"`
+			}
+			if response.StatusCode != 201 || json.NewDecoder(response.Body).Decode(&session) != nil {
+				t.Fatal("login failed", response.Status)
+			}
+			response.Body.Close()
+			cookie := response.Cookies()[0]
+			request, _ := http.NewRequest("GET", web.URL+"/admin/v1/tenants/a/conversations/"+conv.ID+"/events/stream", nil)
+			request.AddCookie(cookie)
+			stream, e := client.Do(request)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer stream.Body.Close()
+			reader := bufio.NewReader(stream.Body)
+			if line, e := reader.ReadString('\n'); e != nil || !strings.Contains(line, "stream.ready") {
+				t.Fatal("real SSE did not flush", line, e)
+			}
+			if end == "logout" {
+				logout, _ := http.NewRequest("DELETE", web.URL+"/console/session", nil)
+				logout.AddCookie(cookie)
+				logout.Header.Set("Origin", origin)
+				logout.Header.Set("X-CSRF-Token", session.CSRF)
+				response, e = client.Do(logout)
+				if e != nil {
+					t.Fatal(e)
+				}
+				response.Body.Close()
+				if response.StatusCode != 204 {
+					t.Fatal(response.Status)
+				}
+			} else {
+				stamp.Store(base.Add(31 * time.Minute).UnixNano())
+			}
+			closed := make(chan struct{})
+			go func() { io.Copy(io.Discard, reader); close(closed) }()
+			select {
+			case <-closed:
+			case <-time.After(3 * time.Second):
+				t.Fatal("real SSE survived session end")
+			}
+			saved, e := f.store.GetRun(t.Context(), "a", run.ID)
+			if e != nil || saved.CancelRequested || saved.Terminal() {
+				t.Fatal("session end changed persistent Run", saved, e)
+			}
+			once.Do(func() { close(release) })
+			saved = f.terminal(t, run.ID)
+			if saved.Status != "succeeded" || saved.CancelRequested {
+				t.Fatal("Run failed after session end", saved)
+			}
+		})
 	}
 }

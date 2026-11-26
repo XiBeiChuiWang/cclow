@@ -253,3 +253,78 @@ func TestLoginDoesNotReturnKeyAndLimitsFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestActiveTransfersCloseOnSessionLogoutAndExpiry(t *testing.T) {
+	for _, tc := range []struct{ kind, end string }{{"sse", "idle"}, {"sse", "absolute"}, {"range", "logout"}, {"range", "idle"}, {"range", "absolute"}} {
+		t.Run(tc.kind+"/"+tc.end, func(t *testing.T) {
+			var stamp atomic.Int64
+			base := time.Now()
+			stamp.Store(base.UnixNano())
+			disconnected := make(chan struct{})
+			f := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.kind == "sse" {
+					w.Header().Set("Content-Type", "text/event-stream")
+					io.WriteString(w, "event: stream.ready\ndata: {}\n\n")
+				} else {
+					if r.Header.Get("Range") != "bytes=0-7" {
+						t.Error("Range was lost")
+					}
+					w.Header().Set("Content-Range", "bytes 0-7/100")
+					w.Header().Set("Content-Length", "8")
+					w.WriteHeader(206)
+					io.WriteString(w, "ab")
+				}
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+				close(disconnected)
+			}), func() time.Time { return time.Unix(0, stamp.Load()) })
+			f.client.Timeout = 5 * time.Second
+			f.login(t)
+			path := "/admin/v1/tenants/project/conversations/conversation/events/stream"
+			var headers map[string]string
+			if tc.kind == "range" {
+				path = "/admin/v1/tenants/project/files/file/content"
+				headers = map[string]string{"Range": "bytes=0-7"}
+			}
+			res := f.request(t, "GET", path, "", headers)
+			defer res.Body.Close()
+			if tc.kind == "sse" {
+				if line, e := bufio.NewReader(res.Body).ReadString('\n'); e != nil || !strings.Contains(line, "stream.ready") {
+					t.Fatal("stream did not flush", line, e)
+				}
+			} else {
+				prefix := make([]byte, 2)
+				if _, e := io.ReadFull(res.Body, prefix); e != nil || string(prefix) != "ab" || res.StatusCode != 206 {
+					t.Fatal("Range was not in flight", string(prefix), e)
+				}
+			}
+			if tc.end == "logout" {
+				logout := f.request(t, "DELETE", "/console/session", "{}", nil)
+				logout.Body.Close()
+				if logout.StatusCode != 204 {
+					t.Fatal(logout.Status)
+				}
+			} else {
+				elapsed := 31 * time.Minute
+				if tc.end == "absolute" {
+					elapsed = 8*time.Hour + time.Second
+				}
+				stamp.Store(base.Add(elapsed).UnixNano())
+			}
+			select {
+			case <-disconnected:
+			case <-time.After(3 * time.Second):
+				t.Fatal("active upstream transfer survived session end")
+			}
+			remaining, _ := io.ReadAll(res.Body)
+			if strings.Contains(string(remaining), testKey) {
+				t.Fatal("credential entered stream")
+			}
+			after := f.request(t, "GET", "/console/session", "", nil)
+			after.Body.Close()
+			if after.StatusCode != 401 {
+				t.Fatal("session survived", after.Status)
+			}
+		})
+	}
+}

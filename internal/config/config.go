@@ -80,23 +80,24 @@ type Tenant struct {
 	Bindings              []Binding              `json:"bindings"`
 }
 type Config struct {
-	PlatformModels []core.ModelConfig      `json:"platform_models,omitempty"`
-	ModelRevisions map[string]string       `json:"-"`
-	Limits         core.RuntimeLimits      `json:"limits,omitempty"`
-	CORSOrigins    []string                `json:"cors_origins,omitempty"`
-	Source         func() (*Config, error) `json:"-"`
-	AdminKeyEnv    string                  `json:"admin_key_env,omitempty"`
-	PlatformKeyEnv string                  `json:"platform_key_env,omitempty"`
-	MasterKeyEnv   string                  `json:"master_key_env,omitempty"`
-	BuiltinSkills  []core.SkillSource      `json:"builtin_skills,omitempty"`
-	skillsPrepared bool
-	Environment    Environment `json:"environment,omitempty"`
-	Listen         string      `json:"listen,omitempty"`
-	Database       Database    `json:"database"`
-	MaxActive      int         `json:"max_active,omitempty"`
-	PollMillis     int         `json:"poll_millis,omitempty"`
-	Tenants        []Tenant    `json:"tenants"`
-	AccessKeys     []AccessKey `json:"access_keys"`
+	PlatformModels                 []core.ModelConfig      `json:"platform_models,omitempty"`
+	RequireModelCredentialVersions bool                    `json:"-"`
+	ModelRevisions                 map[string]string       `json:"-"`
+	Limits                         core.RuntimeLimits      `json:"limits,omitempty"`
+	CORSOrigins                    []string                `json:"cors_origins,omitempty"`
+	Source                         func() (*Config, error) `json:"-"`
+	AdminKeyEnv                    string                  `json:"admin_key_env,omitempty"`
+	PlatformKeyEnv                 string                  `json:"platform_key_env,omitempty"`
+	MasterKeyEnv                   string                  `json:"master_key_env,omitempty"`
+	BuiltinSkills                  []core.SkillSource      `json:"builtin_skills,omitempty"`
+	skillsPrepared                 bool
+	Environment                    Environment `json:"environment,omitempty"`
+	Listen                         string      `json:"listen,omitempty"`
+	Database                       Database    `json:"database"`
+	MaxActive                      int         `json:"max_active,omitempty"`
+	PollMillis                     int         `json:"poll_millis,omitempty"`
+	Tenants                        []Tenant    `json:"tenants"`
+	AccessKeys                     []AccessKey `json:"access_keys"`
 }
 
 func Load(path string) (*Config, error) {
@@ -382,6 +383,15 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 				result := core.AgentConfig{ModelRef: ref, ModelRevision: c.ModelRevisions[ModelVersionKey(tenantID, *ref)], SummaryModelRef: summaryRef, ProcessTools: processes, CLICommands: resolveCLICommands(t, a), BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summary, Skills: packages, Execution: execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
 				if summaryRef != nil {
 					result.SummaryModelRevision = c.ModelRevisions[ModelVersionKey(tenantID, *summaryRef)]
+				}
+				// Managed admissions must never retain a late-bound environment key.
+				if c.RequireModelCredentialVersions {
+					models := []*core.ModelConfig{&result.Model, result.SummaryModel}
+					for _, model := range models {
+						if model != nil && (model.CredentialRef == nil || model.CredentialRef.Version == "") {
+							return core.AgentConfig{}, &core.Error{Code: "MODEL_CREDENTIAL_UNAVAILABLE", Message: "model credential must be configured and versioned before admitting work", HTTPStatus: 503, Stage: "credentials"}
+						}
+					}
 				}
 				raw, _ := json.Marshal(result)
 				sum := sha256.Sum256(raw)

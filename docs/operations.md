@@ -34,7 +34,7 @@ Agent 选择 `model_ref: {"scope":"platform","id":"shared"}` 或 `{"scope":"proj
 
 模型支持 `openai_chat`、`openai_responses`、自定义 endpoint/model_id/参数。端点可为相应基础或完整操作路径，按供应商协议选择。保存模型不会自动替换 Agent 的模型选择。新增模型后先在目标项目运行异步 check，再到调试工作台验证真实任务。
 
-新 Run 固定模型来源、配置修订和模型 Secret 版本，轮换不改变旧 Run。受信任的 bootstrap 模型环境凭证会导入加密版本库；重启检测到值变化后生成新修订。历史无版本快照的限制见[迁移指南](runtime-admin-migration.md)。其他扩展的凭证生命周期按相应工具适配器规则处理，不应假定所有业务 CLI 都具有模型同样的版本策略。
+新 Run 固定模型来源、配置修订和模型 Secret 版本，轮换不改变旧 Run。模型凭证尚未配置或不能固定修订时返回 503 MODEL_CREDENTIAL_UNAVAILABLE，不接收排队任务；修好配置后可重试。受信任的 bootstrap 模型环境凭证会导入加密版本库；重启检测到值变化后生成新修订。历史无版本快照的限制见[迁移指南](runtime-admin-migration.md)。其他扩展的凭证生命周期按相应工具适配器规则处理，不应假定所有业务 CLI 都具有模型同样的版本策略。
 
 ## 应用运行、SSE 与文件
 

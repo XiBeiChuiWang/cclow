@@ -186,7 +186,11 @@ func (m *Manager) Snapshot(ctx context.Context) (*config.Config, error) {
 	if e != nil {
 		return nil, e
 	}
-	return m.composeWithPlatform(projects, platform)
+	resolved, e := m.composeWithPlatform(projects, platform)
+	if e == nil {
+		resolved.RequireModelCredentialVersions = true
+	}
+	return resolved, e
 }
 func (m *Manager) compose(all map[string][]core.ControlResource) (*config.Config, error) {
 	platform, e := m.Store.ListPlatformResources(context.Background())
@@ -295,6 +299,13 @@ func (m *Manager) composeWithPlatform(all map[string][]core.ControlResource, pla
 		}
 	}
 	pin := func(tenant string, model *core.ModelConfig) {
+		if model.CredentialRef == nil && model.APIKeyEnv != "" && m.AllowEnv(tenant, "model", model.APIKeyEnv) {
+			ref := core.SecretRef{Scope: core.ScopeProject, ID: bootstrapSecretID(tenant, model.APIKeyEnv)}
+			if secretVersions[config.ModelVersionKey(tenant, core.ModelRef{Scope: ref.Scope, ID: ref.ID})] != "" {
+				model.CredentialRef = &ref
+				model.APIKeyEnv = ""
+			}
+		}
 		if model.CredentialRef == nil {
 			if ref, ok := core.ParseSecretReference(model.APIKeyEnv); ok {
 				model.CredentialRef = &ref

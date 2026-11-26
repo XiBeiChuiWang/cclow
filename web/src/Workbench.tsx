@@ -35,7 +35,14 @@ export function Workbench({ api }: { api: Api }) {
   const state = useConversation(api, id),
     fileInput = useRef<HTMLInputElement>(null),
     bottom = useRef<HTMLDivElement>(null),
-    controller = useRef(new AbortController());
+    controller = useRef(new AbortController()),
+    conversationRequest = useRef<{ agent: string; key: string } | null>(null),
+    pendingRun = useRef<{
+      conversation: string;
+      fingerprint: string;
+      sourceId: string;
+      key: string;
+    } | null>(null);
   useEffect(() => {
     const c = new AbortController();
     controller.current = c;
@@ -57,14 +64,19 @@ export function Workbench({ api }: { api: Api }) {
   const ensureConversation = async () => {
     if (id) return id;
     if (!agent) throw new Error("请先创建并选择 Agent");
+    if (conversationRequest.current?.agent !== agent)
+      conversationRequest.current = { agent, key: crypto.randomUUID() };
+    const creation = conversationRequest.current;
     const c = await api.request<Conversation>(
       api.projectPath("/debug/conversations"),
       {
         method: "POST",
         body: { agent_id: agent, title: `${agent} 调试` },
+        idempotencyKey: creation.key,
         signal: controller.current.signal,
       },
     );
+    conversationRequest.current = null;
     setId(c.id);
     window.history.replaceState(
       null,
@@ -80,12 +92,27 @@ export function Workbench({ api }: { api: Api }) {
     setError("");
     try {
       const conversation = await ensureConversation();
+      const fingerprint = JSON.stringify([
+        text.trim(),
+        files.map((file) => file.id),
+      ]);
+      if (
+        pendingRun.current?.conversation !== conversation ||
+        pendingRun.current?.fingerprint !== fingerprint
+      )
+        pendingRun.current = {
+          conversation,
+          fingerprint,
+          sourceId: crypto.randomUUID(),
+          key: crypto.randomUUID(),
+        };
+      const pending = pendingRun.current;
       const run = await api.request<Run>(
         api.projectPath(`/debug/conversations/${conversation}/runs`),
         {
           method: "POST",
           body: {
-            source_request_id: crypto.randomUUID(),
+            source_request_id: pending.sourceId,
             input: {
               content: [
                 ...(text.trim() ? [{ type: "text", text: text.trim() }] : []),
@@ -96,9 +123,11 @@ export function Workbench({ api }: { api: Api }) {
               ],
             },
           },
+          idempotencyKey: pending.key,
           signal: controller.current.signal,
         },
       );
+      pendingRun.current = null;
       state.addRun(run);
       setSelectedRun(run.id);
       setText("");
@@ -139,6 +168,8 @@ export function Workbench({ api }: { api: Api }) {
             className="button"
             disabled={busy}
             onClick={() => {
+              conversationRequest.current = null;
+              pendingRun.current = null;
               setId("");
               window.history.replaceState(
                 null,
@@ -182,6 +213,8 @@ export function Workbench({ api }: { api: Api }) {
             disabled={busy}
             value={id}
             onChange={(e) => {
+              conversationRequest.current = null;
+              pendingRun.current = null;
               setId(e.target.value);
               window.history.replaceState(
                 null,
