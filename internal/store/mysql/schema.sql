@@ -340,3 +340,19 @@ CREATE TABLE IF NOT EXISTS platform_request_keys (
  created_at DATETIME(6) NOT NULL,
  PRIMARY KEY(subject_hash,operation,request_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS management_jobs (
+ tenant_id VARCHAR(128) NOT NULL,
+ id VARCHAR(128) NOT NULL,
+ status VARCHAR(32) NOT NULL,
+ created_at DATETIME(6) NOT NULL,
+ data JSON NOT NULL,
+ request JSON NOT NULL,
+ logs MEDIUMTEXT NOT NULL,
+ lease_owner VARCHAR(128) NULL,
+ lease_until DATETIME(6) NULL,
+ epoch BIGINT NOT NULL DEFAULT 0,
+ cancel_requested BOOLEAN NOT NULL DEFAULT FALSE,
+ PRIMARY KEY (tenant_id,id),
+ KEY management_pending (status,created_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
