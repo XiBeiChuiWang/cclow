@@ -17,3 +17,8 @@ config.local.json
 
 bin/
 /cclow
+
+# Frontend dependencies and build output
+/web/node_modules/
+/web/dist/
+/web/*.tsbuildinfo
