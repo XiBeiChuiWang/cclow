@@ -112,6 +112,11 @@ func (l *Local) runFile(ctx context.Context, v core.ToolInvocation, cfg core.Age
 	if e := ctx.Err(); e != nil {
 		return fail(e)
 	}
+	unlock, e := l.lockWorkspace(ctx, v)
+	if e != nil {
+		return fail(e)
+	}
+	defer unlock()
 	root, e := os.OpenRoot(workspace)
 	if e != nil {
 		return fail(e)

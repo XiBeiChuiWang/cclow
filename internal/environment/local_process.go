@@ -23,11 +23,12 @@ const localMaxFile = 20 << 20
 type localOutput struct {
 	data  []byte
 	total int64
+	limit int
 }
 
 func (w *localOutput) Write(p []byte) (int, error) {
 	w.total += int64(len(p))
-	if left := localMaxFile - len(w.data); left > 0 {
+	if left := w.limit - len(w.data); left > 0 {
 		w.data = append(w.data, p[:min(left, len(p))]...)
 	}
 	return len(p), nil
@@ -92,7 +93,11 @@ func (l *Local) run(ctx context.Context, v core.ToolInvocation, cfg core.AgentCo
 		workspace = candidate
 	}
 	cmd := localCommand(ctx, command, workspace, env)
-	out, errOut := &localOutput{}, &localOutput{}
+	extra := 0
+	for _, value := range values {
+		extra = max(extra, len(value))
+	}
+	out, errOut := &localOutput{limit: localMaxFile + extra}, &localOutput{limit: localMaxFile + extra}
 	cmd.Stdout = out
 	cmd.Stderr = errOut
 	if v.ToolCall.Name == "process_exec" {
@@ -101,8 +106,10 @@ func (l *Local) run(ctx context.Context, v core.ToolInvocation, cfg core.AgentCo
 	e := cmd.Run()
 	r.TotalBytes = out.total + errOut.total
 	r.Truncated = out.total > localVisible || errOut.total > localVisible
-	r.Stdout = string(out.data[:min(localVisible, len(out.data))])
-	r.Stderr = string(errOut.data[:min(localVisible, len(errOut.data))])
+	visibleOut := []byte(localRedact(string(out.data), values))
+	visibleErr := []byte(localRedact(string(errOut.data), values))
+	r.Stdout = string(visibleOut[:min(localVisible, len(visibleOut))])
+	r.Stderr = string(visibleErr[:min(localVisible, len(visibleErr))])
 	if e != nil {
 		r.ExitCode = 1
 		var exit *exec.ExitError
@@ -126,7 +133,8 @@ func (l *Local) run(ctx context.Context, v core.ToolInvocation, cfg core.AgentCo
 	}
 	// Redact before logs reach durable storage.
 	for name, raw := range map[string][]byte{"stdout": out.data, "stderr": errOut.data} {
-		if e := os.WriteFile(filepath.Join(output, name), []byte(localRedact(string(raw), values)), 0600); e != nil {
+		clean := []byte(localRedact(string(raw), values))
+		if e := os.WriteFile(filepath.Join(output, name), clean[:min(localMaxFile, len(clean))], 0600); e != nil {
 			r.Error = core.Invalid("LOCAL_OUTPUT_UNAVAILABLE", "process completed but logs could not be saved")
 		}
 	}

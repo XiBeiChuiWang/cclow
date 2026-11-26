@@ -315,9 +315,11 @@ func redactLocalResult(r *core.ToolResult, values []string) {
 						x[i] = walk(x[i])
 					}
 				case map[string]any:
-					for k, v := range x {
-						x[k] = walk(v)
+					clean := make(map[string]any, len(x))
+					for k, value := range x {
+						clean[localRedact(k, values)] = walk(value)
 					}
+					return clean
 				}
 				return v
 			}

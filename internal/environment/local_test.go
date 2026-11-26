@@ -4,7 +4,10 @@ package environment_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -233,5 +236,99 @@ func TestLocalInputCopiesUseCommittedContent(t *testing.T) {
 	r, _ = localCall(t, env, cfg, "write_file", map[string]string{"path": "inputs/file_note", "content": "changed"})
 	if r.ExitCode == 0 {
 		t.Fatal("input accepted write")
+	}
+}
+
+func TestLocalRedactsJSONKeysAndSecretsAcrossVisibleBoundary(t *testing.T) {
+	env, cfg, _, _ := localFixture(t)
+	cfg.Execution.CLIEnv = map[string]string{"CLI_TOKEN": "secret:cli"}
+	r, _ := localCall(t, env, cfg, "process_exec", core.ProcessRequest{Command: []string{"/bin/sh", "-c", `printf '{"%s":"ok","nested":{"%s":1}}' "$CLI_TOKEN" "$CLI_TOKEN"`}, Input: json.RawMessage(`{}`)})
+	if r.ExitCode != 0 || strings.Contains(string(r.Data), "demo-private-token") {
+		t.Fatalf("JSON key leaked credential: %s", r.Data)
+	}
+}
+func TestLocalRedactsSecretsBeforeVisibleTruncation(t *testing.T) {
+	env, cfg, _, _ := localFixture(t)
+	cfg.Execution.CLIEnv = map[string]string{"CLI_TOKEN": "secret:cli"}
+	r, _ := localCall(t, env, cfg, "shell", map[string]string{"command": `printf '%16380s' '' | tr ' ' x; printf '%s' "$CLI_TOKEN"`})
+	if strings.Contains(r.Stdout, "demo") || len(r.Stdout) > 16384 {
+		t.Fatal("credential prefix leaked at visible boundary", r.Stdout[len(r.Stdout)-16:])
+	}
+}
+func TestLocalConcurrentCompareAndWriteAllowsOnlyOneWinner(t *testing.T) {
+	env, cfg, root, _ := localFixture(t)
+	initial := strings.Repeat("o", 512<<10)
+	localCall(t, env, cfg, "write_file", map[string]string{"path": "shared.txt", "content": initial})
+	sum := sha256.Sum256([]byte(initial))
+	expected := hex.EncodeToString(sum[:])
+	start := make(chan struct{})
+	results := make(chan core.ToolResult, 16)
+	failures := make(chan error, 16)
+	// Independent executor instances share a data root, as can occur during handover.
+	for i := 0; i < 16; i++ {
+		args, _ := json.Marshal(map[string]string{"path": "shared.txt", "content": strings.Repeat(fmt.Sprint(i), 128<<10), "expected_sha256": expected})
+		v := invocation(core.NewID("compare"), "write_file", string(args))
+		if err := env.Prepare(t.Context(), v, cfg); err != nil {
+			t.Fatal(err)
+		}
+		worker, err := environment.NewLocal(environment.Options{DataRoot: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func(v core.ToolInvocation) {
+			<-start
+			r, err := worker.Execute(t.Context(), v, cfg)
+			if err != nil {
+				failures <- err
+			}
+			results <- r
+		}(v)
+	}
+	close(start)
+	winners := 0
+	for i := 0; i < 16; i++ {
+		if r := <-results; r.ExitCode == 0 {
+			winners++
+		}
+	}
+	if len(failures) > 0 {
+		t.Fatal(<-failures)
+	}
+	if winners != 1 {
+		t.Fatalf("compare-and-write winners=%d; want one", winners)
+	}
+}
+
+func TestLocalRedactsSecretAtSavedLogBoundary(t *testing.T) {
+	env, cfg, _, store := localFixture(t)
+	cfg.Execution.CLIEnv = map[string]string{"CLI_TOKEN": "secret:cli"}
+	r, _ := localCall(t, env, cfg, "shell", map[string]string{"command": `head -c 20971516 /dev/zero | tr '\000' x; printf '%s' "$CLI_TOKEN"`})
+	if r.ExitCode != 0 {
+		t.Fatal(r)
+	}
+	found := false
+	for _, a := range r.Artifacts {
+		if a.Kind != "log-stdout" {
+			continue
+		}
+		found = true
+		f, e := store.Open(t.Context(), a.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = f.Seek(-64, io.SeekEnd); e != nil {
+			t.Fatal(e)
+		}
+		tail, _ := io.ReadAll(f)
+		f.Close()
+		if strings.Contains(string(tail), "demo") {
+			t.Fatalf("credential prefix persisted at log boundary: %q", tail)
+		}
+		if a.Size > 20<<20 {
+			t.Fatal("saved log exceeds bound", a.Size)
+		}
+	}
+	if !found {
+		t.Fatal("missing stdout artifact")
 	}
 }
