@@ -6,6 +6,7 @@ export async function parseSSE(
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let skipLF = false;
   let event = "message";
   let data: string[] = [];
   let id: string | undefined;
@@ -35,13 +36,27 @@ export async function parseSSE(
     while (true) {
       const { value, done } = await reader.read();
       buffer += decoder.decode(value, { stream: !done });
+      if (skipLF && buffer.length) {
+        if (buffer.startsWith("\n")) buffer = buffer.slice(1);
+        skipLF = false;
+      }
       let newline: number;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        line(buffer.slice(0, newline).replace(/\r$/, ""));
+      while ((newline = buffer.search(/[\r\n]/)) >= 0) {
+        const cr = buffer[newline] === "\r";
+        line(buffer.slice(0, newline));
         buffer = buffer.slice(newline + 1);
+        if (cr) {
+          if (buffer.startsWith("\n")) buffer = buffer.slice(1);
+          else if (!buffer.length) skipLF = true;
+        }
       }
       if (done) break;
     }
+  } catch (error) {
+    // Releasing a reader alone leaves the HTTP subscription open. Cleanup must
+    // also cover exceptions thrown by the frame consumer (e.g. stream.error).
+    await reader.cancel().catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }
