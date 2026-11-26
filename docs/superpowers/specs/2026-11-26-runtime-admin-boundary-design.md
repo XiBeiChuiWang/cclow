@@ -1,6 +1,6 @@
 # cclow 应用运行与后台管理分离设计
 
-日期：2026-11-26。状态：设计评审稿，尚未修改运行代码。源码基线：`4b5b969`。
+日期：2026-11-26。状态：设计评审稿，尚未修改运行代码。源码基线：`4b5b969`。本次修订纳入用户确认的 B/C 接口完全隔离，以及 B 端可查看、排查和取消线上任务的边界。
 
 ## 1. 先看本次变化
 
@@ -17,9 +17,11 @@
 | 应用权限 | 项目、调用主体、可选最终用户、允许的 Agent、目标资源归属 |
 | Binding | 保留渠道配置、路由、会话归属；移除凭证中的 Binding 授权列表 |
 | 服务部署 | `cclow` 核心进程 + 独立 `cclow-web` 管理 Web 进程，共用核心 API |
-| 调试 | 从管理接口创建独立调试会话，复用正常 Run、工具执行和 SSE |
+| 调试 | 使用 B 端专属创建/提交/上传接口；B 端观测接口查看结果，内部复用执行引擎 |
 | 模型归属 | 平台公共模型 + 项目自建模型；只有管理员配置和选择模型 |
 | 原有运行语义 | 保留任务持久化、同会话串行、配置快照、取消、SSE 恢复、CLI 扩展 |
+
+用户已确认 B/C 使用独立接口和身份，后台可查看线上会话、任务并进行运维处置。配置由 B 端维护，供执行引擎解析；管理诊断可读取线上运行事实，因此运行数据仍由同一核心保存，不另建两套数据库。上游应用、管理 Web 均只依赖自己的 HTTP 契约。
 
 用户已确认上述权限与部署方向。本文进一步给出的会话默认访问规则、管理员会话实现、迁移方式与新增接口细节，是作者为减少实现歧义提出的具体方案，随本稿一并评审。
 
@@ -35,7 +37,7 @@
 | 应用/管理两套边界，共享核心进程与服务 | 统一管理员，应用契约独立；需一次路由、授权和文档迁移 | 已选方案 |
 | 运行后端与管理后端分别独立服务 | 部署和故障域可以进一步独立，但增加服务通信、认证传播与运维工作 | 首版不采用 |
 
-减少复杂度的重点是少一层管理身份、少一个凭证授权维度、少一套独立调试执行逻辑。管理路由为了边界清楚会提供运行能力的适配入口，路由数量不作为复杂度降低的衡量标准。
+减少复杂度的重点是少一层管理身份、少一个凭证授权维度、少一套独立调试执行逻辑。取消全量镜像 C 端运行接口的方案：C 端负责业务运行；B 端围绕配置、运行观测、运维处置与自身调试独立定义接口。全部接口各自归入一个契约域。
 
 ## 3. 部署与代码职责
 
@@ -55,7 +57,7 @@
 
 核心按 runtime、admin、ingress、infra 四个路由模块注册，每条路由显式声明认证类别。移除当前通过路径前后缀推断权限的 `purposeAllows` 规则。共享服务接收可信的访问上下文，不通过某个空范围字段猜测调用方是不是管理员。
 
-建议内部上下文分为 `ApplicationIdentity`、`AdminIdentity`、`VerifiedIngress`，再生成包含项目、调用者、用户、来源和访问模式的 `AccessContext`。管理员身份本身不绑定项目；进入项目管理服务前，从 URL 解析项目并校验对象确实属于该项目。领域服务、Store 与 Worker 继续共享。
+建议内部上下文分为 `ApplicationIdentity`、`AdminIdentity`、`VerifiedIngress`，再生成包含项目、调用者、用户、来源和访问模式的 `AccessContext`。管理员身份本身不绑定项目；进入项目管理服务前，从 URL 解析项目并校验对象确实属于该项目。领域服务、Store 与 Worker 继续共享。runtime/admin 的路由注册、认证中间件、请求/响应 Schema 和 HTTP handler 独立；B 端 handler 调用内部管理服务，C 端 handler 调用内部运行服务，两者在下层复用查询、命令和执行引擎。禁止把同一个 HTTP handler 通过传入 admin 标志直接注册到两套接口，也不以内部 HTTP 调用串接 B/C。通用错误、分页、事件信封和领域值类型可复用。
 
 旧聊天页属于应用演示，管理后台的调试页属于管理界面。两者不共享浏览器凭证存储；本设计只规定管理 Web 的部署与调用方式，文档站的注册、登录和业务页面仍属于上游应用。旧入口在切换前给出新的管理 Web 地址，并保留独立的应用接入示例。
 
@@ -87,7 +89,7 @@ JWT 适配器只有在验证签名、固定允许算法、可信发行方、受�
 
 启用管理 API 时必须配置管理 Key，不能因缺配置而开放访问。核心允许仅配置管理 Key、尚无应用 Key 的初始状态，管理员随后创建项目和签发应用凭证。显式关闭管理 API 的运行部署可仅启用应用身份与协议入口。
 
-管理员访问应用 `/v1/*` 不享有隐式通行权，应用 Token 也不能访问 `/admin/v1/*`。管理员的全部运行操作从项目管理路由完成。身份类别不匹配返回 403，无效或缺失凭证返回 401。管理 Key 不被写入 Run、计划定义、工具输入或审计对象；记录稳定的 `admin` 调用者标识即可。
+管理员访问应用 `/v1/*` 不享有隐式通行权，应用 Token 也不能访问 `/admin/v1/*`。管理员的运行观测、运维处置与调试从对应项目管理路由完成。身份类别不匹配返回 403，无效或缺失凭证返回 401。管理 Key 不被写入 Run、计划定义、工具输入或审计对象；记录稳定的 `admin` 调用者标识即可。
 
 ### 4.3 飞书与 Webhook
 
@@ -157,7 +159,13 @@ SSE 建立时先完成会话鉴权，再读取快照/事件与游标。重连执
 
 `collection` 沿用现有 model-profiles、secrets、environments、cli-bindings、skills、mcp-servers、knowledge-sources、process-tools、agents、channel-bindings、webhook-endpoints。配置详情、PATCH、DELETE、checks、refreshes、MCP tools 子路径按附录迁移。
 
-所有应用运行操作都有对应项目管理入口，共用相同业务 DTO 和结果语义。管理员能查询全部会话并取消任务，不能更改一个既有会话固定的项目、Binding 或 Agent；需要换角色时创建新会话。管理权限不取消资源状态机、依赖与数据一致性约束。
+B 端按配置管理、运行观测、运维处置、项目调试四种用途定义接口。管理员能查询全部线上会话与任务、订阅事件、查看产物和诊断记录，能够取消任务、处理已有异常及重投结果。每次管理处置记录管理员主体、目标与动作，保留正常状态机、幂等与依赖约束。
+
+B 端不提供普通业务会话创建、业务输入提交、普通会话标题/状态编辑、手动业务上下文压缩或业务输入文件写入的镜像入口。需要发起测试时使用第 10 节的专属 debug 命令；不在用户线上会话中追加管理员测试消息。定时计划手动触发、任务异常处置与 Delivery 重投属于已定义的运维能力，继续使用自己的管理接口。
+
+B 端有独立的 AdminConversationView、AdminRunView 等观测 Schema，包含项目、来源、归属、debug 标识与必要诊断摘要；C 端返回其运行契约定义的视图。管理视图不回显秘密、Token 或宿主路径。共同领域数据通过内部服务映射，两个 OpenAPI 不通过引用另一端的 HTTP DTO 建立依赖。
+
+例如 `GET /v1/runs` 是 C 端“查询自己的业务任务”；`GET /admin/v1/tenants/{tenant_id}/runs` 是 B 端“观测项目任务”。每个接口只属于一端，分别定义认证、过滤、Schema、operationId 与验收；后台发出后者请求即可查看线上事实。管理员不能更改一个既有会话固定的项目、Binding 或 Agent；需要换角色时创建独立调试会话。
 
 管理端不复制 Agent Loop、不通过发一个临时 A Key 绕回应用接口，也不提供接收任意 URL/方法的“万能管理代理”业务 API。
 
@@ -169,7 +177,7 @@ SSE 建立时先完成会话鉴权，再读取快照/事件与游标。重连执
 
 应用端保留 Operation 单读/取消，但只用于可见会话的 compaction；配置检查、Skill 刷新、重投和处置的 Operation 在管理端查询。管理端提供完整 Operation 列表，避免再做 Operation 类型的管理员子权限。
 
-`GET /openapi.json` 提供应用运行、协议入口和公开健康/契约入口；`GET /admin/v1/openapi.json` 仅提供管理与受保护运维契约，要求管理员身份。两份文档从同一条路由/Schema 声明来源生成，不在前端手工维护两份权限清单。本文附录明确列出旧接口到新入口的映射；目标路由计数与旧 131 项统计不能混用。
+`GET /openapi.json` 提供应用运行、协议入口和公开健康/契约入口；`GET /admin/v1/openapi.json` 仅提供管理与受保护运维契约，要求管理员身份。runtime/admin 各自维护显式路由与 Schema 声明并各自生成契约；只共享基础类型，构建时检查接口域与 operationId 唯一性。每个 HTTP 操作只属于自己的端，两端不互相引用对方 OpenAPI。前端不手工维护另一端的权限清单。本文附录明确列出旧接口到新入口的映射；目标路由计数与旧 131 项统计不能混用。
 
 HTTP 错误格式、ETag、If-Match、Merge Patch、Idempotency-Key、SSE 信封继续统一。管理协议允许随后迭代，但同一版本的前端、OpenAPI 与后端必须匹配。应用接口正式发布后保持版本兼容。
 
@@ -193,11 +201,22 @@ SSE 逐帧转发、不缓冲，保留事件 ID 和恢复头；文件下载流式
 
 管理员选择项目、已保存的 Agent 和配置，检查依赖后开启调试。首版不执行未保存草稿，不允许从调试请求直接传任意模型、系统提示词、工具列表或宿主路径。
 
-新增 `POST /admin/v1/tenants/{tenant_id}/debug/conversations`，请求为 `{agent_id, title?, metadata?}`；必须给出有效 Agent，不接受 `binding_id`、用户身份或资源归属覆盖。成功返回 201、Conversation 及 Location，使用正常幂等协议。
+新增 `POST /admin/v1/tenants/{tenant_id}/debug/conversations`，请求为 `{agent_id, title?, metadata?}`；必须给出有效 Agent，不接受 `binding_id`、用户身份或资源归属覆盖。成功返回 201、AdminConversationView 及 B 端可读取的 Location，使用正常幂等协议。
 
 服务端为调试解析稳定内部 API Binding `_debug`，只从管理服务可达，不作为可编辑渠道配置或应用目录项。它以所选 Agent 生成完整配置快照，不受普通入口是否已配置的限制。公开渠道配置禁止占用系统保留 ID。调试会话记录管理专用访问模式和只读 `purpose=debug`，普通应用 API 拒绝读取/操作。
 
-创建后通过正常项目管理会话子路径提交 Run、订阅 SSE、查询历史、下载文件和取消任务，不再新增一套 debug-run 状态机。管理员可查看模型尝试、工具执行摘要、受控日志、产物和结果投递。`trigger_type=debug` 由服务端设置，不允许客户端 metadata 改成其他触发类型。
+调试写入仅有以下 B 端命令，沿用统一 Idempotency-Key 和错误信封，各自定义管理 Schema：
+
+| 调试命令 | 请求与约束 |
+| --- | --- |
+| `POST /admin/v1/tenants/{tenant_id}/debug/conversations` | `{agent_id, title?, metadata?}`；201 返回管理会话视图 |
+| `POST /admin/v1/tenants/{tenant_id}/debug/conversations/{conversation_id}/runs` | 提交调试输入与可选附件引用；202 返回管理 Run 视图；只接受本项目管理调试会话 |
+| `POST /admin/v1/tenants/{tenant_id}/debug/files` | multipart：一个 `file` 和必填 `conversation_id`；仅向本项目调试会话上传，201 返回管理文件视图 |
+| `DELETE /admin/v1/tenants/{tenant_id}/debug/files/{file_id}` | 仅删除管理调试输入文件，遵守已有引用/使用状态约束；不接受线上业务文件 |
+
+`trigger_type=debug` 和文件用途由服务端设置。调试上传归管理调试上下文，提交调试 Run 时校验文件所属会话；线上输入文件不能直接作为调试附件，调试文件也不能被 C 端使用。调试命令给出线上会话/文件 ID 时按资源不可见拒绝，不能转成管理身份向线上会话发消息。管理端观测文件不产生写入授权。
+
+查询历史、Run 状态、SSE、文件与产物下载以及取消任务，使用 B 端运行观测/处置接口；这些管理接口同时服务线上排查和管理调试，按 `purpose` 过滤或明确目标 ID。管理员查看模型尝试、工具执行摘要、受控日志、产物和结果投递始终走 B 端。不新增调试专用执行状态机，内部复用正常 Run 和工具执行引擎。
 
 新调试默认不配置外部 Delivery，只在工作台显示结果；实际 CLI 的业务副作用和网络策略仍按所选 Agent/环境执行，不假装 dry-run。飞书/出站 Webhook 的真实发送沿用已有渠道检查和投递能力，由明确配置的管理操作触发。调试上下文不自动写入正式业务会话，正常会话与 debug 会话可在管理列表中按只读 purpose 过滤。
 
@@ -259,7 +278,7 @@ Worker 使用由服务端生成的项目执行上下文，不携带管理员管�
 | 当前模块/对象 | 设计变化 |
 | --- | --- |
 | `internal/auth`、`core.Principal` | 应用/管理员独立解析，保留用户与 Agent 范围，移除 Binding 凭证范围 |
-| `internal/httpapi` | 分组注册路由与认证，显式项目作用域；两套 OpenAPI；管理员运行适配 |
+| `internal/httpapi` | B/C 独立路由、认证、handler、视图 Schema 与 OpenAPI；B 按管理用途提供接口 |
 | `internal/core` / 共享业务服务 | 接收 AccessContext，内部调用不冒充另一种外部 Key |
 | Conversation 与派生资源 | 归属/来源与 debug 标识；访问规则服务端生成；外部键索引含 owner |
 | 请求缓存、输入文件、列表游标 | 用户身份参与请求身份计算，过滤覆盖列表和下载；历史无用户语义兼容 |
@@ -283,11 +302,13 @@ MCP `allowed_tools` 明确沿用运行语义：省略/null 为全部，`[]` 为�
 | 分段 | 可验收结果 |
 | --- | --- |
 | 1. 契约与迁移准备 | 131 项原操作全量映射；两份目标契约；Key/会话/计划盘点与资源归属迁移；既有契约差异修正 |
-| 2. 两套接口与身份 | 管理员从管理路径完成全部操作；应用不能访问管理；移除 Binding 授权后用户/服务/渠道资源仍隔离 |
+| 2. 两套接口与身份 | B/C 只调用自己的接口，凭证不互通；B 可观测和处置线上任务；用户/服务/渠道资源仍隔离 |
 | 3. 公共模型与调试 | 公共/项目模型引用无歧义；独立调试会话，真实 Run 与 SSE，普通应用不可见 |
 | 4. 独立管理 Web | 登录、项目选择、配置、检查、调试与诊断完整接通；核心独立启动不需要前端构建 |
 
 必须覆盖以下行为验收：管理员跨项目管理但路径对象必须匹配；管理员/应用凭证互用被拒绝；同项目同 Agent 两个用户的详情、列表、幂等缓存、事件、上传/产物下载隔离；无用户服务身份不会获得用户个人资源；伪造请求 metadata 不提升身份；普通 API 无法操作渠道/debug 会话；Binding 来源和 Agent 路由仍校验；受限旧 Key 不静默放宽；旧任务、计划和未知工具结果不因迁移重跑；公共模型秘密不跨 scope 解析；SSE 与原 HTTP/SSE 语义一致。
+
+还须验收管理 Web 的请求只命中 B 端接口；B/C handler 和 OpenAPI 无跨端依赖；线上会话不能作为 debug 写入目标；线上文件与调试附件不能互用；管理员可查看线上状态并通过管理命令取消/处置任务。
 
 Web 还须验证管理 Key 不在包、浏览器存储、响应和日志中；会话过期、注销与 CSRF；代理目标固定且仅开放管理白名单；SSE 不缓冲；Range 与错误响应不被 SPA HTML 吞掉。使用真实 MySQL 做资源过滤、幂等与恢复验收，执行器沿用已启用 local/Docker 的既有测试范围。
 
@@ -299,187 +320,218 @@ Web 还须验证管理 Key 不在包、浏览器存储、响应和日志中；�
 
 相关文档：[标准接口评审稿](../../api-reference-review.md)、[HTTP/SSE 接入指南](../../http-sse-integration.md)、[原管理 Web 设计](2026-11-26-web-console-design.md)。
 
-## 附录 A. 全量接口迁移与最小新增接口
+## 附录 A. 分端接口清单与旧接口迁移
 
-以下清单由当前 OpenAPI 的 131 项操作逐项生成；“应用端+管理端”表示保留公开运行路径，并增加一个显式项目管理适配入口，不复制业务执行实现。运维 `/metrics` 继续要求管理员 Bearer，健康入口保持最小公开响应。完整清单见下表。
+每个接口只归属一个契约域。A.1 把旧代码的 131 项操作各自迁到一个目标域；A.2 单独列出 B 端所需的运行观测/处置接口；A.3 列出公共模型、管理调试等新增接口。按用途定义 B 端契约，不按 C 端接口批量生成管理镜像。
 
 <!-- ROUTE-MAP:START -->
 
-目标 Core 共 173 项操作：应用运行 30 项、管理 137 项、协议入口 2 项、运维/根契约 4 项。管理 137 项中 123 项来自现有操作迁移/运行适配，14 项为本设计新增。Web 会话另有 3 项，不计入 Core。应用 OpenAPI 包含运行 30 项、协议入口 2 项、公开健康与根契约 3 项；管理 OpenAPI 包含管理 137 项及受保护 metrics 1 项。
+目标 Core 共 167 项操作：C 端运行 30 项、B 端管理 131 项、协议入口 2 项、运维/根契约 4 项。B 端 131 项包括旧管理操作迁移去重后的 93 项、独立运行观测/处置 21 项，以及公共模型/管理信息/调试 17 项。Web 会话另有 3 项。C 端 OpenAPI 包含运行 30 项、协议入口 2 项、公开健康与根契约 3 项；B 端 OpenAPI 包含管理 131 项及受保护 metrics 1 项。运维 `/metrics` 继续要求管理员 Bearer，健康入口保持最小公开响应。
 
-### A.1 现有 131 项操作逐项映射
+### A.1 现有 131 项操作的主归属与迁移
 
 #### A.1.1 第 1—40 项
 
-| 编号 | 原接口 | 目标域 | 目标接口 |
+| 编号 | 原接口 | 唯一目标域 | 目标接口 |
 | --- | --- | --- | --- |
 | 1 | `GET /healthz` | 运维/契约 | `GET /healthz` |
 | 2 | `GET /readyz` | 运维/契约 | `GET /readyz` |
 | 3 | `GET /openapi.json` | 运维/契约 | `GET /openapi.json` |
-| 4 | `GET /v1/info` | 应用端+管理端 | `GET /v1/info`<br>`GET /admin/v1/tenants/{tenant_id}/info` |
-| 5 | `GET /v1/catalog/agents` | 应用端+管理端 | `GET /v1/catalog/agents`<br>`GET /admin/v1/tenants/{tenant_id}/catalog/agents` |
-| 6 | `GET /v1/catalog/agents/{agent_id}` | 应用端+管理端 | `GET /v1/catalog/agents/{agent_id}`<br>`GET /admin/v1/tenants/{tenant_id}/catalog/agents/{agent_id}` |
-| 7 | `POST /v1/conversations` | 应用端+管理端 | `POST /v1/conversations`<br>`POST /admin/v1/tenants/{tenant_id}/conversations` |
-| 8 | `GET /v1/conversations` | 应用端+管理端 | `GET /v1/conversations`<br>`GET /admin/v1/tenants/{tenant_id}/conversations` |
-| 9 | `GET /v1/conversations/{conversation_id}` | 应用端+管理端 | `GET /v1/conversations/{conversation_id}`<br>`GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}` |
-| 10 | `PATCH /v1/conversations/{conversation_id}` | 应用端+管理端 | `PATCH /v1/conversations/{conversation_id}`<br>`PATCH /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}` |
-| 11 | `GET /v1/conversations/{conversation_id}/messages` | 应用端+管理端 | `GET /v1/conversations/{conversation_id}/messages`<br>`GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/messages` |
-| 12 | `GET /v1/conversations/{conversation_id}/snapshot` | 应用端+管理端 | `GET /v1/conversations/{conversation_id}/snapshot`<br>`GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/snapshot` |
-| 13 | `POST /v1/conversations/{conversation_id}/runs` | 应用端+管理端 | `POST /v1/conversations/{conversation_id}/runs`<br>`POST /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/runs` |
-| 14 | `GET /v1/runs` | 应用端+管理端 | `GET /v1/runs`<br>`GET /admin/v1/tenants/{tenant_id}/runs` |
-| 15 | `GET /v1/runs/{run_id}` | 应用端+管理端 | `GET /v1/runs/{run_id}`<br>`GET /admin/v1/tenants/{tenant_id}/runs/{run_id}` |
-| 16 | `POST /v1/runs/{run_id}/cancellations` | 应用端+管理端 | `POST /v1/runs/{run_id}/cancellations`<br>`POST /admin/v1/tenants/{tenant_id}/runs/{run_id}/cancellations` |
-| 17 | `GET /v1/conversations/{conversation_id}/events` | 应用端+管理端 | `GET /v1/conversations/{conversation_id}/events`<br>`GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/events` |
-| 18 | `GET /v1/conversations/{conversation_id}/events/stream` | 应用端+管理端 | `GET /v1/conversations/{conversation_id}/events/stream`<br>`GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/events/stream` |
-| 19 | `GET /v1/artifacts` | 应用端+管理端 | `GET /v1/artifacts`<br>`GET /admin/v1/tenants/{tenant_id}/artifacts` |
-| 20 | `GET /v1/artifacts/{artifact_id}` | 应用端+管理端 | `GET /v1/artifacts/{artifact_id}`<br>`GET /admin/v1/tenants/{tenant_id}/artifacts/{artifact_id}` |
-| 21 | `GET /v1/artifacts/{artifact_id}/content` | 应用端+管理端 | `GET /v1/artifacts/{artifact_id}/content`<br>`GET /admin/v1/tenants/{tenant_id}/artifacts/{artifact_id}/content` |
-| 22 | `POST /v1/conversations/{conversation_id}/compactions` | 应用端+管理端 | `POST /v1/conversations/{conversation_id}/compactions`<br>`POST /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/compactions` |
-| 23 | `GET /v1/conversations/{conversation_id}/compactions` | 应用端+管理端 | `GET /v1/conversations/{conversation_id}/compactions`<br>`GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/compactions` |
-| 24 | `GET /v1/conversations/{conversation_id}/compactions/{compaction_id}` | 应用端+管理端 | `GET /v1/conversations/{conversation_id}/compactions/{compaction_id}`<br>`GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/compactions/{compaction_id}` |
-| 25 | `GET /v1/operations` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/operations` |
-| 26 | `GET /v1/operations/{operation_id}` | 应用端+管理端 | `GET /v1/operations/{operation_id}`<br>`GET /admin/v1/tenants/{tenant_id}/operations/{operation_id}` |
-| 27 | `POST /v1/operations/{operation_id}/cancellations` | 应用端+管理端 | `POST /v1/operations/{operation_id}/cancellations`<br>`POST /admin/v1/tenants/{tenant_id}/operations/{operation_id}/cancellations` |
-| 28 | `GET /v1/deliveries` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/deliveries` |
-| 29 | `GET /v1/deliveries/{delivery_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/deliveries/{delivery_id}` |
-| 30 | `GET /v1/deliveries/{delivery_id}/attempts` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/deliveries/{delivery_id}/attempts` |
-| 31 | `POST /v1/deliveries/{delivery_id}/redeliveries` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/deliveries/{delivery_id}/redeliveries` |
+| 4 | `GET /v1/info` | C 端运行 | `GET /v1/info` |
+| 5 | `GET /v1/catalog/agents` | C 端运行 | `GET /v1/catalog/agents` |
+| 6 | `GET /v1/catalog/agents/{agent_id}` | C 端运行 | `GET /v1/catalog/agents/{agent_id}` |
+| 7 | `POST /v1/conversations` | C 端运行 | `POST /v1/conversations` |
+| 8 | `GET /v1/conversations` | C 端运行 | `GET /v1/conversations` |
+| 9 | `GET /v1/conversations/{conversation_id}` | C 端运行 | `GET /v1/conversations/{conversation_id}` |
+| 10 | `PATCH /v1/conversations/{conversation_id}` | C 端运行 | `PATCH /v1/conversations/{conversation_id}` |
+| 11 | `GET /v1/conversations/{conversation_id}/messages` | C 端运行 | `GET /v1/conversations/{conversation_id}/messages` |
+| 12 | `GET /v1/conversations/{conversation_id}/snapshot` | C 端运行 | `GET /v1/conversations/{conversation_id}/snapshot` |
+| 13 | `POST /v1/conversations/{conversation_id}/runs` | C 端运行 | `POST /v1/conversations/{conversation_id}/runs` |
+| 14 | `GET /v1/runs` | C 端运行 | `GET /v1/runs` |
+| 15 | `GET /v1/runs/{run_id}` | C 端运行 | `GET /v1/runs/{run_id}` |
+| 16 | `POST /v1/runs/{run_id}/cancellations` | C 端运行 | `POST /v1/runs/{run_id}/cancellations` |
+| 17 | `GET /v1/conversations/{conversation_id}/events` | C 端运行 | `GET /v1/conversations/{conversation_id}/events` |
+| 18 | `GET /v1/conversations/{conversation_id}/events/stream` | C 端运行 | `GET /v1/conversations/{conversation_id}/events/stream` |
+| 19 | `GET /v1/artifacts` | C 端运行 | `GET /v1/artifacts` |
+| 20 | `GET /v1/artifacts/{artifact_id}` | C 端运行 | `GET /v1/artifacts/{artifact_id}` |
+| 21 | `GET /v1/artifacts/{artifact_id}/content` | C 端运行 | `GET /v1/artifacts/{artifact_id}/content` |
+| 22 | `POST /v1/conversations/{conversation_id}/compactions` | C 端运行 | `POST /v1/conversations/{conversation_id}/compactions` |
+| 23 | `GET /v1/conversations/{conversation_id}/compactions` | C 端运行 | `GET /v1/conversations/{conversation_id}/compactions` |
+| 24 | `GET /v1/conversations/{conversation_id}/compactions/{compaction_id}` | C 端运行 | `GET /v1/conversations/{conversation_id}/compactions/{compaction_id}` |
+| 25 | `GET /v1/operations` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/operations` |
+| 26 | `GET /v1/operations/{operation_id}` | C 端运行 | `GET /v1/operations/{operation_id}` |
+| 27 | `POST /v1/operations/{operation_id}/cancellations` | C 端运行 | `POST /v1/operations/{operation_id}/cancellations` |
+| 28 | `GET /v1/deliveries` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/deliveries` |
+| 29 | `GET /v1/deliveries/{delivery_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/deliveries/{delivery_id}` |
+| 30 | `GET /v1/deliveries/{delivery_id}/attempts` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/deliveries/{delivery_id}/attempts` |
+| 31 | `POST /v1/deliveries/{delivery_id}/redeliveries` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/deliveries/{delivery_id}/redeliveries` |
 | 32 | `POST /ingress/v1/webhooks/{binding_id}/events` | 协议入口 | `POST /ingress/v1/webhooks/{binding_id}/events` |
 | 33 | `POST /ingress/v1/feishu/{binding_id}/events` | 协议入口 | `POST /ingress/v1/feishu/{binding_id}/events` |
-| 34 | `POST /v1/config/model-profiles` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/model-profiles` |
-| 35 | `GET /v1/config/model-profiles` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/model-profiles` |
-| 36 | `GET /v1/config/model-profiles/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/model-profiles/{resource_id}` |
-| 37 | `PATCH /v1/config/model-profiles/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/model-profiles/{resource_id}` |
-| 38 | `DELETE /v1/config/model-profiles/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/model-profiles/{resource_id}` |
-| 39 | `POST /v1/config/secrets` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/secrets` |
-| 40 | `GET /v1/config/secrets` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/secrets` |
+| 34 | `POST /v1/config/model-profiles` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/model-profiles` |
+| 35 | `GET /v1/config/model-profiles` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/model-profiles` |
+| 36 | `GET /v1/config/model-profiles/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/model-profiles/{resource_id}` |
+| 37 | `PATCH /v1/config/model-profiles/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/model-profiles/{resource_id}` |
+| 38 | `DELETE /v1/config/model-profiles/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/model-profiles/{resource_id}` |
+| 39 | `POST /v1/config/secrets` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/secrets` |
+| 40 | `GET /v1/config/secrets` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/secrets` |
 
 #### A.1.2 第 41—80 项
 
-| 编号 | 原接口 | 目标域 | 目标接口 |
+| 编号 | 原接口 | 唯一目标域 | 目标接口 |
 | --- | --- | --- | --- |
-| 41 | `GET /v1/config/secrets/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/secrets/{resource_id}` |
-| 42 | `PATCH /v1/config/secrets/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/secrets/{resource_id}` |
-| 43 | `DELETE /v1/config/secrets/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/secrets/{resource_id}` |
-| 44 | `POST /v1/config/environments` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/environments` |
-| 45 | `GET /v1/config/environments` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/environments` |
-| 46 | `GET /v1/config/environments/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/environments/{resource_id}` |
-| 47 | `PATCH /v1/config/environments/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/environments/{resource_id}` |
-| 48 | `DELETE /v1/config/environments/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/environments/{resource_id}` |
-| 49 | `POST /v1/config/cli-bindings` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/cli-bindings` |
-| 50 | `GET /v1/config/cli-bindings` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/cli-bindings` |
-| 51 | `GET /v1/config/cli-bindings/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/cli-bindings/{resource_id}` |
-| 52 | `PATCH /v1/config/cli-bindings/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/cli-bindings/{resource_id}` |
-| 53 | `DELETE /v1/config/cli-bindings/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/cli-bindings/{resource_id}` |
-| 54 | `POST /v1/config/skills` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/skills` |
-| 55 | `GET /v1/config/skills` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/skills` |
-| 56 | `GET /v1/config/skills/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/skills/{resource_id}` |
-| 57 | `PATCH /v1/config/skills/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/skills/{resource_id}` |
-| 58 | `DELETE /v1/config/skills/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/skills/{resource_id}` |
-| 59 | `POST /v1/config/mcp-servers` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/mcp-servers` |
-| 60 | `GET /v1/config/mcp-servers` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/mcp-servers` |
-| 61 | `GET /v1/config/mcp-servers/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}` |
-| 62 | `PATCH /v1/config/mcp-servers/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}` |
-| 63 | `DELETE /v1/config/mcp-servers/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}` |
-| 64 | `POST /v1/config/knowledge-sources` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/knowledge-sources` |
-| 65 | `GET /v1/config/knowledge-sources` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/knowledge-sources` |
-| 66 | `GET /v1/config/knowledge-sources/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/knowledge-sources/{resource_id}` |
-| 67 | `PATCH /v1/config/knowledge-sources/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/knowledge-sources/{resource_id}` |
-| 68 | `DELETE /v1/config/knowledge-sources/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/knowledge-sources/{resource_id}` |
-| 69 | `POST /v1/config/process-tools` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/process-tools` |
-| 70 | `GET /v1/config/process-tools` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/process-tools` |
-| 71 | `GET /v1/config/process-tools/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/process-tools/{resource_id}` |
-| 72 | `PATCH /v1/config/process-tools/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/process-tools/{resource_id}` |
-| 73 | `DELETE /v1/config/process-tools/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/process-tools/{resource_id}` |
-| 74 | `POST /v1/config/agents` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/agents` |
-| 75 | `GET /v1/config/agents` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/agents` |
-| 76 | `GET /v1/config/agents/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/agents/{resource_id}` |
-| 77 | `PATCH /v1/config/agents/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/agents/{resource_id}` |
-| 78 | `DELETE /v1/config/agents/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/agents/{resource_id}` |
-| 79 | `POST /v1/config/channel-bindings` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/channel-bindings` |
-| 80 | `GET /v1/config/channel-bindings` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/channel-bindings` |
+| 41 | `GET /v1/config/secrets/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/secrets/{resource_id}` |
+| 42 | `PATCH /v1/config/secrets/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/secrets/{resource_id}` |
+| 43 | `DELETE /v1/config/secrets/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/secrets/{resource_id}` |
+| 44 | `POST /v1/config/environments` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/environments` |
+| 45 | `GET /v1/config/environments` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/environments` |
+| 46 | `GET /v1/config/environments/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/environments/{resource_id}` |
+| 47 | `PATCH /v1/config/environments/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/environments/{resource_id}` |
+| 48 | `DELETE /v1/config/environments/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/environments/{resource_id}` |
+| 49 | `POST /v1/config/cli-bindings` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/cli-bindings` |
+| 50 | `GET /v1/config/cli-bindings` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/cli-bindings` |
+| 51 | `GET /v1/config/cli-bindings/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/cli-bindings/{resource_id}` |
+| 52 | `PATCH /v1/config/cli-bindings/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/cli-bindings/{resource_id}` |
+| 53 | `DELETE /v1/config/cli-bindings/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/cli-bindings/{resource_id}` |
+| 54 | `POST /v1/config/skills` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/skills` |
+| 55 | `GET /v1/config/skills` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/skills` |
+| 56 | `GET /v1/config/skills/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/skills/{resource_id}` |
+| 57 | `PATCH /v1/config/skills/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/skills/{resource_id}` |
+| 58 | `DELETE /v1/config/skills/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/skills/{resource_id}` |
+| 59 | `POST /v1/config/mcp-servers` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/mcp-servers` |
+| 60 | `GET /v1/config/mcp-servers` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/mcp-servers` |
+| 61 | `GET /v1/config/mcp-servers/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}` |
+| 62 | `PATCH /v1/config/mcp-servers/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}` |
+| 63 | `DELETE /v1/config/mcp-servers/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}` |
+| 64 | `POST /v1/config/knowledge-sources` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/knowledge-sources` |
+| 65 | `GET /v1/config/knowledge-sources` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/knowledge-sources` |
+| 66 | `GET /v1/config/knowledge-sources/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/knowledge-sources/{resource_id}` |
+| 67 | `PATCH /v1/config/knowledge-sources/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/knowledge-sources/{resource_id}` |
+| 68 | `DELETE /v1/config/knowledge-sources/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/knowledge-sources/{resource_id}` |
+| 69 | `POST /v1/config/process-tools` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/process-tools` |
+| 70 | `GET /v1/config/process-tools` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/process-tools` |
+| 71 | `GET /v1/config/process-tools/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/process-tools/{resource_id}` |
+| 72 | `PATCH /v1/config/process-tools/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/process-tools/{resource_id}` |
+| 73 | `DELETE /v1/config/process-tools/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/process-tools/{resource_id}` |
+| 74 | `POST /v1/config/agents` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/agents` |
+| 75 | `GET /v1/config/agents` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/agents` |
+| 76 | `GET /v1/config/agents/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/agents/{resource_id}` |
+| 77 | `PATCH /v1/config/agents/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/agents/{resource_id}` |
+| 78 | `DELETE /v1/config/agents/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/agents/{resource_id}` |
+| 79 | `POST /v1/config/channel-bindings` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/channel-bindings` |
+| 80 | `GET /v1/config/channel-bindings` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/channel-bindings` |
 
 #### A.1.3 第 81—120 项
 
-| 编号 | 原接口 | 目标域 | 目标接口 |
+| 编号 | 原接口 | 唯一目标域 | 目标接口 |
 | --- | --- | --- | --- |
-| 81 | `GET /v1/config/channel-bindings/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}` |
-| 82 | `PATCH /v1/config/channel-bindings/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}` |
-| 83 | `DELETE /v1/config/channel-bindings/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}` |
-| 84 | `POST /v1/config/webhook-endpoints` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/webhook-endpoints` |
-| 85 | `GET /v1/config/webhook-endpoints` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/webhook-endpoints` |
-| 86 | `GET /v1/config/webhook-endpoints/{resource_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/webhook-endpoints/{resource_id}` |
-| 87 | `PATCH /v1/config/webhook-endpoints/{resource_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/webhook-endpoints/{resource_id}` |
-| 88 | `DELETE /v1/config/webhook-endpoints/{resource_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/webhook-endpoints/{resource_id}` |
-| 89 | `GET /v1/config/tenant` | 管理端 | `GET /admin/v1/tenants/{tenant_id}` |
-| 90 | `PATCH /v1/config/tenant` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}` |
-| 91 | `POST /v1/config/validations` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/validations` |
-| 92 | `GET /v1/config/revisions` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/revisions` |
-| 93 | `GET /v1/config/revisions/{revision_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/revisions/{revision_id}` |
-| 94 | `POST /admin/v1/tenants` | 管理端 | `POST /admin/v1/tenants` |
-| 95 | `GET /admin/v1/tenants` | 管理端 | `GET /admin/v1/tenants` |
-| 96 | `GET /admin/v1/tenants/{tenant_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}` |
-| 97 | `PATCH /admin/v1/tenants/{tenant_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}` |
-| 98 | `POST /admin/v1/tenants/{tenant_id}/access-keys` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/access-keys` |
-| 99 | `GET /admin/v1/tenants/{tenant_id}/access-keys` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/access-keys` |
-| 100 | `GET /admin/v1/tenants/{tenant_id}/access-keys/{key_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/access-keys/{key_id}` |
-| 101 | `POST /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/rotations` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/rotations` |
-| 102 | `POST /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/revocations` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/revocations` |
-| 103 | `GET /admin/v1/openapi.json` | 管理端 | `GET /admin/v1/openapi.json` |
-| 104 | `POST /v1/files` | 应用端+管理端 | `POST /v1/files`<br>`POST /admin/v1/tenants/{tenant_id}/files` |
-| 105 | `GET /v1/files` | 应用端+管理端 | `GET /v1/files`<br>`GET /admin/v1/tenants/{tenant_id}/files` |
-| 106 | `GET /v1/files/{file_id}` | 应用端+管理端 | `GET /v1/files/{file_id}`<br>`GET /admin/v1/tenants/{tenant_id}/files/{file_id}` |
-| 107 | `DELETE /v1/files/{file_id}` | 应用端+管理端 | `DELETE /v1/files/{file_id}`<br>`DELETE /admin/v1/tenants/{tenant_id}/files/{file_id}` |
-| 108 | `GET /v1/files/{file_id}/content` | 应用端+管理端 | `GET /v1/files/{file_id}/content`<br>`GET /admin/v1/tenants/{tenant_id}/files/{file_id}/content` |
-| 109 | `GET /v1/runs/{run_id}/model-attempts` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/runs/{run_id}/model-attempts` |
-| 110 | `GET /v1/runs/{run_id}/tool-invocations` | 应用端+管理端 | `GET /v1/runs/{run_id}/tool-invocations`<br>`GET /admin/v1/tenants/{tenant_id}/runs/{run_id}/tool-invocations` |
-| 111 | `GET /v1/tool-invocations/{invocation_id}` | 应用端+管理端 | `GET /v1/tool-invocations/{invocation_id}`<br>`GET /admin/v1/tenants/{tenant_id}/tool-invocations/{invocation_id}` |
-| 112 | `GET /v1/tool-invocations/{invocation_id}/logs` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/tool-invocations/{invocation_id}/logs` |
-| 113 | `GET /v1/workspaces` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/workspaces` |
-| 114 | `GET /v1/workspaces/{workspace_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/workspaces/{workspace_id}` |
-| 115 | `POST /v1/schedules` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/schedules` |
-| 116 | `GET /v1/schedules` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/schedules` |
-| 117 | `GET /v1/schedules/{schedule_id}` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}` |
-| 118 | `PATCH /v1/schedules/{schedule_id}` | 管理端 | `PATCH /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}` |
-| 119 | `DELETE /v1/schedules/{schedule_id}` | 管理端 | `DELETE /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}` |
-| 120 | `POST /v1/schedules/{schedule_id}/triggers` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}/triggers` |
+| 81 | `GET /v1/config/channel-bindings/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}` |
+| 82 | `PATCH /v1/config/channel-bindings/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}` |
+| 83 | `DELETE /v1/config/channel-bindings/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}` |
+| 84 | `POST /v1/config/webhook-endpoints` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/webhook-endpoints` |
+| 85 | `GET /v1/config/webhook-endpoints` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/webhook-endpoints` |
+| 86 | `GET /v1/config/webhook-endpoints/{resource_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/webhook-endpoints/{resource_id}` |
+| 87 | `PATCH /v1/config/webhook-endpoints/{resource_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/webhook-endpoints/{resource_id}` |
+| 88 | `DELETE /v1/config/webhook-endpoints/{resource_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/webhook-endpoints/{resource_id}` |
+| 89 | `GET /v1/config/tenant` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}` |
+| 90 | `PATCH /v1/config/tenant` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}` |
+| 91 | `POST /v1/config/validations` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/validations` |
+| 92 | `GET /v1/config/revisions` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/revisions` |
+| 93 | `GET /v1/config/revisions/{revision_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/revisions/{revision_id}` |
+| 94 | `POST /admin/v1/tenants` | B 端管理 | `POST /admin/v1/tenants` |
+| 95 | `GET /admin/v1/tenants` | B 端管理 | `GET /admin/v1/tenants` |
+| 96 | `GET /admin/v1/tenants/{tenant_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}` |
+| 97 | `PATCH /admin/v1/tenants/{tenant_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}` |
+| 98 | `POST /admin/v1/tenants/{tenant_id}/access-keys` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/access-keys` |
+| 99 | `GET /admin/v1/tenants/{tenant_id}/access-keys` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/access-keys` |
+| 100 | `GET /admin/v1/tenants/{tenant_id}/access-keys/{key_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/access-keys/{key_id}` |
+| 101 | `POST /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/rotations` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/rotations` |
+| 102 | `POST /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/revocations` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/access-keys/{key_id}/revocations` |
+| 103 | `GET /admin/v1/openapi.json` | B 端管理 | `GET /admin/v1/openapi.json` |
+| 104 | `POST /v1/files` | C 端运行 | `POST /v1/files` |
+| 105 | `GET /v1/files` | C 端运行 | `GET /v1/files` |
+| 106 | `GET /v1/files/{file_id}` | C 端运行 | `GET /v1/files/{file_id}` |
+| 107 | `DELETE /v1/files/{file_id}` | C 端运行 | `DELETE /v1/files/{file_id}` |
+| 108 | `GET /v1/files/{file_id}/content` | C 端运行 | `GET /v1/files/{file_id}/content` |
+| 109 | `GET /v1/runs/{run_id}/model-attempts` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/runs/{run_id}/model-attempts` |
+| 110 | `GET /v1/runs/{run_id}/tool-invocations` | C 端运行 | `GET /v1/runs/{run_id}/tool-invocations` |
+| 111 | `GET /v1/tool-invocations/{invocation_id}` | C 端运行 | `GET /v1/tool-invocations/{invocation_id}` |
+| 112 | `GET /v1/tool-invocations/{invocation_id}/logs` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/tool-invocations/{invocation_id}/logs` |
+| 113 | `GET /v1/workspaces` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/workspaces` |
+| 114 | `GET /v1/workspaces/{workspace_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/workspaces/{workspace_id}` |
+| 115 | `POST /v1/schedules` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/schedules` |
+| 116 | `GET /v1/schedules` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/schedules` |
+| 117 | `GET /v1/schedules/{schedule_id}` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}` |
+| 118 | `PATCH /v1/schedules/{schedule_id}` | B 端管理 | `PATCH /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}` |
+| 119 | `DELETE /v1/schedules/{schedule_id}` | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}` |
+| 120 | `POST /v1/schedules/{schedule_id}/triggers` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}/triggers` |
 
 #### A.1.4 第 121—131 项
 
-| 编号 | 原接口 | 目标域 | 目标接口 |
+| 编号 | 原接口 | 唯一目标域 | 目标接口 |
 | --- | --- | --- | --- |
-| 121 | `GET /v1/schedules/{schedule_id}/firings` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}/firings` |
-| 122 | `POST /v1/runs/{run_id}/resolutions` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/runs/{run_id}/resolutions` |
-| 123 | `GET /v1/runs/{run_id}/resolutions` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/runs/{run_id}/resolutions` |
-| 124 | `POST /v1/config/model-profiles/{resource_id}/checks` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/model-profiles/{resource_id}/checks` |
-| 125 | `POST /v1/config/environments/{resource_id}/checks` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/environments/{resource_id}/checks` |
-| 126 | `POST /v1/config/mcp-servers/{resource_id}/checks` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}/checks` |
-| 127 | `POST /v1/config/knowledge-sources/{resource_id}/checks` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/knowledge-sources/{resource_id}/checks` |
-| 128 | `POST /v1/config/channel-bindings/{resource_id}/checks` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}/checks` |
-| 129 | `POST /v1/config/skills/{resource_id}/refreshes` | 管理端 | `POST /admin/v1/tenants/{tenant_id}/skills/{resource_id}/refreshes` |
-| 130 | `GET /v1/config/mcp-servers/{resource_id}/tools` | 管理端 | `GET /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}/tools` |
+| 121 | `GET /v1/schedules/{schedule_id}/firings` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/schedules/{schedule_id}/firings` |
+| 122 | `POST /v1/runs/{run_id}/resolutions` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/runs/{run_id}/resolutions` |
+| 123 | `GET /v1/runs/{run_id}/resolutions` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/runs/{run_id}/resolutions` |
+| 124 | `POST /v1/config/model-profiles/{resource_id}/checks` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/model-profiles/{resource_id}/checks` |
+| 125 | `POST /v1/config/environments/{resource_id}/checks` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/environments/{resource_id}/checks` |
+| 126 | `POST /v1/config/mcp-servers/{resource_id}/checks` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}/checks` |
+| 127 | `POST /v1/config/knowledge-sources/{resource_id}/checks` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/knowledge-sources/{resource_id}/checks` |
+| 128 | `POST /v1/config/channel-bindings/{resource_id}/checks` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}/checks` |
+| 129 | `POST /v1/config/skills/{resource_id}/refreshes` | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/skills/{resource_id}/refreshes` |
+| 130 | `GET /v1/config/mcp-servers/{resource_id}/tools` | B 端管理 | `GET /admin/v1/tenants/{tenant_id}/mcp-servers/{resource_id}/tools` |
 | 131 | `GET /metrics` | 运维/契约 | `GET /metrics` |
 
-### A.2 本设计新增接口
+### A.2 B 端运行观测与处置接口
+
+以下 21 项均为 B 端独立接口，只接受管理员身份；第 7 节定义它们的用途、管理视图和服务边界。C 端没有调用这些接口的资格。
+
+| 方法与路径 | B 端用途 |
+| --- | --- |
+| `GET /admin/v1/tenants/{tenant_id}/conversations` | 项目会话列表，覆盖线上与管理调试，支持 purpose 过滤 |
+| `GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}` | 查看项目会话、来源与归属摘要 |
+| `GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/messages` | 排查已提交完整消息 |
+| `GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/snapshot` | 获取管理观测快照 |
+| `GET /admin/v1/tenants/{tenant_id}/runs` | 项目任务列表，支持 purpose 过滤 |
+| `GET /admin/v1/tenants/{tenant_id}/runs/{run_id}` | 任务状态、发起来源和诊断摘要 |
+| `POST /admin/v1/tenants/{tenant_id}/runs/{run_id}/cancellations` | 登记管理取消意图并审计发起管理员 |
+| `GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/events` | 补取管理观测的持久事件 |
+| `GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/events/stream` | 订阅项目会话事件，独立管理鉴权 |
+| `GET /admin/v1/tenants/{tenant_id}/artifacts` | 项目产物列表 |
+| `GET /admin/v1/tenants/{tenant_id}/artifacts/{artifact_id}` | 产物元数据与关联任务 |
+| `GET /admin/v1/tenants/{tenant_id}/artifacts/{artifact_id}/content` | 鉴权下载产物，支持 Range/ETag |
+| `GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/compactions` | 查看压缩检查点列表 |
+| `GET /admin/v1/tenants/{tenant_id}/conversations/{conversation_id}/compactions/{compaction_id}` | 查看压缩摘要与覆盖范围 |
+| `GET /admin/v1/tenants/{tenant_id}/operations/{operation_id}` | 查看所有管理可见 Operation 类型 |
+| `POST /admin/v1/tenants/{tenant_id}/operations/{operation_id}/cancellations` | 取消可取消操作，校验 kind 与状态 |
+| `GET /admin/v1/tenants/{tenant_id}/files` | 观测项目输入文件，支持 purpose 过滤 |
+| `GET /admin/v1/tenants/{tenant_id}/files/{file_id}` | 查看文件元数据与归属 |
+| `GET /admin/v1/tenants/{tenant_id}/files/{file_id}/content` | 管理鉴权下载输入文件；不改变归属 |
+| `GET /admin/v1/tenants/{tenant_id}/runs/{run_id}/tool-invocations` | 任务工具执行摘要列表 |
+| `GET /admin/v1/tenants/{tenant_id}/tool-invocations/{invocation_id}` | 工具执行摘要与目标关系 |
+
+### A.3 公共模型、管理调试与 Web 新接口
 
 | 域 | 方法与路径 | 作用 |
 | --- | --- | --- |
-| 核心管理 | `GET /admin/v1/info` | 核心版本、已启用执行模式与管理能力 |
-| 核心管理 | `GET /admin/v1/model-profiles` | 公共模型列表，沿用配置版本与适用幂等协议 |
-| 核心管理 | `POST /admin/v1/model-profiles` | 公共模型创建，沿用配置版本与适用幂等协议 |
-| 核心管理 | `GET /admin/v1/model-profiles/{resource_id}` | 公共模型详情，沿用配置版本与适用幂等协议 |
-| 核心管理 | `PATCH /admin/v1/model-profiles/{resource_id}` | 公共模型修改，沿用配置版本与适用幂等协议 |
-| 核心管理 | `DELETE /admin/v1/model-profiles/{resource_id}` | 公共模型退役，沿用配置版本与适用幂等协议 |
-| 核心管理 | `GET /admin/v1/secrets` | 平台模型秘密列表，沿用配置版本与适用幂等协议 |
-| 核心管理 | `POST /admin/v1/secrets` | 平台模型秘密创建，沿用配置版本与适用幂等协议 |
-| 核心管理 | `GET /admin/v1/secrets/{resource_id}` | 平台模型秘密详情，沿用配置版本与适用幂等协议 |
-| 核心管理 | `PATCH /admin/v1/secrets/{resource_id}` | 平台模型秘密修改，沿用配置版本与适用幂等协议 |
-| 核心管理 | `DELETE /admin/v1/secrets/{resource_id}` | 平台模型秘密退役，沿用配置版本与适用幂等协议 |
-| 核心管理 | `GET /admin/v1/tenants/{tenant_id}/available-models` | 项目可选公共/自建模型目录，带 scope |
-| 核心管理 | `POST /admin/v1/tenants/{tenant_id}/available-models/{scope}/{model_id}/checks` | 在项目上下文检查模型引用，返回项目 Operation |
-| 核心管理 | `POST /admin/v1/tenants/{tenant_id}/debug/conversations` | 创建管理专用调试会话 |
+| B 端管理 | `GET /admin/v1/info` | 核心版本、已启用执行模式与管理能力 |
+| B 端管理 | `GET /admin/v1/model-profiles` | 公共模型列表，沿用配置版本与适用幂等协议 |
+| B 端管理 | `POST /admin/v1/model-profiles` | 公共模型创建，沿用配置版本与适用幂等协议 |
+| B 端管理 | `GET /admin/v1/model-profiles/{resource_id}` | 公共模型详情，沿用配置版本与适用幂等协议 |
+| B 端管理 | `PATCH /admin/v1/model-profiles/{resource_id}` | 公共模型修改，沿用配置版本与适用幂等协议 |
+| B 端管理 | `DELETE /admin/v1/model-profiles/{resource_id}` | 公共模型退役，沿用配置版本与适用幂等协议 |
+| B 端管理 | `GET /admin/v1/secrets` | 平台模型秘密列表，沿用配置版本与适用幂等协议 |
+| B 端管理 | `POST /admin/v1/secrets` | 平台模型秘密创建，沿用配置版本与适用幂等协议 |
+| B 端管理 | `GET /admin/v1/secrets/{resource_id}` | 平台模型秘密详情，沿用配置版本与适用幂等协议 |
+| B 端管理 | `PATCH /admin/v1/secrets/{resource_id}` | 平台模型秘密修改，沿用配置版本与适用幂等协议 |
+| B 端管理 | `DELETE /admin/v1/secrets/{resource_id}` | 平台模型秘密退役，沿用配置版本与适用幂等协议 |
+| B 端管理 | `GET /admin/v1/tenants/{tenant_id}/available-models` | 项目可选公共/自建模型目录，带 scope |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/available-models/{scope}/{model_id}/checks` | 在项目上下文检查模型引用，返回项目 Operation |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/debug/conversations` | 创建管理专用调试会话 |
 | Web 自有 | `POST /console/session` | 管理员登录，设置会话 Cookie |
 | Web 自有 | `GET /console/session` | 会话/到期时间/CSRF Token |
 | Web 自有 | `DELETE /console/session` | 注销会话 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/debug/conversations/{conversation_id}/runs` | 向管理调试会话提交输入，禁止线上会话目标 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/debug/files` | 向指定管理调试会话上传输入文件 |
+| B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/debug/files/{file_id}` | 按引用约束删除管理调试输入文件 |
 
 <!-- ROUTE-MAP:END -->

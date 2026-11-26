@@ -4566,7 +4566,7 @@ confirm_result 条件必填 result；terminate/authorize_retry 不用提供伪�
 
 ### 20.3 应用与管理分离的最新设计
 
-用户已确认：C 端应用接口与 B 端管理接口完全区分；后台统一管理员可管理全部项目，不实现细粒度管理权限；合并旧 T/P，应用身份保留项目、调用主体、可选最终用户及 Agent 范围，移除凭证 `allowed_binding_ids`。Binding 本身及 `binding_id` 继续用于渠道配置、路由与上下文归属。核心保持一个 Go 进程，管理 Web 独立进程。
+用户已确认：C 端应用接口与 B 端管理接口完全区分；后台统一管理员可管理全部项目，不实现细粒度管理权限；合并旧 T/P，应用身份保留项目、调用主体、可选最终用户及 Agent 范围，移除凭证 `allowed_binding_ids`。Binding 本身及 `binding_id` 继续用于渠道配置、路由与上下文归属。核心保持一个 Go 进程，管理 Web 独立进程。 用户进一步确认 B/C 接口完全隔离，同时 B 端可以查看线上会话/任务并进行运维处置。两个端分别维护路由、鉴权、handler、Schema 与 OpenAPI；取消全量运行接口镜像，B 端独立定义运行观测/处置接口，调试写入只接受自己的 debug 会话和文件。
 
 具体资源可见性、简单管理登录、公共模型、项目调试、旧 Key/历史资源迁移和 131 项接口映射见[本地设计评审稿](superpowers/specs/2026-11-26-runtime-admin-boundary-design.md)及[飞书设计文档](https://insi-way.feishu.cn/docx/HAgZdAc5soaflqxQ33xc16prnmh)。这些具体方案处于设计评审阶段；旧服务与本文代码事实尚未迁移，不能将目标路径视为已经可用。
 
