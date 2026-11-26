@@ -21,17 +21,19 @@ import (
 
 type FeishuConnectionOptions struct{ PollInterval, LeaseDuration time.Duration }
 type FeishuConnections struct {
-	store   *storemysql.Store
-	cfg     *config.Config
-	secrets core.SecretResolver
-	options FeishuConnectionOptions
-	owner   string
-	ctx     context.Context
-	cancel  context.CancelFunc
-	done    chan struct{}
-	mu      sync.Mutex
-	started bool
-	once    sync.Once
+	// Reserve pool headroom for nested snapshot/queue queries and heartbeats.
+	eventSlots chan struct{}
+	store      *storemysql.Store
+	cfg        *config.Config
+	secrets    core.SecretResolver
+	options    FeishuConnectionOptions
+	owner      string
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan struct{}
+	mu         sync.Mutex
+	started    bool
+	once       sync.Once
 }
 type socketDesired struct {
 	tenant                       config.Tenant
@@ -54,7 +56,7 @@ func NewFeishuConnections(store *storemysql.Store, cfg *config.Config, secrets c
 		o.LeaseDuration = 15 * time.Second
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &FeishuConnections{store: store, cfg: cfg, secrets: secrets, options: o, owner: core.NewID("feishu_owner"), ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	return &FeishuConnections{eventSlots: make(chan struct{}, 4), store: store, cfg: cfg, secrets: secrets, options: o, owner: core.NewID("feishu_owner"), ctx: ctx, cancel: cancel, done: make(chan struct{})}
 }
 func (m *FeishuConnections) Start(parent context.Context) {
 	m.mu.Lock()
@@ -223,12 +225,28 @@ func (m *FeishuConnections) serve(ctx context.Context, r *socketRunning) {
 	}
 	handler := dispatcher.NewEventDispatcher("", "")
 	handler.Config.Logger = quietFeishuLogger{}
+	// The SDK dispatches every event concurrently. Wait outside SQL so one App
+	// never fills the pool with transactions blocked on its own lease row. Acquire
+	// the app slot before the manager slot so a hot App cannot occupy global slots.
+	appEvents := make(chan struct{}, 1)
 	handler.OnP2MessageReceiveV1(func(_ context.Context, event *larkim.P2MessageReceiveV1) error {
 		call, done := context.WithTimeout(ctx, 3*time.Second)
 		defer done()
 		if event.EventReq == nil {
 			return core.Invalid("INVALID_CHANNEL_INPUT", "socket event body is missing")
 		}
+		select {
+		case appEvents <- struct{}{}:
+		case <-call.Done():
+			return call.Err()
+		}
+		defer func() { <-appEvents }()
+		select {
+		case m.eventSlots <- struct{}{}:
+		case <-call.Done():
+			return call.Err()
+		}
+		defer func() { <-m.eventSlots }()
 		return m.store.WithFeishuConnectionLease(call, r.lease, func() error { return m.acceptSocket(call, r.desired, botID, event.EventReq.Body) })
 	})
 	client := larkws.NewClient(f.AppID, r.desired.credential, larkws.WithDomain(f.APIBase), larkws.WithEventHandler(handler), larkws.WithLogger(quietFeishuLogger{}), larkws.WithHttpClient(&http.Client{Timeout: 10 * time.Second}), larkws.WithOnReady(func() { status("connected", "") }), larkws.WithOnReconnecting(func() { status("reconnecting", "") }), larkws.WithOnReconnected(func() { status("connected", "") }), larkws.WithOnError(func(error) { status("error", "CONNECTION_FAILED") }), larkws.WithOnDisconnected(func() {

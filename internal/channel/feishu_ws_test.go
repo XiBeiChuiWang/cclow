@@ -26,16 +26,23 @@ type wsGateway struct {
 	mu       sync.Mutex
 	conns    []*websocket.Conn
 	count    atomic.Int64
+	apps     sync.Map
 }
 
 func socketGateway(t *testing.T) *wsGateway {
 	t.Helper()
-	g := &wsGateway{accepted: make(chan *websocket.Conn, 12), ack: make(chan larkws.Frame, 16)}
+	g := &wsGateway{accepted: make(chan *websocket.Conn, 64), ack: make(chan larkws.Frame, 256)}
 	upgrader := websocket.Upgrader{}
 	g.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/callback/ws/endpoint":
-			json.NewEncoder(w).Encode(larkws.EndpointResp{Code: 0, Data: &larkws.Endpoint{Url: "ws" + strings.TrimPrefix(g.server.URL, "http") + "/socket?device_id=device&service_id=1", ClientConfig: &larkws.ClientConfig{ReconnectCount: -1, ReconnectInterval: 0, ReconnectNonce: 0, PingInterval: 3600}}})
+			var request larkws.BootstrapRequest
+			if e := json.NewDecoder(r.Body).Decode(&request); e != nil {
+				t.Error(e)
+				w.WriteHeader(400)
+				return
+			}
+			json.NewEncoder(w).Encode(larkws.EndpointResp{Code: 0, Data: &larkws.Endpoint{Url: "ws" + strings.TrimPrefix(g.server.URL, "http") + "/socket?device_id=device&service_id=1&app_id=" + request.AppID, ClientConfig: &larkws.ClientConfig{ReconnectCount: -1, ReconnectInterval: 0, ReconnectNonce: 0, PingInterval: 3600}}})
 		case "/open-apis/auth/v3/tenant_access_token/internal":
 			fmt.Fprint(w, `{"code":0,"tenant_access_token":"fixture-tenant-token","expire":7200}`)
 		case "/open-apis/bot/v3/info":
@@ -52,6 +59,7 @@ func socketGateway(t *testing.T) *wsGateway {
 			g.conns = append(g.conns, c)
 			g.mu.Unlock()
 			g.count.Add(1)
+			g.apps.Store(c, r.URL.Query().Get("app_id"))
 			g.accepted <- c
 			for {
 				_, raw, e := c.ReadMessage()
@@ -90,22 +98,27 @@ func (g *wsGateway) connection(t *testing.T) *websocket.Conn {
 		return nil
 	}
 }
-func (g *wsGateway) send(t *testing.T, c *websocket.Conn, eventID, messageID string) {
+func (g *wsGateway) write(t *testing.T, c *websocket.Conn, eventID, messageID string) {
 	t.Helper()
-	raw := []byte(fmt.Sprintf(`{"schema":"2.0","header":{"event_id":%q,"event_type":"im.message.receive_v1","app_id":"fixture-app"},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":"person"}},"message":{"message_id":%q,"chat_id":"chat","chat_type":"group","message_type":"text","mentions":[{"key":"@_user_1","id":{"open_id":"bot-discovered"}}],"content":"{\"text\":\"@_user_1 hello\"}"}}}`, eventID, messageID))
+	appID, _ := g.apps.Load(c)
+	raw := []byte(fmt.Sprintf(`{"schema":"2.0","header":{"event_id":%q,"event_type":"im.message.receive_v1","app_id":%q},"event":{"sender":{"sender_type":"user","sender_id":{"open_id":"person"}},"message":{"message_id":%q,"chat_id":"chat","chat_type":"group","message_type":"text","mentions":[{"key":"@_user_1","id":{"open_id":"bot-discovered"}}],"content":"{\"text\":\"@_user_1 hello\"}"}}}`, eventID, appID, messageID))
 	frame := larkws.Frame{SeqID: 1, Method: int32(larkws.FrameTypeData), Service: 1, Headers: []larkws.Header{{Key: "type", Value: "event"}, {Key: "message_id", Value: eventID}, {Key: "sum", Value: "1"}, {Key: "seq", Value: "0"}}, Payload: raw}
 	b, e := frame.Marshal()
 	if e != nil {
 		t.Fatal(e)
 	}
-	started := time.Now()
 	if e = c.WriteMessage(websocket.BinaryMessage, b); e != nil {
 		t.Fatal(e)
 	}
+}
+func (g *wsGateway) send(t *testing.T, c *websocket.Conn, eventID, messageID string) {
+	t.Helper()
+	started := time.Now()
+	g.write(t, c, eventID, messageID)
 	select {
 	case ack := <-g.ack:
 		var response larkws.Response
-		if e = json.Unmarshal(ack.Payload, &response); e != nil || response.StatusCode != 200 {
+		if e := json.Unmarshal(ack.Payload, &response); e != nil || response.StatusCode != 200 {
 			t.Fatal(string(ack.Payload), e)
 		}
 		if time.Since(started) > 3*time.Second {
@@ -221,5 +234,174 @@ func TestFeishuConnectionsProtocolDedupReconnectLiveDisableAndShutdown(t *testin
 	closed.Close(t.Context())
 	if g.count.Load() != before {
 		t.Fatal("legacy webhook opened socket")
+	}
+}
+
+func TestFeishuConnectionsConcurrentBurstDoesNotExhaustDBPool(t *testing.T) {
+	t.Setenv("SOCKET_SECRET", "fixture-secret")
+	gateway := socketGateway(t)
+	cfg := socketConfig(t, gateway.server.URL)
+	store, e := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer store.Close()
+	if e = store.Migrate(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	var burst atomic.Bool
+	var firstSnapshot sync.Once
+	live := *cfg
+	live.Source = func() (*config.Config, error) {
+		if burst.Load() {
+			// Managed snapshot work needs another pool connection. Its short latency
+			// lets the SDK deliver the entire burst before the first nested query.
+			firstSnapshot.Do(func() { time.Sleep(75 * time.Millisecond) })
+			query, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if _, e := store.ListResources(query, "a"); e != nil {
+				return nil, e
+			}
+		}
+		return cfg, nil
+	}
+	manager := NewFeishuConnections(store, &live, nil, FeishuConnectionOptions{PollInterval: time.Second})
+	manager.Start(t.Context())
+	defer func() {
+		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if e := manager.Close(shutdown); e != nil {
+			t.Error("shutdown hung after burst", e)
+		}
+	}()
+	connection := gateway.connection(t)
+	burst.Store(true)
+	started := time.Now()
+	const distinct = 40
+	for i := 0; i < distinct; i++ {
+		gateway.write(t, connection, fmt.Sprintf("burst-event-%d", i), fmt.Sprintf("burst-message-%d", i))
+	}
+	gateway.write(t, connection, "duplicate-envelope-1", "burst-message-0")
+	gateway.write(t, connection, "duplicate-envelope-2", "burst-message-0")
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	for i := 0; i < distinct+2; i++ {
+		select {
+		case ack := <-gateway.ack:
+			var response larkws.Response
+			if e := json.Unmarshal(ack.Payload, &response); e != nil || response.StatusCode != 200 {
+				t.Fatalf("burst ack %d was not successful: code=%d error=%v", i, response.StatusCode, e)
+			}
+		case <-deadline.C:
+			t.Fatalf("only %d/%d acknowledgments completed under 3 seconds", i, distinct+2)
+		}
+	}
+	t.Logf("acknowledged %d same-App frames in %s", distinct+2, time.Since(started))
+	if elapsed := time.Since(started); elapsed >= 3*time.Second {
+		t.Fatal("burst acknowledgments exceeded three seconds", elapsed)
+	}
+	runs, e := store.ListRuns(t.Context(), "a", core.ListOptions{Limit: 100})
+	if e != nil || len(runs.Items) != distinct {
+		t.Fatalf("expected %d distinct queued runs, got %d: %v", distinct, len(runs.Items), e)
+	}
+	counts := map[string]int{}
+	for _, run := range runs.Items {
+		counts[run.SourceRequestID]++
+		if run.Status != "queued" {
+			t.Fatal("business execution should not be part of socket acknowledgment")
+		}
+	}
+	for id, count := range counts {
+		if count != 1 {
+			t.Fatalf("source %s queued %d times", id, count)
+		}
+	}
+	// Canceling the owner while another burst is waiting must drain promptly.
+	for i := 0; i < distinct; i++ {
+		gateway.write(t, connection, fmt.Sprintf("cancel-event-%d", i), fmt.Sprintf("cancel-message-%d", i))
+	}
+	shutdown, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if e = manager.Close(shutdown); e != nil {
+		t.Fatal("canceled burst did not join", e)
+	}
+}
+
+func TestFeishuConnectionsManyAppsRetainDBPoolHeadroom(t *testing.T) {
+	t.Setenv("SOCKET_SECRET", "fixture-secret")
+	gateway := socketGateway(t)
+	cfg := socketConfig(t, gateway.server.URL)
+	const apps = 40
+	initial := cfg.Tenants[0].Bindings[0]
+	cfg.Tenants[0].Bindings = nil
+	for i := 0; i < apps; i++ {
+		b := initial
+		f := *initial.Feishu
+		b.ID = fmt.Sprintf("bot-%d", i)
+		f.AppID = fmt.Sprintf("app-%d", i)
+		f.BotOpenID = "bot-discovered"
+		b.Feishu = &f
+		cfg.Tenants[0].Bindings = append(cfg.Tenants[0].Bindings, b)
+	}
+	store, e := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer store.Close()
+	if e = store.Migrate(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	var burst atomic.Bool
+	var firstSnapshot sync.Once
+	live := *cfg
+	live.Source = func() (*config.Config, error) {
+		if burst.Load() {
+			firstSnapshot.Do(func() { time.Sleep(75 * time.Millisecond) })
+			query, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if _, e := store.ListResources(query, "a"); e != nil {
+				return nil, e
+			}
+		}
+		return cfg, nil
+	}
+	manager := NewFeishuConnections(store, &live, nil, FeishuConnectionOptions{PollInterval: time.Second})
+	manager.Start(t.Context())
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if e := manager.Close(ctx); e != nil {
+			t.Error(e)
+		}
+	}()
+	connections := make([]*websocket.Conn, apps)
+	for i := range connections {
+		connections[i] = gateway.connection(t)
+	}
+	burst.Store(true)
+	started := time.Now()
+	for i, c := range connections {
+		gateway.write(t, c, fmt.Sprintf("multiapp-event-%d", i), fmt.Sprintf("multiapp-message-%d", i))
+	}
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	for i := 0; i < apps; i++ {
+		select {
+		case ack := <-gateway.ack:
+			var response larkws.Response
+			if e := json.Unmarshal(ack.Payload, &response); e != nil || response.StatusCode != 200 {
+				t.Fatalf("multi-app ack %d failed: code=%d error=%v", i, response.StatusCode, e)
+			}
+		case <-deadline.C:
+			t.Fatalf("only %d/%d multi-app acks completed under 3 seconds", i, apps)
+		}
+	}
+	t.Logf("acknowledged %d Apps in %s", apps, time.Since(started))
+	if time.Since(started) >= 3*time.Second {
+		t.Fatal("multi-app queue acceptance exceeded three seconds")
+	}
+	runs, e := store.ListRuns(t.Context(), "a", core.ListOptions{Limit: 100})
+	if e != nil || len(runs.Items) != apps {
+		t.Fatalf("expected %d queued runs, got %d: %v", apps, len(runs.Items), e)
 	}
 }

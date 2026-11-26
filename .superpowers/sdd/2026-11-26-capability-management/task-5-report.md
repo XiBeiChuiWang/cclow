@@ -48,3 +48,17 @@ All four packages pass (task-5-final-green-v2.log). Actual protocol fixture cove
 ## Operational limits
 
 A partitioned process may retain its physical socket until SDK cancellation/heartbeat, but expired ownership cannot enqueue after a new epoch; lease fencing is the authority. Configuration polling means changes converge within the poll plus current short control I/O. Raw SDK logs remain disabled to avoid exposing tokens/URLs/payloads; UI receives fixed error codes and timestamps. SDK reconnect policy follows the official server-provided policy; the manager restarts terminal failures on subsequent polls.
+
+## Review follow-up — event burst admission (P2 issue 7)
+
+Confirmed the SDK launches a goroutine for each frame. Previously every callback opened a fenced transaction before waiting on the App row, allowing a 32-connection pool to fill with a holder plus blocked waiters while the holder needed another connection for managed configuration/queue work.
+
+Added context-aware admission before `WithFeishuConnectionLease`/BeginTx: one in-flight callback per App and four in-flight callbacks across the connection manager. App admission precedes global admission, so a single App's queued frames cannot occupy global permits. Waiters consume no database connection, cancellation releases admission, and SQL fencing/message idempotency remain unchanged. Existing pool headroom remains available for nested configuration/queue queries and heartbeat/status work.
+
+RED: `task-5-pool-red.log`, then fail-proof run `task-5-pool-red-final.log` with both gates removed: `TestFeishuConnectionsConcurrentBurstDoesNotExhaustDBPool` and `TestFeishuConnectionsManyAppsRetainDBPoolHeadroom` each receive first ACK code500. Both use the real official SDK binary WebSocket gateway and real private MySQL, with a managed configuration source that requires an additional DB connection. The source's first short snapshot pause lets the protocol burst fully arrive, reproducing the pool starvation deterministically.
+
+GREEN after restoring gates:
+
+`python3 data/runtime-admin-implementation-2026-11-26/with-mysql.py go test -race ./internal/channel ./internal/config ./internal/store/mysql ./internal/httpapi -run 'TestFeishuConnections|TestFeishuConnectionLease|TestFeishuConnectionStatus|TestFeishuWebsocket|TestFeishuChallenge' -count=1 -v`
+
+Final `task-5-pool-final-race.log`: all four packages pass. Same-App burst: 40 distinct messages plus two duplicate envelopes ACK successfully in **1.425702375 seconds**, exactly 40 queued runs and one run per message. Distinct-App burst: 40 concurrent Apps ACK successfully in **733.747375 milliseconds**, exactly 40 queued runs. Every ACK must complete within three seconds. A second queued burst cancels and joins without hanging; existing duplicate/reconnect/config-change/disable/credential-rotation/shutdown, durable lease fencing and admin/webhook tests remain GREEN. Only WS implementation/test and this report changed in the follow-up; no store, route or host changes were needed.
