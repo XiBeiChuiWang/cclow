@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Api, errorText } from "./api";
+import { Api, ApiError, errorText } from "./api";
 import { parseSSE } from "./sse";
 import type { Message, Run, Snapshot } from "./types";
 
@@ -71,6 +71,7 @@ export function useConversation(api: Api, id: string) {
     setRuns([]);
     setDrafts([]);
     setError("");
+    setStream("");
     setBlocked(false);
     setLoading(!!id);
     if (!id) return () => controller.abort();
@@ -141,21 +142,24 @@ export function useConversation(api: Api, id: string) {
     void (async () => {
       let retry = 0;
       while (alive()) {
+        let connectedAt: number | undefined;
         try {
           const cursor = await refresh(true);
           if (!alive()) break;
           const response = await api.response(
             `/v1/conversations/${id}/events/stream`,
-            { signal, headers: cursor ? { "Last-Event-ID": cursor } : {} },
+            { signal, headers: { Accept: "text/event-stream", ...(cursor ? { "Last-Event-ID": cursor } : {}) } },
           );
           if (
             !response.body ||
             !response.headers.get("Content-Type")?.includes("text/event-stream")
-          )
+          ) {
+            await response.body?.cancel().catch(() => {});
             throw new Error("服务未返回事件流");
+          }
+          connectedAt = Date.now();
           setStream("已连接");
           setError("");
-          retry = 0;
           await parseSSE(response.body, (event) => {
             if (!alive()) return;
             const data = JSON.parse(event.data);
@@ -190,8 +194,17 @@ export function useConversation(api: Api, id: string) {
           if (alive()) throw new Error("连接已断开");
         } catch (e) {
           if (!alive()) break;
-          setStream("正在重连");
           setLoading(false);
+          if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status)) {
+            setStream("连接已停止");
+            setError(errorText(e));
+            break;
+          }
+          // HTTP 200 alone is not a healthy connection: proxies can accept and
+          // immediately close streams. Reset backoff only after a stable stream.
+          if (connectedAt !== undefined && Date.now() - connectedAt >= 10_000)
+            retry = 0;
+          setStream("正在重连");
           if (++retry >= 3)
             setError(`实时连接暂不可用：${errorText(e)}。正在自动重连。`);
           await wait(Math.min(1000 * 2 ** Math.min(retry - 1, 4), 10000));
