@@ -4,6 +4,8 @@
 
 本文是 cclow 标准接口完整说明的评审版，面向平台开发者、上游 AI 应用接入方和后台实现者。依据 2026-11-26 的实际代码、OpenAPI 与路由编写，代码基线 520e7bb；不把原型中出现的能力视为已实现接口。
 
+**最新设计方向（2026-11-26）。** 后续已确认应用运行与后台管理分离：`/v1/*` 仅供应用运行，`/admin/v1/*` 由统一管理员管理全部项目；合并原 T/P，移除凭证 `allowed_binding_ids`，保留 Binding 的渠道与路由作用。详见[分离设计评审稿](superpowers/specs/2026-11-26-runtime-admin-boundary-design.md)与[飞书设计文档](https://insi-way.feishu.cn/docx/HAgZdAc5soaflqxQ33xc16prnmh)。该设计尚未实施，本文各接口仍是旧代码基线的事实说明。
+
 当前共有 85 个业务路径、131 个 HTTP method/path 操作，字段字典覆盖 OpenAPI 的 76 个命名类型及其内嵌字段。静态首页/资源、CORS OPTIONS 预检不计入这 131 项。外部输出 Webhook、飞书回调、CLI、MCP、知识检索及模型适配协议另设章节说明。本文不逐一列举 Go 内部函数。
 
 建议先看第 2、3、6、7、10、12、15 章，理解组织关系、标准协议、任务、事件、渠道、配置和调度，再按需要查接口与第 19 章字段字典。第 20 章列出已发现的契约差异和建议评审决策。本轮只整理文档，不因文档评审修改代码行为。
@@ -4546,6 +4548,8 @@ confirm_result 条件必填 result；terminate/authorize_retry 不用提供伪�
 
 ### 20.2 已确认的评审结论与修正方向
 
+**后续变更。** 本节保留先前评审记录；其中 A/T/P 三种用途及凭证 `allowed_binding_ids` 已被第 20.3 节的新方向替代，尚未修改运行代码。
+
 2026-11-26 评审已确认前四项；勾选表示设计决策通过，不表示待落地能力已经实现。本文前面各章仍描述代码基线 520e7bb 的实际契约。第五项的平台公共模型接口、新后台真实调试及扩展边界继续单独评审。
 
 **组织关系。** 保留项目=租户；同一业务的网页与飞书可以作为同项目的不同 Binding，复用 Agent、模型配置和工具配置。Conversation 固定项目、Binding 和 Agent；不同入口不自动接续上下文。模型归属已选定平台公共模型+项目自建模型，公共模型接口与引用方式尚待落地。
@@ -4559,6 +4563,12 @@ confirm_result 条件必填 result；terminate/authorize_retry 不用提供伪�
 **配置修改。** 保留现有资源路径、POST/GET/PATCH/DELETE、JSON Merge Patch、ETag/If-Match 与 Idempotency-Key。过期版本返回 412，接入方重新读取并核对修改，不自动覆盖；同一操作重试保留原 Key、请求内容及条件头，修改内容后重新提交使用新 Key。同会话已提交任务保留提交时的配置快照；配置退役检查有效依赖并保留历史。
 
 **正式接入前的契约修正。** 手动计划触发统一为 POST /v1/schedules/{id}/triggers，firings 只查询记录；创建与轮换拆分请求 Schema 并补齐实际必填条件；Key 列表实现真实分页；当前配置校验按只读检查语义，不强制 Idempotency-Key；Key 撤销补齐完整幂等重放。补齐条件读取、Last-Event-ID、文件列表过滤、跨域 Range 下载与 Operation 类型相关目标/结果声明。统一 MCP 工具选择的缺省、null、空数组语义与 Schema，local 环境检查准确报告 driver 和非隔离事实。修正须同步代码、OpenAPI、示例和行为契约验收，当前均作为待实现项跟踪。
+
+### 20.3 应用与管理分离的最新设计
+
+用户已确认：C 端应用接口与 B 端管理接口完全区分；后台统一管理员可管理全部项目，不实现细粒度管理权限；合并旧 T/P，应用身份保留项目、调用主体、可选最终用户及 Agent 范围，移除凭证 `allowed_binding_ids`。Binding 本身及 `binding_id` 继续用于渠道配置、路由与上下文归属。核心保持一个 Go 进程，管理 Web 独立进程。
+
+具体资源可见性、简单管理登录、公共模型、项目调试、旧 Key/历史资源迁移和 131 项接口映射见[本地设计评审稿](superpowers/specs/2026-11-26-runtime-admin-boundary-design.md)及[飞书设计文档](https://insi-way.feishu.cn/docx/HAgZdAc5soaflqxQ33xc16prnmh)。这些具体方案处于设计评审阶段；旧服务与本文代码事实尚未迁移，不能将目标路径视为已经可用。
 
 ## 21. 完整接口索引与来源
 

@@ -39,7 +39,9 @@ SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conv
 
 对外标准接入采用 **HTTP API + SSE**，暂不开放应用 WebSocket。上游接入流程、curl 示例、事件格式、续传与错误处理见 [HTTP/SSE 接入指南](docs/http-sse-integration.md)。
 
-需要评审完整对外契约时，阅读 [标准接口完整说明（评审版）](docs/api-reference-review.md) 或 [飞书评审文档](https://insi-way.feishu.cn/docx/EwEJdW0R5oa2jmxk8OIcDZZsnog)：逐项覆盖 131 个 HTTP 操作、76 个命名类型、渠道/扩展协议，并单列当前实现与 OpenAPI 的待统一差异。已确认的评审结论记录在第 20.2 节。
+需要评审完整对外契约时，阅读 [标准接口完整说明（评审版）](docs/api-reference-review.md) 或 [飞书评审文档](https://insi-way.feishu.cn/docx/EwEJdW0R5oa2jmxk8OIcDZZsnog)：逐项覆盖 131 个 HTTP 操作、76 个命名类型、渠道/扩展协议，并单列当前实现与 OpenAPI 的待统一差异。先前评审结论在第 20.2 节；后续简化方向见第 20.3 节。
+
+最新目标为[应用运行与后台管理分离设计](docs/superpowers/specs/2026-11-26-runtime-admin-boundary-design.md)（[飞书设计评审稿](https://insi-way.feishu.cn/docx/HAgZdAc5soaflqxQ33xc16prnmh)）：应用/管理契约独立、统一管理员、凭证移除 Binding 范围，并覆盖公共模型、真实调试与独立 Web 进程。当前仅为设计，以下部署方式仍描述现有实现。
 
 ## Web 聊天与配置中心
 
