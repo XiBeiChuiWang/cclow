@@ -12,7 +12,7 @@ Implementation commit: `775a0a0`.
 - `core.SkillSource.Provenance` contains source kind, canonical GitHub repository, requested ref, resolved commit, selected package path, content version and import job ID. It never contains a credential or server staging path.
 - `internal/skills/registry.go`: imported content drift is rejected before preparing future Run snapshots; aliasing remains independent of original content identity. Previously admitted Run packages retain their original content-addressed snapshots.
 - `internal/httpapi/skill_imports.go`: separately registered administrator-only import/create/apply/restoration routes with Problem JSON, Idempotency-Key, management-job Location, resource Location and ETag. Root has wired the route registration.
-- Seventeen new top-level tests cover protocol, safety and lifecycle behavior. Contract: `data/capability-management-2026-11-26/skill-contracts.md`.
+- Nineteen new top-level tests cover protocol, safety and lifecycle behavior. Contract: `data/capability-management-2026-11-26/skill-contracts.md`.
 
 ## RED evidence
 
@@ -45,3 +45,7 @@ All database integration tests use `testutil.MySQLDSN` task-owned schemas and te
 ## Host integration correction
 
 Root's actual Host acceptance exposed a trusted deployment root alias issue: macOS `/var` resolves to `/private/var`, so the existing managed-path comparison rejected legitimate imports. RED: `TestSkillImportTrustedDataRootSymlinkSupportsApplyUpdateRestore` with an explicit configured root symlink (`task-2-dataroot-red.log`). Fixed only trusted data-root canonicalization in `Manager.ManagedPath` and import storage helpers; managed child symlinks remain rejected. All Skill control integration tests pass in `task-2-dataroot-green.log`; actual `TestHostRunsManagementJobs` PASS (6.789s) in `task-2-host-green.log`; explicit trusted-root/child-symlink regression passes with race (2.052s) in `task-2-dataroot-race-green.log`. Skill HTTP tests pass (1.424s) in `task-2-path-http-green.log`. This also keeps restoration's stored package path canonical and consistent with publication.
+
+## Combined preview result regression
+
+Reviewer found the previous 256 KiB management-result cap could strand valid combined imports. Added a real MySQL completion test with 128 candidates × 32 tiny files; RED is `task-2-combined-preview.log` (MANAGEMENT_RESULT_TOO_LARGE, old 256 KiB cap). Root fixed generic management results to permit serialized UTF-8 JSON up to 8 MiB and terminally fail oversized results without truncation. The combined candidate test now PASS (3.829s), `task-2-combined-preview-green.log`. The human/machine API documents state the bound and failure code. Existing Skill patch replay/path compatibility checks also pass in `task-2-path-compat-green.log`.

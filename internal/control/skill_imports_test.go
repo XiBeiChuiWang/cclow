@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -314,5 +315,48 @@ func TestSkillImportTrustedDataRootSymlinkSupportsApplyUpdateRestore(t *testing.
 	}
 	if _, _, e = m.RestoreSkill(t.Context(), p, "example", control.SkillRestoreRequest{RevisionID: one.RevisionID, ExpectedVersion: two.Version}, "restore"); e != nil {
 		t.Fatal("canonical restoration mismatch", e)
+	}
+}
+
+func TestSkillImportCombinedCandidatePreviewCompletesManagementJob(t *testing.T) {
+	m, s, _ := skillImportManager(t)
+	p := core.Principal{TenantID: "a", SubjectType: "admin", SubjectID: "operator"}
+	var archive bytes.Buffer
+	writer := zip.NewWriter(&archive)
+	for i := 0; i < 128; i++ {
+		dir := fmt.Sprintf("skills/%03d", i)
+		f, e := writer.Create(dir + "/SKILL.md")
+		if e != nil {
+			t.Fatal(e)
+		}
+		f.Write(importMarkdown("small package"))
+		for j := 0; j < 31; j++ {
+			f, e = writer.Create(fmt.Sprintf("%s/references/file-%02d.md", dir, j))
+			if e != nil {
+				t.Fatal(e)
+			}
+			f.Write([]byte("tiny reference"))
+		}
+	}
+	if e := writer.Close(); e != nil {
+		t.Fatal(e)
+	}
+	job, _, e := m.CreateSkillUploadImport(t.Context(), p, "skills.zip", archive.Bytes(), "many-candidates")
+	if e != nil {
+		t.Fatal(e)
+	}
+	job = runSkillImport(t, m, s, job)
+	encoded, e := json.Marshal(job.Result)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(encoded) <= 256<<10 {
+		t.Fatal("fixture did not exceed old result cap", len(encoded))
+	}
+	var preview struct {
+		Candidates []skills.ImportCandidate `json:"candidates"`
+	}
+	if e = json.Unmarshal(encoded, &preview); e != nil || len(preview.Candidates) != 128 || job.Status != "succeeded" {
+		t.Fatal("combined valid candidates were stranded/truncated", len(preview.Candidates), job.Status, e)
 	}
 }
