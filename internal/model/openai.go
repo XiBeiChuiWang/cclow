@@ -1,4 +1,4 @@
-// Package model adapts the DeepSeek/OpenAI chat-completions streaming protocol.
+// Package model adapts chat-completions and OpenAI Responses streaming protocols.
 package model
 
 import (
@@ -75,6 +75,12 @@ type chunk struct {
 }
 
 func (c *Client) Generate(parent context.Context, request core.ModelRequest, emit func(core.Delta)) (core.ModelResponse, error) {
+	if request.Config.Protocol == "openai_responses" {
+		return c.generateResponses(parent, request, emit)
+	}
+	if request.Config.Protocol != "" && request.Config.Protocol != "openai_chat" {
+		return core.ModelResponse{}, failure("MODEL_CONFIGURATION_INVALID", "unsupported model protocol", false)
+	}
 	var out core.ModelResponse
 	credential, secretErr := secret.Resolve(parent, c.secrets, request.TenantID, "model", request.Config.APIKeyEnv)
 	key := credential.Value

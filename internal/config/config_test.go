@@ -41,6 +41,26 @@ func TestResolveIsTenantScopedAndContainsOnlySecretReferences(t *testing.T) {
 	}
 }
 
+func TestResponsesModelConfiguration(t *testing.T) {
+	body := strings.Replace(valid, `"protocol":"openai_chat"`, `"protocol":"openai_responses","parameters":{"reasoning":{"effort":"medium"}}`, 1)
+	c, err := load(t, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := c.Resolve("tenant_a", "binding_a", "")
+	if err != nil || v.Model.Protocol != "openai_responses" {
+		t.Fatal(v, err)
+	}
+	for _, key := range []string{"input", "store", "previous_response_id", "conversation", "background", "max_output_tokens", "include"} {
+		t.Run(key, func(t *testing.T) {
+			bad := strings.Replace(body, `"parameters":{"reasoning":{"effort":"medium"}}`, `"parameters":{"`+key+`":true}`, 1)
+			if _, err := load(t, bad); err == nil {
+				t.Fatal("reserved Responses parameter accepted")
+			}
+		})
+	}
+}
+
 func TestInvalidConfigRejected(t *testing.T) {
 	for name, body := range map[string]string{
 		"unknown field":         strings.Replace(valid, `"database":`, `"typo":true,"database":`, 1),

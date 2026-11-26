@@ -130,7 +130,7 @@ func (s *Store) appendMessage(ctx context.Context, tx *sql.Tx, c *convRecord, m 
 	if e := s.appendEvent(ctx, tx, c, m.RunID, "message.committed", m); e != nil {
 		return e
 	}
-	_, e := tx.ExecContext(ctx, "INSERT INTO messages (tenant_id,conversation_id,id,run_id,seq,data,reasoning_content) VALUES (?,?,?,?,?,?,?)", c.value.TenantID, c.value.ID, m.ID, m.RunID, c.seq, jsonData(m), m.ReasoningContent)
+	_, e := tx.ExecContext(ctx, "INSERT INTO messages (tenant_id,conversation_id,id,run_id,seq,data,reasoning_content) VALUES (?,?,?,?,?,?,?)", c.value.TenantID, c.value.ID, m.ID, m.RunID, c.seq, jsonData(persistedMessage{Message: *m, PrivateModelState: m.ModelState}), m.ReasoningContent)
 	return e
 }
 func (s *Store) StartAttempt(ctx context.Context, l core.Lease, request core.ModelRequest) (core.Attempt, error) {
@@ -218,7 +218,7 @@ func (s *Store) CommitResponse(ctx context.Context, l core.Lease, a core.Attempt
 		if n != 1 {
 			return core.Conflict("ATTEMPT_CONFLICT", "attempt is not running")
 		}
-		m := core.Message{ID: a.MessageID, ConversationID: l.ConversationID, RunID: l.RunID, Role: "assistant", Content: []core.ContentBlock{{Type: "text", Text: response.Text}}, ReasoningContent: response.Reasoning, CreatedAt: now()}
+		m := core.Message{ID: a.MessageID, ConversationID: l.ConversationID, RunID: l.RunID, Role: "assistant", Content: []core.ContentBlock{{Type: "text", Text: response.Text}}, ReasoningContent: response.Reasoning, ModelState: response.ModelState, CreatedAt: now()}
 		if e = s.appendMessage(ctx, tx, &c, &m); e != nil {
 			return e
 		}
@@ -283,9 +283,15 @@ func (s *Store) finishLocked(ctx context.Context, tx *sql.Tx, c *convRecord, r *
 }
 
 // Kept explicit so malformed database state is not mistaken for an empty history.
+type persistedMessage struct {
+	core.Message
+	PrivateModelState json.RawMessage `json:"_model_state,omitempty"`
+}
+
 func decodeMessage(raw []byte, reason string) (core.Message, error) {
-	var m core.Message
-	e := json.Unmarshal(raw, &m)
-	m.ReasoningContent = reason
-	return m, e
+	var saved persistedMessage
+	e := json.Unmarshal(raw, &saved)
+	saved.Message.ReasoningContent = reason
+	saved.Message.ModelState = saved.PrivateModelState
+	return saved.Message, e
 }

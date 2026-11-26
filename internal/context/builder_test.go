@@ -55,6 +55,24 @@ func TestUnpairedToolHistoryIsRejected(t *testing.T) {
 	}
 }
 
+func TestOpaqueModelStateIsProjectedPrivatelyAndBudgeted(t *testing.T) {
+	m := message("1", "assistant", "answer")
+	m.ModelState = json.RawMessage(`{"private":"continuation"}`)
+	state := core.ContextState{Messages: []core.Message{m}, LastMessageSeq: "1"}
+	plan, err := contextbuilder.New(nil).Plan(config(), state, nil, false)
+	if err != nil || string(plan.Request.Messages[len(plan.Request.Messages)-1].ModelState) != string(m.ModelState) {
+		t.Fatal("continuation lost", plan, err)
+	}
+	raw, _ := json.Marshal(plan.Request)
+	if strings.Contains(string(raw), "continuation") {
+		t.Fatal("private state serialized into diagnostics", string(raw))
+	}
+	state.Messages[0].ModelState = json.RawMessage(`{"private":"` + strings.Repeat("x", 3000) + `"}`)
+	if _, err = contextbuilder.New(nil).Plan(config(), state, nil, false); core.AsError(err).Code != "CONTEXT_INPUT_TOO_LARGE" {
+		t.Fatal("state bypassed context budget", err)
+	}
+}
+
 func TestLargeRetrievalProjectionKeepsSourceLinks(t *testing.T) {
 	result := core.ToolResult{Data: json.RawMessage(`{"snippet":"` + strings.Repeat("x", 10000) + `"}`), Sources: []core.SourceReference{{DocumentID: "doc", URL: "https://docs.example.com/evidence"}}}
 	raw, _ := json.Marshal(result)

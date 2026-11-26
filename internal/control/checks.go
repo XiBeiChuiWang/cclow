@@ -137,7 +137,12 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 	case "model-profiles":
 		cfg := j.Config.Model
 		cfg.TimeoutSeconds = 30
-		cfg.MaxOutputTokens = min(cfg.MaxOutputTokens, 64)
+		probeBudget := 64
+		if cfg.Protocol == "openai_responses" {
+			// Reasoning tokens share the output budget with the visible answer.
+			probeBudget = 4096
+		}
+		cfg.MaxOutputTokens = min(cfg.MaxOutputTokens, probeBudget)
 		if cfg.MaxOutputTokens < 1 {
 			cfg.MaxOutputTokens = 16
 		}

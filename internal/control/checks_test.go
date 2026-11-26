@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/control"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
@@ -16,6 +17,52 @@ import (
 	"testing"
 	"time"
 )
+
+func TestResponsesConnectivityCheckAllowsReasoningBudget(t *testing.T) {
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["max_output_tokens"] != float64(4096) {
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":{"code":"insufficient_budget"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}}\n\n")
+	}))
+	defer host.Close()
+	t.Setenv("MODEL", "probe-key")
+	s, err := storemysql.Open(t.Context(), testutil.MySQLDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: t.TempDir()}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Protocol: "openai_responses", Endpoint: host.URL, ModelID: "gpt-6.1-sol", APIKeyEnv: "MODEL", MaxOutputTokens: 16384}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "model"}}, Bindings: []config.Binding{{ID: "api", AgentID: "agent", Kind: "api"}}}}, AccessKeys: []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "APP"}}}
+	m, err := control.New(t.Context(), s, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := core.Principal{TenantID: "a", SubjectType: "application", SubjectID: "manager"}
+	if _, _, err = m.CreateCheck(t.Context(), p, "model-profiles", "model", core.CheckCommand{}, "check"); err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.ClaimCheck(t.Context(), "worker", time.Second)
+	if err != nil || j == nil {
+		t.Fatal(j, err)
+	}
+	runner, err := control.NewCheckRunner(t.Context(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runner.Close()
+	result, err := runner.Run(t.Context(), *j)
+	if err != nil || result["connected"] != true {
+		t.Fatal(result, err)
+	}
+}
 
 func TestReadOnlyModelCheckWorkerPersistsSafeResult(t *testing.T) {
 	var requests atomic.Int32

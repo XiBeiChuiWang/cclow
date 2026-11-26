@@ -41,7 +41,7 @@ func (b *Builder) countRequest(request core.ModelRequest) int {
 	n := 64
 	for _, m := range request.Messages {
 		raw, _ := json.Marshal(m)
-		n += b.counter.Count(string(raw)) + 32 + 48*len(m.ToolCalls)
+		n += b.counter.Count(string(raw)) + b.counter.Count(string(m.ModelState)) + 32 + 48*len(m.ToolCalls)
 	}
 	raw, _ := json.Marshal(request.Tools)
 	return n + b.counter.Count(string(raw)) + 64*len(request.Tools)
@@ -139,6 +139,7 @@ func (b *Builder) Plan(cfg core.AgentConfig, state core.ContextState, tools []co
 		for _, m := range groups[i] {
 			mm := toModel(m)
 			mm.ReasoningContent = ""
+			mm.ModelState = nil
 			candidate = append(candidate, mm)
 		}
 		payload, _ := json.Marshal(map[string]any{"previous_summary": previous, "history": candidate, "focus": state.Focus})
@@ -165,12 +166,12 @@ func groupCost(b *Builder, group []core.Message) int {
 	n := 0
 	for _, m := range group {
 		raw, _ := json.Marshal(toModel(m))
-		n += b.counter.Count(string(raw)) + 32 + 48*len(m.ToolCalls)
+		n += b.counter.Count(string(raw)) + b.counter.Count(string(m.ModelState)) + 32 + 48*len(m.ToolCalls)
 	}
 	return n
 }
 func toModel(m core.Message) core.ModelMessage {
-	return core.ModelMessage{Role: m.Role, Content: core.Input{Content: m.Content}.Text(), ReasoningContent: m.ReasoningContent, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID}
+	return core.ModelMessage{Role: m.Role, Content: core.Input{Content: m.Content}.Text(), ReasoningContent: m.ReasoningContent, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID, ModelState: m.ModelState}
 }
 func completeGroups(messages []core.Message) ([][]core.Message, error) {
 	groups := [][]core.Message{}

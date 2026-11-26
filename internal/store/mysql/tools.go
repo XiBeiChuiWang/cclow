@@ -54,7 +54,7 @@ func (s *Store) CommitToolBatch(ctx context.Context, l core.Lease, a core.Attemp
 		if !equalJSON(request.Tools, definitions) {
 			return core.Conflict("TOOL_DEFINITION_CONFLICT", "tool declarations changed since request preparation")
 		}
-		m := core.Message{ID: a.MessageID, ConversationID: l.ConversationID, RunID: l.RunID, Role: "assistant", Content: []core.ContentBlock{{Type: "text", Text: response.Text}}, ToolCalls: response.ToolCalls, ReasoningContent: response.Reasoning, CreatedAt: now()}
+		m := core.Message{ID: a.MessageID, ConversationID: l.ConversationID, RunID: l.RunID, Role: "assistant", Content: []core.ContentBlock{{Type: "text", Text: response.Text}}, ToolCalls: response.ToolCalls, ReasoningContent: response.Reasoning, ModelState: response.ModelState, CreatedAt: now()}
 		if e = s.appendMessage(ctx, tx, &c, &m); e != nil {
 			return e
 		}

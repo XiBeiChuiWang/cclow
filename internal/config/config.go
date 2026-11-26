@@ -169,7 +169,7 @@ func Parse(raw []byte) (*Config, error) {
 			if m.Protocol == "" {
 				m.Protocol = "openai_chat"
 			}
-			if m.Protocol != "openai_chat" {
+			if m.Protocol != "openai_chat" && m.Protocol != "openai_responses" {
 				return nil, fmt.Errorf("unsupported model protocol")
 			}
 			u, e := url.Parse(m.Endpoint)
@@ -191,6 +191,12 @@ func Parse(raw []byte) (*Config, error) {
 			for k := range m.Parameters {
 				if k == "model" || k == "messages" || k == "stream" || k == "stream_options" || k == "tools" || k == "max_tokens" {
 					return nil, fmt.Errorf("reserved model parameter")
+				}
+				if m.Protocol == "openai_responses" {
+					switch k {
+					case "input", "store", "previous_response_id", "conversation", "background", "max_output_tokens", "max_completion_tokens", "include":
+						return nil, fmt.Errorf("reserved Responses model parameter")
+					}
 				}
 			}
 		}

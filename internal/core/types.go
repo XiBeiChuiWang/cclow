@@ -169,23 +169,25 @@ type ToolDefinition struct {
 	Parameters  json.RawMessage `json:"parameters"`
 }
 type Message struct {
-	ID               string         `json:"id"`
-	ConversationID   string         `json:"conversation_id"`
-	RunID            string         `json:"run_id"`
-	Role             string         `json:"role"`
-	Content          []ContentBlock `json:"content"`
-	Seq              string         `json:"seq"`
-	ToolCalls        []ToolCall     `json:"tool_calls,omitempty"`
-	ToolCallID       string         `json:"tool_call_id,omitempty"`
-	ReasoningContent string         `json:"-"`
-	CreatedAt        time.Time      `json:"created_at"`
+	ID               string          `json:"id"`
+	ConversationID   string          `json:"conversation_id"`
+	RunID            string          `json:"run_id"`
+	Role             string          `json:"role"`
+	Content          []ContentBlock  `json:"content"`
+	Seq              string          `json:"seq"`
+	ToolCalls        []ToolCall      `json:"tool_calls,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	ReasoningContent string          `json:"-"`
+	ModelState       json.RawMessage `json:"-"`
+	CreatedAt        time.Time       `json:"created_at"`
 }
 type ModelMessage struct {
-	Role             string     `json:"role"`
-	Content          string     `json:"content"`
-	ReasoningContent string     `json:"reasoning_content,omitempty"`
-	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID       string     `json:"tool_call_id,omitempty"`
+	Role             string          `json:"role"`
+	Content          string          `json:"content"`
+	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	ToolCalls        []ToolCall      `json:"tool_calls,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	ModelState       json.RawMessage `json:"-"`
 }
 type ModelRequest struct {
 	ContextBoundary *ContextBoundary `json:"context_boundary,omitempty"`
@@ -201,11 +203,12 @@ type Usage struct {
 	TotalTokens  int64 `json:"total_tokens"`
 }
 type ModelResponse struct {
-	Text         string     `json:"text"`
-	Reasoning    string     `json:"reasoning,omitempty"`
-	ToolCalls    []ToolCall `json:"tool_calls,omitempty"`
-	FinishReason string     `json:"finish_reason"`
-	Usage        Usage      `json:"usage"`
+	ModelState   json.RawMessage `json:"-"`
+	Text         string          `json:"text"`
+	Reasoning    string          `json:"reasoning,omitempty"`
+	ToolCalls    []ToolCall      `json:"tool_calls,omitempty"`
+	FinishReason string          `json:"finish_reason"`
+	Usage        Usage           `json:"usage"`
 }
 type Delta struct {
 	Type           string `json:"type"`
