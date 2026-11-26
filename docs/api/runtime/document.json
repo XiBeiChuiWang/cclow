@@ -3,7 +3,7 @@
   "info": {
     "title": "cclow runtime API",
     "version": "0.8.0-dev",
-    "description": "应用运行协议，HTTP 命令与 SSE 事件；只接受项目应用/用户身份。"
+    "description": "应用运行与当前用户个人授权协议；/v1 只接受项目应用/可信用户身份。公开 /connect/v1 只消费短期 capability/OAuth state，渠道入口独立执行平台协议校验。"
   },
   "servers": [
     {

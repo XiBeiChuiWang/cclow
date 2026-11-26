@@ -534,4 +534,34 @@ Web 还须验证管理 Key 不在包、浏览器存储、响应和日志中；�
 | B 端管理 | `POST /admin/v1/tenants/{tenant_id}/debug/files` | 向指定管理调试会话上传输入文件 |
 | B 端管理 | `DELETE /admin/v1/tenants/{tenant_id}/debug/files/{file_id}` | 按引用约束删除管理调试输入文件 |
 
+
+### A.4 能力管理、个人授权与连接诊断新增接口
+
+以下为批准的后续增量；不改变 A.1 的 131 项旧接口映射。公开 connect 只消费短期能力，不继承应用或管理员凭证。
+
+| 域 | 方法与路径 | 作用 |
+| --- | --- | --- |
+| B 端管理 | `GET /admin/v1/tenants/{tenant_id}/management-jobs` | 列出项目持久管理任务 |
+| B 端管理 | `GET /admin/v1/tenants/{tenant_id}/management-jobs/{job_id}` | 读取管理任务状态、结果和日志 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/management-jobs/{job_id}/cancellations` | 请求取消管理任务 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/cli-installations` | 安装或更新项目 CLI 并发布绑定 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/skill-imports` | 上传 Skill 或从 GitHub 创建候选导入任务 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/skill-imports/{job_id}/skills` | 发布一个已验证的 Skill 候选 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/skills/{resource_id}/restorations` | 以当前 CAS 恢复历史 Skill 包 |
+| B 端管理 | `GET /admin/v1/tenants/{tenant_id}/cli-auth-providers` | 列出项目 CLI 授权方式 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/cli-auth-providers` | 创建项目 CLI 授权方式 |
+| B 端管理 | `GET /admin/v1/tenants/{tenant_id}/cli-connections` | 列出项目全部 CLI 授权账号 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/cli-connections` | 创建项目或指定用户的授权账号 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/cli-connections/{connection_id}/revocations` | 撤销项目内授权账号 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/cli-connections/{connection_id}/jobs` | 执行账号登录、状态检查或退出 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/cli-connections/{connection_id}/inputs` | 向正在登录的 CLI 发送一次临时输入 |
+| B 端管理 | `POST /admin/v1/tenants/{tenant_id}/cli-auth-sessions` | 为账号生成新的飞书浏览器授权入口 |
+| B 端管理 | `GET /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}/connection` | 查看飞书长连接/回调接收状态 |
+| C 端个人授权 | `GET /v1/cli-connections` | 列出当前用户自己的 CLI 授权账号 |
+| C 端个人授权 | `POST /v1/cli-connections` | 创建当前用户自己的静态或 Profile 授权账号 |
+| C 端个人授权 | `POST /v1/cli-connections/{connection_id}/revocations` | 撤销当前用户自己的授权账号 |
+| C 端个人授权 | `POST /v1/cli-auth-sessions` | 为当前用户生成新的飞书 OAuth 授权入口 |
+| 公开授权能力 | `GET /connect/v1/sessions/{session_id}` | 消费一次性 capability 并跳转飞书授权页 |
+| 公开授权能力 | `GET /connect/v1/callback` | 消费 OAuth state 并完成授权 |
+
 <!-- ROUTE-MAP:END -->

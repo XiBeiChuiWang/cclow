@@ -31,7 +31,7 @@ func TestApprovedHTTPContractMatchesRoutesAndOpenAPI(t *testing.T) {
 			expected[target] = true
 		}
 		if len(fields) >= 4 && strings.Contains(line, "`") && !regexp.MustCompile(`^\|\s*\d+`).MatchString(line) {
-			for _, m := range regexp.MustCompile("`((?:GET|POST|PATCH|DELETE) /admin/v1/[^`]+)`").FindAllStringSubmatch(line, -1) {
+			for _, m := range regexp.MustCompile("`((?:GET|POST|PATCH|DELETE) /(?:admin/v1|v1|connect/v1)/[^`]+)`").FindAllStringSubmatch(line, -1) {
 				expected[m[1]] = true
 			}
 		}
@@ -47,7 +47,7 @@ func TestApprovedHTTPContractMatchesRoutesAndOpenAPI(t *testing.T) {
 		normalized[parts[0]+" "+canonical(parts[1])] = true
 	}
 	expected = normalized
-	if len(expected) != 167 {
+	if len(expected) != 189 {
 		t.Fatalf("approved target count: %d", len(expected))
 	}
 	documented := map[string]bool{}
@@ -55,7 +55,7 @@ func TestApprovedHTTPContractMatchesRoutesAndOpenAPI(t *testing.T) {
 	for _, domain := range []struct {
 		name  string
 		count int
-	}{{"runtime", 35}, {"admin", 132}} {
+	}{{"runtime", 41}, {"admin", 148}} {
 		raw, e := os.ReadFile("../../docs/api/" + domain.name + ".json")
 		if e != nil {
 			t.Fatal(e)
@@ -153,6 +153,78 @@ func TestApprovedHTTPContractMatchesRoutesAndOpenAPI(t *testing.T) {
 	for key := range documented {
 		if !expected[key] {
 			t.Error("unapproved contract operation", key)
+		}
+	}
+}
+
+func TestCapabilityContractOwnershipAndEphemeralBoundaries(t *testing.T) {
+	for _, domain := range []string{"admin", "runtime"} {
+		raw, e := os.ReadFile("../../docs/api/" + domain + ".json")
+		if e != nil {
+			t.Fatal(e)
+		}
+		var doc struct {
+			Components struct {
+				Schemas map[string]map[string]any `json:"schemas"`
+			} `json:"components"`
+			Paths map[string]map[string]map[string]any `json:"paths"`
+		}
+		if e = json.Unmarshal(raw, &doc); e != nil {
+			t.Fatal(e)
+		}
+		for _, name := range []string{"CLIConnection", "CLIAuthSession", "CLIConnectionCreate"} {
+			if doc.Components.Schemas[name] == nil {
+				t.Errorf("%s lacks %s schema", domain, name)
+			}
+		}
+		run := "Run"
+		if domain == "admin" {
+			run = "AdminRunView"
+		}
+		props := doc.Components.Schemas[run]["properties"].(map[string]any)
+		context, ok := props["credential_context"].(map[string]any)
+		if !ok || context["readOnly"] != true {
+			t.Errorf("%s Run credential context must be server-owned", domain)
+		}
+		if domain == "runtime" {
+			create := doc.Components.Schemas["CLIConnectionCreate"]
+			if create != nil {
+				p := create["properties"].(map[string]any)
+				if p["user_id"] != nil || p["mode"] != nil {
+					t.Error("runtime CLI connection accepts caller-selected ownership")
+				}
+			}
+			for _, path := range []string{"/connect/v1/sessions/{session_id}", "/connect/v1/callback"} {
+				op := doc.Paths[path]["get"]
+				if op == nil {
+					t.Error("missing public capability route", path)
+					continue
+				}
+				sec, ok := op["security"].([]any)
+				if !ok || len(sec) != 0 {
+					t.Error("connect capability endpoint must not inherit application key", path)
+				}
+			}
+		} else {
+			for _, name := range []string{"ManagementJob", "CLIInstallationRequest", "SkillImportResult", "SkillProvenance", "CLIAuthBinding", "FeishuConnectionStatus"} {
+				if doc.Components.Schemas[name] == nil {
+					t.Error("missing capability schema", name)
+				}
+			}
+			if job := doc.Components.Schemas["ManagementJob"]; job != nil {
+				p := job["properties"].(map[string]any)
+				for _, secret := range []string{"request", "owner", "epoch", "lease_until", "cancel_requested"} {
+					if p[secret] != nil {
+						t.Error("management job leaks private execution input", secret)
+					}
+				}
+			}
+			if op := doc.Paths["/admin/v1/tenants/{tenant_id}/skill-imports"]["post"]; op != nil {
+				content := op["requestBody"].(map[string]any)["content"].(map[string]any)
+				if content["application/json"] == nil || content["multipart/form-data"] == nil {
+					t.Error("Skill import must describe both JSON and file upload")
+				}
+			}
 		}
 	}
 }

@@ -327,6 +327,76 @@
           "type": "string"
         },
         "type": "object"
+      },
+      "installation_id": {
+        "type": "string",
+        "description": "管理安装任务生成的安装版本 ID；发布后绑定到该版本目录。"
+      },
+      "auth": {
+        "type": "object",
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "description": "授权提供方 ID，项目内唯一。",
+            "minLength": 1,
+            "maxLength": 96,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "project",
+              "user"
+            ]
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "project 模式必须明确选择同项目同 Provider 账号；user 模式不得指定其他用户账号。"
+          }
+        },
+        "required": [
+          "provider_id",
+          "mode"
+        ],
+        "additionalProperties": false,
+        "description": "软件安装、授权账号和 Agent 绑定相互独立。user 在实际工具调用时按 Run 的可信 UserID 查找，绝不回退管理员或项目账号。",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "project"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "connection_id"
+              ],
+              "properties": {
+                "connection_id": {
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "user"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "connection_id": {
+                  "maxLength": 0
+                }
+              }
+            }
+          }
+        ]
       }
     },
     "required": [
@@ -350,6 +420,49 @@
       },
       "id": {
         "type": "string"
+      },
+      "provenance": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upload",
+              "github"
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "description": "规范化 GitHub 仓库 HTTPS URL。"
+          },
+          "ref": {
+            "type": "string",
+            "description": "调用者请求的 branch/tag/commit；省略表示默认 HEAD。"
+          },
+          "commit": {
+            "type": "string",
+            "description": "下载前解析出的实际 commit SHA。",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "path": {
+            "type": "string",
+            "description": "所选包在仓库中的相对路径；根包为 .。"
+          },
+          "content_version": {
+            "type": "string",
+            "description": "原始包的 SHA-256 内容版本，与资源 alias 独立。",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "import_job_id": {
+            "type": "string",
+            "description": "创建暂存包的管理任务 ID。"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "导入来源元数据；无 Token、凭证引用或服务器暂存路径。用于历史包完整性校验。"
       }
     },
     "required": [
@@ -556,10 +669,12 @@
             "type": "string"
           },
           "app_id": {
-            "type": "string"
+            "type": "string",
+            "description": "飞书自建应用 AppID；同一 App 只能有一个长连接消息接收 Binding。"
           },
           "app_secret_env": {
-            "type": "string"
+            "type": "string",
+            "description": "本项目 channel-purpose 秘密引用（例如 secret:feishu_app_secret）或受信任部署环境引用；不是应用 Secret 明文。"
           },
           "bot_open_id": {
             "type": "string"
@@ -568,24 +683,62 @@
             "type": "string"
           },
           "encrypt_key_env": {
-            "type": "string"
+            "type": "string",
+            "description": "可选 webhook Encrypt Key 引用，项目秘密 purpose=channel；不是密钥明文。"
           },
           "group_policy": {
-            "type": "string"
+            "type": "string",
+            "description": "mention 默认仅群 @ 机器人时响应；all 接收全部符合条件消息。",
+            "enum": [
+              "mention",
+              "all",
+              ""
+            ],
+            "default": "mention"
           },
           "tenant_key": {
             "type": "string"
           },
           "verification_token_env": {
-            "type": "string"
+            "type": "string",
+            "description": "HTTP webhook 必填的 Verification Token 引用；websocket 不要求。项目秘密 purpose=channel。"
+          },
+          "mode": {
+            "type": "string",
+            "description": "websocket 为官方 SDK 长连接接收事件，无公网消息回调要求；省略/空保留 legacy webhook。两种模式共用私聊/群聊/话题及回复逻辑。",
+            "enum": [
+              "websocket",
+              "webhook",
+              ""
+            ],
+            "default": "webhook"
           }
         },
         "required": [
           "app_id",
-          "app_secret_env",
-          "verification_token_env"
+          "app_secret_env"
         ],
-        "type": "object"
+        "type": "object",
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "websocket"
+                }
+              }
+            },
+            "then": {},
+            "else": {
+              "required": [
+                "verification_token_env"
+              ]
+            }
+          }
+        ]
       },
       "id": {
         "type": "string"

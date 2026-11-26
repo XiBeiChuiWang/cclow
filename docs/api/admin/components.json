@@ -13,7 +13,8 @@
           "type": "string"
         },
         "subject_type": {
-          "const": "application"
+          "type": "string",
+          "description": "事实记录中的发起者类型，例如 admin/platform/application/schedule；管理接口鉴权只接受管理员。"
         },
         "subject_id": {
           "type": "string"
@@ -1074,6 +1075,13 @@
             "type": "string"
           },
           "type": "object"
+        },
+        "installation_id": {
+          "type": "string",
+          "description": "管理安装任务生成的安装版本 ID；发布后绑定到该版本目录。"
+        },
+        "auth": {
+          "$ref": "#/components/schemas/CLIAuthBinding"
         }
       },
       "required": [
@@ -1128,6 +1136,13 @@
         "updated_at": {
           "type": "string",
           "format": "date-time"
+        },
+        "installation_id": {
+          "type": "string",
+          "description": "管理安装任务生成的安装版本 ID；发布后绑定到该版本目录。"
+        },
+        "auth": {
+          "$ref": "#/components/schemas/CLIAuthBinding"
         }
       },
       "required": [
@@ -1170,10 +1185,12 @@
               "type": "string"
             },
             "app_id": {
-              "type": "string"
+              "type": "string",
+              "description": "飞书自建应用 AppID；同一 App 只能有一个长连接消息接收 Binding。"
             },
             "app_secret_env": {
-              "type": "string"
+              "type": "string",
+              "description": "本项目 channel-purpose 秘密引用（例如 secret:feishu_app_secret）或受信任部署环境引用；不是应用 Secret 明文。"
             },
             "bot_open_id": {
               "type": "string"
@@ -1182,24 +1199,62 @@
               "type": "string"
             },
             "encrypt_key_env": {
-              "type": "string"
+              "type": "string",
+              "description": "可选 webhook Encrypt Key 引用，项目秘密 purpose=channel；不是密钥明文。"
             },
             "group_policy": {
-              "type": "string"
+              "type": "string",
+              "description": "mention 默认仅群 @ 机器人时响应；all 接收全部符合条件消息。",
+              "enum": [
+                "mention",
+                "all",
+                ""
+              ],
+              "default": "mention"
             },
             "tenant_key": {
               "type": "string"
             },
             "verification_token_env": {
-              "type": "string"
+              "type": "string",
+              "description": "HTTP webhook 必填的 Verification Token 引用；websocket 不要求。项目秘密 purpose=channel。"
+            },
+            "mode": {
+              "type": "string",
+              "description": "websocket 为官方 SDK 长连接接收事件，无公网消息回调要求；省略/空保留 legacy webhook。两种模式共用私聊/群聊/话题及回复逻辑。",
+              "enum": [
+                "websocket",
+                "webhook",
+                ""
+              ],
+              "default": "webhook"
             }
           },
           "required": [
             "app_id",
-            "app_secret_env",
-            "verification_token_env"
+            "app_secret_env"
           ],
-          "type": "object"
+          "type": "object",
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "websocket"
+                  }
+                }
+              },
+              "then": {},
+              "else": {
+                "required": [
+                  "verification_token_env"
+                ]
+              }
+            }
+          ]
         },
         "id": {
           "type": "string"
@@ -1260,10 +1315,12 @@
               "type": "string"
             },
             "app_id": {
-              "type": "string"
+              "type": "string",
+              "description": "飞书自建应用 AppID；同一 App 只能有一个长连接消息接收 Binding。"
             },
             "app_secret_env": {
-              "type": "string"
+              "type": "string",
+              "description": "本项目 channel-purpose 秘密引用（例如 secret:feishu_app_secret）或受信任部署环境引用；不是应用 Secret 明文。"
             },
             "bot_open_id": {
               "type": "string"
@@ -1272,24 +1329,62 @@
               "type": "string"
             },
             "encrypt_key_env": {
-              "type": "string"
+              "type": "string",
+              "description": "可选 webhook Encrypt Key 引用，项目秘密 purpose=channel；不是密钥明文。"
             },
             "group_policy": {
-              "type": "string"
+              "type": "string",
+              "description": "mention 默认仅群 @ 机器人时响应；all 接收全部符合条件消息。",
+              "enum": [
+                "mention",
+                "all",
+                ""
+              ],
+              "default": "mention"
             },
             "tenant_key": {
               "type": "string"
             },
             "verification_token_env": {
-              "type": "string"
+              "type": "string",
+              "description": "HTTP webhook 必填的 Verification Token 引用；websocket 不要求。项目秘密 purpose=channel。"
+            },
+            "mode": {
+              "type": "string",
+              "description": "websocket 为官方 SDK 长连接接收事件，无公网消息回调要求；省略/空保留 legacy webhook。两种模式共用私聊/群聊/话题及回复逻辑。",
+              "enum": [
+                "websocket",
+                "webhook",
+                ""
+              ],
+              "default": "webhook"
             }
           },
           "required": [
             "app_id",
-            "app_secret_env",
-            "verification_token_env"
+            "app_secret_env"
           ],
-          "type": "object"
+          "type": "object",
+          "allOf": [
+            {
+              "if": {
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "websocket"
+                  }
+                }
+              },
+              "then": {},
+              "else": {
+                "required": [
+                  "verification_token_env"
+                ]
+              }
+            }
+          ]
         },
         "id": {
           "type": "string"
@@ -2020,6 +2115,9 @@
         },
         "id": {
           "type": "string"
+        },
+        "provenance": {
+          "$ref": "#/components/schemas/SkillProvenance"
         }
       },
       "required": [
@@ -2079,6 +2177,10 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "provenance": {
+          "$ref": "#/components/schemas/SkillProvenance",
+          "readOnly": true
         }
       },
       "required": [
@@ -4510,6 +4612,15 @@
             "total_tokens"
           ],
           "type": "object"
+        },
+        "credential_context": {
+          "type": "string",
+          "enum": [
+            "private",
+            "group"
+          ],
+          "readOnly": true,
+          "description": "可信渠道适配器设置的个人凭证上下文；飞书私聊为 private、群聊为 group。HTTP 请求体不能设置。未设置不表示请求方可选择个人账号。"
         }
       },
       "required": [
@@ -4687,6 +4798,1168 @@
         "created_at"
       ],
       "type": "object"
+    },
+    "CLIConnection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "project",
+            "user"
+          ]
+        },
+        "user_id": {
+          "type": "string",
+          "description": "仅 user 模式输出所属可信最终用户；不来自提示词。"
+        },
+        "label": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "active",
+            "revoked",
+            "expired",
+            "unsupported"
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "provider_id",
+        "mode",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false,
+      "description": "公开账号元数据。绝不返回 env、Token、refresh_token、Profile 路径、密文或内部版本代号。撤销立即影响后续工具调用。"
+    },
+    "CLIConnectionCreate": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string",
+          "description": "授权提供方 ID，项目内唯一。",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "env": {
+          "type": "object",
+          "writeOnly": true,
+          "minProperties": 1,
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          },
+          "description": "仅 static_env 接受，且必填 1–64 个值。禁止 HOME/PATH/CCLOW_/LD_/DYLD_/XDG_/PYTHON 等保留名称；值加密保存，不回显。"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "project",
+            "user"
+          ]
+        },
+        "user_id": {
+          "type": "string",
+          "description": "mode=user 时必填，必须是明确的最终用户。个人飞书 OAuth 必须使用经渠道验证的 feishu: 身份。",
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "provider_id",
+        "mode"
+      ],
+      "additionalProperties": false,
+      "description": "静态 env 是写入秘密，提交后应从客户端内存清除。非静态 Provider 不接受 env。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "user"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "user_id"
+            ],
+            "properties": {
+              "user_id": {
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "project"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "user_id": {
+                "maxLength": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CLIConnectionPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CLIConnection"
+          }
+        },
+        "has_more": {
+          "type": "boolean",
+          "const": false
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false,
+      "description": "当前一次返回全部可见记录，按 ID 排序，has_more 固定 false；无 limit/cursor，客户端不要构造续读游标。"
+    },
+    "CLIAuthSession": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "connection_id": {
+          "type": "string"
+        },
+        "connect_url": {
+          "type": "string",
+          "description": "十分钟有效、只能开始一次的 bearer capability。不要记录、缓存、交给模型或写入前端持久存储。",
+          "format": "uri"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "connection_id",
+        "connect_url",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "description": "每次 POST 返回新的授权能力；有意不提供幂等重放，避免重放已消费入口或持久保存 bearer 链接。"
+    },
+    "CLIAuthProvider": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "授权提供方 ID，项目内唯一。",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "static_env",
+            "cli_profile",
+            "feishu_oauth",
+            "unsupported"
+          ]
+        },
+        "environment_id": {
+          "type": "string",
+          "description": "cli_profile 的执行环境。省略时采用项目默认环境；无默认时仅在部署启用 local 时使用 local。"
+        },
+        "login_command": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "prefixItems": [
+            {
+              "type": "string",
+              "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+              "pattern": "^/"
+            }
+          ],
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+        },
+        "status_command": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "prefixItems": [
+            {
+              "type": "string",
+              "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+              "pattern": "^/"
+            }
+          ],
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+        },
+        "logout_command": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "prefixItems": [
+            {
+              "type": "string",
+              "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+              "pattern": "^/"
+            }
+          ],
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+        },
+        "profile_env": {
+          "type": "string",
+          "description": "可选 CLI 专用 Profile 目录变量名；HOME/XDG 由服务设置，禁止覆盖 PATH/CCLOW_/LD_/DYLD_/PYTHON 等保留环境变量。",
+          "pattern": "^(?:[A-Z][A-Z0-9_]{0,95})?$"
+        },
+        "feishu_binding_id": {
+          "type": "string",
+          "description": "feishu_oauth 必填；同项目有效飞书渠道 Binding，复用 AppID 与应用秘密引用。"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "单个 OAuth scope，不含空白；需要刷新时申请 offline_access。",
+            "maxLength": 256
+          },
+          "maxItems": 128
+        },
+        "token_env": {
+          "type": "string",
+          "description": "UAT 注入变量；默认 LARKSUITE_CLI_USER_ACCESS_TOKEN。"
+        },
+        "app_id_env": {
+          "type": "string",
+          "description": "AppID 注入变量；默认 LARKSUITE_CLI_APP_ID。"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "项目授权方式配置。Provider 不包含账号凭证；cli_profile 必须提供 login/status/logout 三组 argv。unsupported 明确表示不支持的桌面/TTY 专用流程。 cli_profile 需要实时浏览器/设备指令时，登录适配器输出专用 CCLOW_AUTH_INSTRUCTION JSON 行；普通输出不会直接流入日志。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "cli_profile"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "login_command",
+              "status_command",
+              "logout_command"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "feishu_oauth"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "feishu_binding_id"
+            ]
+          }
+        }
+      ]
+    },
+    "CLIAuthProviderWrite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "授权提供方 ID，项目内唯一。",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "static_env",
+            "cli_profile",
+            "feishu_oauth",
+            "unsupported"
+          ]
+        },
+        "environment_id": {
+          "type": "string",
+          "description": "cli_profile 的执行环境。省略时采用项目默认环境；无默认时仅在部署启用 local 时使用 local。"
+        },
+        "login_command": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "prefixItems": [
+            {
+              "type": "string",
+              "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+              "pattern": "^/"
+            }
+          ],
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+        },
+        "status_command": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "prefixItems": [
+            {
+              "type": "string",
+              "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+              "pattern": "^/"
+            }
+          ],
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+        },
+        "logout_command": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "prefixItems": [
+            {
+              "type": "string",
+              "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+              "pattern": "^/"
+            }
+          ],
+          "items": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+        },
+        "profile_env": {
+          "type": "string",
+          "description": "可选 CLI 专用 Profile 目录变量名；HOME/XDG 由服务设置，禁止覆盖 PATH/CCLOW_/LD_/DYLD_/PYTHON 等保留环境变量。",
+          "pattern": "^(?:[A-Z][A-Z0-9_]{0,95})?$"
+        },
+        "feishu_binding_id": {
+          "type": "string",
+          "description": "feishu_oauth 必填；同项目有效飞书渠道 Binding，复用 AppID 与应用秘密引用。"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "单个 OAuth scope，不含空白；需要刷新时申请 offline_access。",
+            "maxLength": 256
+          },
+          "maxItems": 128
+        },
+        "token_env": {
+          "type": "string",
+          "description": "UAT 注入变量；默认 LARKSUITE_CLI_USER_ACCESS_TOKEN。"
+        },
+        "app_id_env": {
+          "type": "string",
+          "description": "AppID 注入变量；默认 LARKSUITE_CLI_APP_ID。"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "项目授权方式配置。Provider 不包含账号凭证；cli_profile 必须提供 login/status/logout 三组 argv。unsupported 明确表示不支持的桌面/TTY 专用流程。 cli_profile 需要实时浏览器/设备指令时，登录适配器输出专用 CCLOW_AUTH_INSTRUCTION JSON 行；普通输出不会直接流入日志。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "cli_profile"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "login_command",
+              "status_command",
+              "logout_command"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "feishu_oauth"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "feishu_binding_id"
+            ]
+          }
+        }
+      ]
+    },
+    "CLIAuthProviderPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CLIAuthProvider"
+          }
+        },
+        "has_more": {
+          "type": "boolean",
+          "const": false
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false,
+      "description": "当前一次返回全部可见记录，按 ID 排序，has_more 固定 false；无 limit/cursor，客户端不要构造续读游标。"
+    },
+    "CLIAuthJobRequest": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "login",
+            "status",
+            "logout"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "CLIAuthInput": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "writeOnly": true,
+          "description": "一次 stdin 输入；服务追加换行。只在当前主机正在运行的登录任务上有效，绝不持久保存或重放。 提交后普通 CLI 输出不再写入日志，避免回显凭证。"
+        }
+      },
+      "required": [
+        "input"
+      ],
+      "additionalProperties": false
+    },
+    "CLIAuthSessionCreate": {
+      "type": "object",
+      "properties": {
+        "connection_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "connection_id"
+      ],
+      "additionalProperties": false,
+      "description": "为指定 Feishu OAuth Connection 生成新能力；明确在已撤销账号上创建会将其更新为 pending，旧代次会话仍失效。"
+    },
+    "SkillProvenance": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "upload",
+            "github"
+          ]
+        },
+        "repository": {
+          "type": "string",
+          "description": "规范化 GitHub 仓库 HTTPS URL。"
+        },
+        "ref": {
+          "type": "string",
+          "description": "调用者请求的 branch/tag/commit；省略表示默认 HEAD。"
+        },
+        "commit": {
+          "type": "string",
+          "description": "下载前解析出的实际 commit SHA。",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "path": {
+          "type": "string",
+          "description": "所选包在仓库中的相对路径；根包为 .。"
+        },
+        "content_version": {
+          "type": "string",
+          "description": "原始包的 SHA-256 内容版本，与资源 alias 独立。",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "import_job_id": {
+          "type": "string",
+          "description": "创建暂存包的管理任务 ID。"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "导入来源元数据；无 Token、凭证引用或服务器暂存路径。用于历史包完整性校验。"
+    },
+    "CLIAuthBinding": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string",
+          "description": "授权提供方 ID，项目内唯一。",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "project",
+            "user"
+          ]
+        },
+        "connection_id": {
+          "type": "string",
+          "description": "project 模式必须明确选择同项目同 Provider 账号；user 模式不得指定其他用户账号。"
+        }
+      },
+      "required": [
+        "provider_id",
+        "mode"
+      ],
+      "additionalProperties": false,
+      "description": "软件安装、授权账号和 Agent 绑定相互独立。user 在实际工具调用时按 Run 的可信 UserID 查找，绝不回退管理员或项目账号。",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "project"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "connection_id"
+            ],
+            "properties": {
+              "connection_id": {
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "user"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "connection_id": {
+                "maxLength": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SkillSource": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "管理资源相对目录；公开 Skill 读取隐藏该服务器路径。"
+        },
+        "alias": {
+          "type": "string"
+        },
+        "override": {
+          "type": "boolean"
+        },
+        "provenance": {
+          "$ref": "#/components/schemas/SkillProvenance"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "description": "启动/兼容资源结构。日常导入优先使用 skill-imports，无需填写服务器目录。"
+    },
+    "SkillImportCandidate": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "相对于所选导入根目录的包路径，根包为 .。"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "description": "包内相对文件名到 SHA-256 的映射，不包含文件正文。"
+        },
+        "content_version": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "path",
+        "name",
+        "description",
+        "files",
+        "content_version"
+      ],
+      "additionalProperties": false
+    },
+    "SkillImportResult": {
+      "type": "object",
+      "properties": {
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SkillImportCandidate"
+          },
+          "maxItems": 128
+        },
+        "source": {
+          "$ref": "#/components/schemas/SkillProvenance"
+        }
+      },
+      "required": [
+        "candidates",
+        "source"
+      ],
+      "additionalProperties": false,
+      "description": "候选预览。多个包不会自动启用；管理员逐项应用。无服务器暂存路径。 完整公开管理结果最多 8 MiB（序列化 UTF-8 JSON）；超限任务明确失败 MANAGEMENT_RESULT_TOO_LARGE，不返回被截断的候选。可缩小 GitHub path 或分批导入。",
+      "x-max-serialized-bytes": 8388608
+    },
+    "SkillImportRequest": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "owner/repo 或 https://github.com/owner/repo；只支持 github.com，不能填写任意下载地址。",
+          "examples": [
+            "acme/agent-skills"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "description": "branch、tag 或 commit；支持带斜线的 ref。下载前固定为实际 commit。",
+          "maxLength": 1024,
+          "examples": [
+            "feature/updated-skill"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "description": "可选仓库子目录；相对路径，不能含空段、.、..、反斜线或绝对路径。",
+          "examples": [
+            "skills"
+          ]
+        },
+        "credential_ref": {
+          "type": "string",
+          "description": "仅私有仓库需要：本项目密钥库 cli-purpose 引用 secret:<id>。不能填写原始 Token、平台密钥或环境变量。",
+          "pattern": "^secret:[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": [
+        "repository"
+      ],
+      "additionalProperties": false
+    },
+    "SkillImportUpload": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "format": "binary",
+          "description": "恰好一个命名 file：ZIP 最大 20 MiB，或单个 SKILL.md 最大 1 MiB。"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "SkillImportApplyRequest": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "必须与该管理任务已验证的候选 path 完全一致。",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "description": "资源 ID。",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "创建省略/0；更新必须为当前 Skill 资源 version，与内容版本 content_version 不同。"
+        }
+      },
+      "required": [
+        "path",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "SkillRestorationRequest": {
+      "type": "object",
+      "properties": {
+        "revision_id": {
+          "type": "string",
+          "description": "同项目、同 Skill ID 的历史资源修订 ID。",
+          "minLength": 1
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "当前资源 version，必填；通过 CAS 创建新修订，不覆盖历史。"
+        }
+      },
+      "required": [
+        "revision_id",
+        "expected_version"
+      ],
+      "additionalProperties": false
+    },
+    "CLIInstallationRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "资源 ID。",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "environment_id": {
+          "type": "string",
+          "description": "项目已有执行环境 ID；安装运行在该 local/Docker 环境。",
+          "minLength": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "npm",
+            "pip",
+            "command"
+          ]
+        },
+        "package": {
+          "type": "string",
+          "description": "npm/pip 必填，软件包名称。"
+        },
+        "version": {
+          "type": "string",
+          "description": "可选固定软件包版本；建议生产显式固定。"
+        },
+        "install_command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "description": "kind=command 必填 argv；工作目录为新建的受控安装版本目录，无隐式 shell。"
+        },
+        "executable": {
+          "type": "string",
+          "description": "安装版本目录内的相对可执行位置，例如 bin/tool；pip 在该根目录直接创建 venv，因此同样使用 bin/tool，不需要额外 .venv 前缀。不能逃逸目录。",
+          "minLength": 1
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "新绑定省略/0；更新现有绑定必须等于其当前 version，否则 409 VERSION_CONFLICT。"
+        }
+      },
+      "required": [
+        "id",
+        "environment_id",
+        "kind",
+        "executable"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "command"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "install_command"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "npm",
+                  "pip"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "package"
+            ]
+          }
+        }
+      ]
+    },
+    "CLIInstallationResult": {
+      "type": "object",
+      "properties": {
+        "installation_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "environment_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "actual_version": {
+          "type": "string"
+        },
+        "executable": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "installation_id",
+        "binding_id",
+        "environment_id",
+        "kind",
+        "package",
+        "version",
+        "actual_version",
+        "executable"
+      ],
+      "additionalProperties": false,
+      "description": "成功发布后的安装与 CLI 绑定信息。actual_version 为最长五秒的 --version 尽力探测，不支持时为空并有日志警告；不调用业务命令。executable 为实际发布命令位置。"
+    },
+    "CLIAuthJobResult": {
+      "type": "object",
+      "properties": {
+        "connection": {
+          "$ref": "#/components/schemas/CLIConnection"
+        }
+      },
+      "required": [
+        "connection"
+      ],
+      "additionalProperties": false
+    },
+    "ManagementJob": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "cli_install",
+            "skill_import",
+            "cli_login",
+            "cli_status",
+            "cli_logout"
+          ]
+        },
+        "target_ref": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "canceling",
+            "canceled",
+            "succeeded",
+            "failed",
+            "needs_attention"
+          ]
+        },
+        "focus": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "initiated_by": {
+          "$ref": "#/components/schemas/Principal"
+        },
+        "error": {
+          "$ref": "#/components/schemas/Error"
+        },
+        "result": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/CLIInstallationResult"
+            },
+            {
+              "$ref": "#/components/schemas/SkillImportResult"
+            },
+            {
+              "$ref": "#/components/schemas/CLIAuthJobResult"
+            }
+          ],
+          "description": "成功的公开结果序列化为 UTF-8 JSON 后最多 8 MiB，包含 Skill 全部候选与校验映射。超限不截断，任务终态为 failed，error.code=MANAGEMENT_RESULT_TOO_LARGE，且无 result。",
+          "x-max-serialized-bytes": 8388608
+        },
+        "logs": {
+          "type": "string",
+          "description": "仅管理员可见的追加日志，上限 64 KiB。cli_profile 登录实时指令需使用 CCLOW_AUTH_INSTRUCTION JSON 标记；普通 stdout/stderr 最多缓冲 16 KiB，成功退出后经最终 Profile 凭证脱敏才输出，失败/中断/输入后不输出。status/logout 输出抑制。",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "agent_id",
+        "binding_id",
+        "run_id",
+        "kind",
+        "target_ref",
+        "status",
+        "initiated_by",
+        "created_at",
+        "logs"
+      ],
+      "additionalProperties": false,
+      "description": "持久管理任务，Operation 字段平铺并增加 logs。Request/Token/租约/owner/epoch 不序列化。执行最多十分钟；已开始但租约/结果丢失进入 needs_attention，绝不自动重放外部命令。与已有 operations 队列分离。"
+    },
+    "ManagementJobPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ManagementJob"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string",
+          "description": "不透明游标；仅 has_more=true 时有后续页。"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false,
+      "description": "游标分页。"
+    },
+    "FeishuConnectionStatus": {
+      "type": "object",
+      "properties": {
+        "tenant_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "app_id": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "websocket",
+            "webhook"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "connecting",
+            "connected",
+            "reconnecting",
+            "error",
+            "disconnected",
+            "disabled",
+            "webhook"
+          ]
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_event_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "error_code": {
+          "type": "string",
+          "description": "脱敏诊断 code；无原始凭证、握手 URL、owner 或租约信息。"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "binding_id",
+        "app_id",
+        "mode",
+        "status"
+      ],
+      "additionalProperties": false,
+      "description": "WebSocket 接收链路诊断；connected 仅表示传输已连接，不保证事件订阅、业务权限或回复 Delivery 已成功。webhook 模式返回 webhook，需结合渠道 checks/事件/Delivery 诊断。"
     }
   }
 }

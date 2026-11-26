@@ -274,6 +274,15 @@
             "total_tokens"
           ],
           "type": "object"
+        },
+        "credential_context": {
+          "type": "string",
+          "enum": [
+            "private",
+            "group"
+          ],
+          "readOnly": true,
+          "description": "可信渠道适配器设置的个人凭证上下文；飞书私聊为 private、群聊为 group。HTTP 请求体不能设置。未设置不表示请求方可选择个人账号。"
         }
       },
       "required": [
@@ -1480,6 +1489,169 @@
         "code"
       ],
       "additionalProperties": false
+    },
+    "CLIConnection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "project",
+            "user"
+          ]
+        },
+        "user_id": {
+          "type": "string",
+          "description": "仅 user 模式输出所属可信最终用户；不来自提示词。"
+        },
+        "label": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "active",
+            "revoked",
+            "expired",
+            "unsupported"
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "provider_id",
+        "mode",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false,
+      "description": "公开账号元数据。绝不返回 env、Token、refresh_token、Profile 路径、密文或内部版本代号。撤销立即影响后续工具调用。"
+    },
+    "CLIConnectionCreate": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string",
+          "description": "授权提供方 ID，项目内唯一。",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "env": {
+          "type": "object",
+          "writeOnly": true,
+          "minProperties": 1,
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          },
+          "description": "仅 static_env 接受，且必填 1–64 个值。禁止 HOME/PATH/CCLOW_/LD_/DYLD_/XDG_/PYTHON 等保留名称；值加密保存，不回显。"
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "additionalProperties": false,
+      "description": "静态 env 是写入秘密，提交后应从客户端内存清除。非静态 Provider 不接受 env。 仅接收具有可信 UserID 的 app_runtime；mode 固定 user、owner 固定当前用户。服务 Key 无最终用户身份时返回 403；不得通过普通请求头自填 user_id。"
+    },
+    "CLIConnectionPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CLIConnection"
+          }
+        },
+        "has_more": {
+          "type": "boolean",
+          "const": false
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false,
+      "description": "当前一次返回全部可见记录，按 ID 排序，has_more 固定 false；无 limit/cursor，客户端不要构造续读游标。"
+    },
+    "CLIAuthSession": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "connection_id": {
+          "type": "string"
+        },
+        "connect_url": {
+          "type": "string",
+          "description": "十分钟有效、只能开始一次的 bearer capability。不要记录、缓存、交给模型或写入前端持久存储。",
+          "format": "uri"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "connection_id",
+        "connect_url",
+        "expires_at"
+      ],
+      "additionalProperties": false,
+      "description": "每次 POST 返回新的授权能力；有意不提供幂等重放，避免重放已消费入口或持久保存 bearer 链接。"
+    },
+    "CLIAuthSessionCreate": {
+      "type": "object",
+      "properties": {
+        "provider_id": {
+          "type": "string",
+          "description": "授权提供方 ID，项目内唯一。",
+          "minLength": 1,
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+        }
+      },
+      "required": [
+        "provider_id"
+      ],
+      "additionalProperties": false,
+      "description": "仅 Feishu OAuth。按可信 UserID 创建/复用自己的账号；不能选择 user_id、project mode 或其他 connection_id。"
     }
   }
 }

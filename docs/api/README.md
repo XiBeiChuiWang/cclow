@@ -2,11 +2,11 @@
 
 核心服务仍是一个 Go 进程，两个 HTTP 边界在路由、身份、处理逻辑、视图和契约上独立。两端通过内部应用服务调用同一套 Agent 引擎和 MySQL；管理端不请求应用端 HTTP。
 
-- 应用：`GET /openapi.json`，对应 [runtime.json](runtime.json)，35 项操作（运行 30、协议入口 2、公开健康/契约 3）。
-- 管理：`GET /admin/v1/openapi.json`，管理员鉴权，对应 [admin.json](admin.json)，132 项操作（管理 131、受保护 metrics 1）。
-- 合计 167 项 Core 操作；独立 Web 的 `/console/session` GET/POST/DELETE 另外计算。
+- 应用：`GET /openapi.json`，对应 [runtime.json](runtime.json)，41 项操作（业务运行 30、个人授权 4、渠道入口 2、公开 OAuth 能力 2、公开健康/契约 3）。
+- 管理：`GET /admin/v1/openapi.json`，管理员鉴权，对应 [admin.json](admin.json)，148 项操作（管理 147、受保护 metrics 1）。
+- 合计 189 项 Core 操作；独立 Web 的 `/console/session` GET/POST/DELETE 另外计算。
 
-源声明分别放在 `runtime/`、`admin/`，不引用另一份 OpenAPI。`python3 scripts/generate-api.py` 生成两份契约、兼容文件 `openapi.json` 和管理表单 Schema；`--check` 检查产物是否过期。路由测试同时核对已批准的 131 项旧操作映射、167 项目标操作、实际 Hertz 路由和所有 Schema 引用。
+源声明分别放在 `runtime/`、`admin/`，不引用另一份 OpenAPI。`python3 scripts/generate-api.py` 生成两份契约、兼容文件 `openapi.json` 和管理表单 Schema；`--check` 检查产物是否过期。路由测试同时核对已批准的 131 项旧操作映射、189 项目标操作、实际 Hertz 路由和所有 Schema 引用。
 
 ## 身份与数据归属
 
@@ -20,11 +20,11 @@ B 端只接受统一 `admin`，可以管理全部项目。路径中的 `tenant_i
 
 请求体为 UTF-8 JSON 对象，写入不得传未知字段；上传使用 multipart。错误采用 `application/problem+json`，字段含 `type/title/status/detail/code/request_id/retryable/stage`。客户端应依赖稳定 code；不要把错误文字作为状态机。
 
-命令携带 `Idempotency-Key`（1–256 个字母、数字、点、冒号、下划线或连字符）。同身份、操作和 Key 的相同输入重放原结果，并返回 `Idempotency-Replayed: true`；不同输入返回 409。当前已保存配置的 `/validations` 不创建副作用，不要求幂等头。异步命令返回 202 与管理域或应用域自身的 Location，202 仅表示已接收。
+命令携带 `Idempotency-Key`（1–256 个字母、数字、点、冒号、下划线或连字符）。同身份、操作和 Key 的相同输入重放原结果，并返回 `Idempotency-Replayed: true`；不同输入返回 409。当前已保存配置的 `/validations` 不创建副作用，不要求幂等头。授权会话创建每次生成新一次性 capability，临时登录 stdin 不持久保存，两者也不要求幂等键且不重放；Provider/Connection 创建、撤销、账号 jobs 虽持久幂等，当前不输出 Idempotency-Replayed 标记，详见[能力接入指南](capability-management.md#与现有标准协议的差异)。异步命令返回 202 与管理域或应用域自身的 Location，202 仅表示已接收。
 
 配置详情返回强 ETag `"vN"`，PATCH/DELETE 必须带原值 `If-Match`；缺失返回 428，版本不符返回 412。PATCH 使用 `application/merge-patch+json`，null 表示移除并恢复该字段的默认语义，随后校验完整候选配置。定时任务使用自己的 `"sN-gN"` 标签。条件读取在资源授权之后进行，匹配 If-None-Match 返回 304。
 
-列表使用 `limit`（默认 20，上限 100）与不透明 `cursor`，响应为 `items/has_more/next_cursor`。客户端原样回传 cursor；更换身份、项目或过滤条件时从第一页开始。不可见资源在 SQL 分页前过滤，不能以取满一页后再剔除替代。管理端会话、任务及文件可按 purpose 区分 business/debug。
+可分页列表使用 `limit`（默认 20，上限 100）与不透明 `cursor`，响应为 `items/has_more/next_cursor`。客户端原样回传 cursor；更换身份、项目或过滤条件时从第一页开始。不可见资源在 SQL 分页前过滤，不能以取满一页后再剔除替代。管理端会话、任务及文件可按 purpose 区分 business/debug。授权 Provider/Connection 当前一次返回按 ID 排序的全部可见记录，has_more=false，不接受 limit/cursor。
 
 文件内容接口支持强 ETag、If-None-Match、单段 `Range: bytes=start-end`（含后缀和开放结束范围）与 If-Range。返回 206 时提供 Content-Range；不支持多段或不可满足范围返回 416 和 `bytes */size`。下载均先鉴权。允许的 CORS 来源通过部署配置明确列举，浏览器可读取 ETag、Location、请求/重放和 Range 响应头。
 
@@ -45,6 +45,12 @@ B 端只接受统一 `admin`，可以管理全部项目。路径中的 `tenant_i
 `allowed_tools`（MCP）省略/null 是全部、[] 是禁用、非空数组是指定工具。Agent 的 MCP/知识来源/进程工具/Skill 来源同样保留 null 与 [] 的区别；CLI binding 省略或 [] 均不额外挂载 CLI。执行环境可以选择部署启用的 local 或 Docker；local 按项目/会话建立工作目录，不提供系统级租户隔离。
 
 知识维护属于外部系统，本核提供检索扩展接口；业务变更仍通过业务 CLI。计划、人工触发、飞书/Webhook 入口、调试都提交到共享持久执行队列，不各自复制 Agent Loop。外部命令结果未知时保留 needs_attention，不因重启或迁移自动重跑。
+
+## 能力安装、账号授权、Skill 与飞书
+
+软件安装、授权 Provider、账号 Connection 和 Agent CLI Binding 分开管理。安装与导入通过持久管理任务执行，成功后 CAS 发布；Skill 更新/恢复保留已接收 Run 的原快照。个人账号在实际调用时按可信用户解析，群任务不注入个人凭证，撤销立即影响后续调用。飞书消息接收支持官方 SDK WebSocket 与兼容 webhook；个人 OAuth 浏览器入口独立于消息接收模式，并使用公开短期能力与 OAuth v3 Token 交换。
+
+完整字段、逐接口输入输出、安装和 GitHub 示例、OAuth/私群限制、标准协议例外与飞书诊断见[能力接入指南](capability-management.md)。新增接口同样逐项列入两份独立 OpenAPI、[应用明细](runtime.md)和[管理明细](admin.md)。
 
 ## 管理观测与调试
 

@@ -14637,6 +14637,1986 @@ Requires administrator identity. Configuration writes validate dependency and se
 }
 ```
 
+## GET /admin/v1/tenants/{tenant_id}/management-jobs
+
+列出项目持久管理任务
+
+鉴权：管理员。
+
+按 created_at、id 倒序进行项目隔离的游标分页。limit 默认 20、范围 1–100，status 可筛选；原样回传 next_cursor，改变过滤条件时重新开始。任务输入和租约信息始终隐藏。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `limit` | query | 否 | `{"type": "integer", "minimum": 1, "maximum": 100, "default": 20}` |
+| `cursor` | query | 否 | `{"type": "string"}` |
+| `status` | query | 否 | `{"type": "string", "enum": ["queued", "running", "canceling", "canceled", "succeeded", "failed", "needs_attention"]}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJobPage"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/tenants/{tenant_id}/management-jobs/{job_id}
+
+读取管理任务状态、结果和日志
+
+鉴权：管理员。
+
+只读取本项目任务。queued/running/canceling 为处理中；succeeded/failed/canceled/needs_attention 为结束状态。外部命令结果未知的 needs_attention 需要管理员核对，不能自动重放。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `job_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/management-jobs/{job_id}/cancellations
+
+请求取消管理任务
+
+鉴权：管理员。
+
+登记取消意图；未开始任务可直接 canceled，执行中先 canceling。响应不保证业务外部副作用已撤销；重复命令以原 Key 查询结果。无请求体。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `job_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+返回定义：
+
+```json
+{
+  "202": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "description": "轮询该项目 management-jobs/{id}；202 仅表示排队接收。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/cli-installations
+
+安装或更新项目 CLI 并发布绑定
+
+鉴权：管理员。
+
+运行 npm/pip/显式 argv 安装到项目/环境专有的新版本目录。local 使用清理后的环境；Docker 在所选镜像中执行、只写新安装目录，业务运行只读挂载。npm/pip 基础运行时须由所选环境提供。更新必须传当前 CLI binding expected_version；安装/可执行验证成功后才 CAS 切换，失败保留旧绑定。与授权账号无关。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/CLIInstallationRequest"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "202": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "description": "轮询该项目 management-jobs/{id}；202 仅表示排队接收。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "429": {
+    "description": "MANAGEMENT_QUEUE_FULL；全局或项目管理任务队列容量已满，retryable=true，稍后用同一幂等键重试。",
+    "headers": {
+      "Retry-After": {
+        "description": "当前建议 1 秒后重试。",
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/skill-imports
+
+上传 Skill 或从 GitHub 创建候选导入任务
+
+鉴权：管理员。
+
+JSON 仅允许 github.com 仓库，ref 先解析为实际 commit，再下载有界 ZIP。私有仓库 credential_ref 为本项目 cli-purpose 密钥引用，不接受原始 Token。multipart 必须恰好一个 file：ZIP 最多 20 MiB 或单个 SKILL.md 最多 1 MiB。GitHub 下载最多 64 MiB，解压总读取最多 128 MiB；每个 Skill 最多 256 文件/8 MiB、每文件 1 MiB。拒绝绝对/穿越路径、软硬链接、设备文件与重复条目。仅暂存和验证，不执行代码；多个候选需逐项应用。 完整公开结果（含所有候选与文件校验映射）序列化 UTF-8 JSON 最多 8 MiB；超限在任务中明确 failed/MANAGEMENT_RESULT_TOO_LARGE，不截断候选，可缩小子目录或分批导入。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/SkillImportRequest"
+      }
+    },
+    "multipart/form-data": {
+      "schema": {
+        "$ref": "#/components/schemas/SkillImportUpload"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "202": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "description": "轮询该项目 management-jobs/{id}；202 仅表示排队接收。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "413": {
+    "description": "请求或文件超过允许大小。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "Content-Type 不支持。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "429": {
+    "description": "MANAGEMENT_QUEUE_FULL；全局或项目管理任务队列容量已满，retryable=true，稍后用同一幂等键重试。",
+    "headers": {
+      "Retry-After": {
+        "description": "当前建议 1 秒后重试。",
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/skill-imports/{job_id}/skills
+
+发布一个已验证的 Skill 候选
+
+鉴权：管理员。
+
+仅成功的本项目 Skill 导入任务可用。path 必须匹配 candidates，不能传服务器路径。创建省略 expected_version，返回 201；更新必须携带当前 version，返回 200，并保留资源 alias/override。内容先验证并发布不可变包，CAS 成功才切换配置，已有 Run 保留原快照。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `job_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/SkillImportApplyRequest"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "201": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/Skill"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "本项目 Skill 资源详情地址。"
+      },
+      "ETag": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "资源版本强标签，例如 \"v3\"。"
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "当前资源版本已变化；读取新版本后明确重试。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "Content-Type 不支持。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "200": {
+    "description": "更新已有资源成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/Skill"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "本项目 Skill 资源详情地址。"
+      },
+      "ETag": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "资源版本强标签，例如 \"v3\"。"
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/skills/{resource_id}/restorations
+
+以当前 CAS 恢复历史 Skill 包
+
+鉴权：管理员。
+
+revision_id 必须属于同项目同 Skill ID 且引用已导入的不可变包。expected_version 是当前资源版本，必填且大于零；不使用 If-Match。恢复通过新配置修订发布历史内容，不覆盖历史，内容漂移时拒绝。历史可通过 /revisions?resource_kind=skills&resource_id=... 查询。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `resource_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/SkillRestorationRequest"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/Skill"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "本项目 Skill 资源详情地址。"
+      },
+      "ETag": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "资源版本强标签，例如 \"v3\"。"
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "当前资源版本已变化；读取新版本后明确重试。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "Content-Type 不支持。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/tenants/{tenant_id}/cli-auth-providers
+
+列出项目 CLI 授权方式
+
+鉴权：管理员。
+
+管理员读取本项目 Provider 元数据；当前一次返回按 ID 排序的全部可见记录、has_more=false，无 limit/cursor。Provider 配置不包含账号秘密。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/CLIAuthProviderPage"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/cli-auth-providers
+
+创建项目 CLI 授权方式
+
+鉴权：管理员。
+
+static_env 注入加密静态变量；cli_profile 配置隔离 Profile 的登录/状态/退出 argv；feishu_oauth 复用指定飞书 Binding；unsupported 明确标记无法支持的登录方式。Idempotency-Key 相同输入原子重放公开元数据，变更输入 409；当前不输出 Idempotency-Replayed 标记，也无单资源 GET/Location。Provider 无通用 PATCH/DELETE 接口。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/CLIAuthProviderWrite"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "201": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/CLIAuthProvider"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/tenants/{tenant_id}/cli-connections
+
+列出项目 CLI 授权账号
+
+鉴权：管理员。
+
+只返回本项目公开元数据，可包含项目账号及明确用户账号。当前一次返回按 ID 排序的全部可见记录、has_more=false，无 limit/cursor；不返回静态 env、Token 或 Profile。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/CLIConnectionPage"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/cli-connections
+
+创建项目或指定用户的授权账号
+
+鉴权：管理员。
+
+mode=project 不得带 user_id；mode=user 必须明确 user_id。static_env 必须带写入专用 env，其他方式不接受 env。秘密用部署主密钥加密；元数据幂等重放无 Idempotency-Replayed 标记，变更输入 409。没有单账号 GET/Location；用列表发现 ID。安装不等于登录成功。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/CLIConnectionCreate"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "201": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/CLIConnection"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/cli-connections/{connection_id}/revocations
+
+撤销项目内授权账号
+
+鉴权：管理员。
+
+立即阻止后续工具调用并使旧授权会话失效，秘密不返回。无请求体；幂等重放公开元数据但当前无 Idempotency-Replayed 标记。若要重新授权，显式创建新会话；不能靠业务请求悄悄恢复撤销状态。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `connection_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/CLIConnection"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/cli-connections/{connection_id}/jobs
+
+执行账号登录、状态检查或退出
+
+鉴权：管理员。
+
+action=login/status/logout，对 cli_profile 在所选环境与独立持久 Profile 中运行 argv；不修改全局 HOME。非 profile 登录需走静态凭证或 OAuth 会话，返回明确不支持。返回管理任务并轮询；登录日志可能显示 URL/验证码，status/logout 输出抑制。幂等复用任务，但当前不提供 Idempotency-Replayed 标记。 实时浏览器/设备提示仅接收适配器 stdout 的 CCLOW_AUTH_INSTRUCTION JSON 行（HTTPS url 与可选 code，或 prompt=enter_code）；普通 stdout/stderr 最多缓冲 16 KiB，仅成功退出后按最终 Profile 凭证脱敏再输出；失败/中断/发送输入后普通输出不记录。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `connection_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/CLIAuthJobRequest"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "202": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "description": "轮询该项目 management-jobs/{id}；202 仅表示排队接收。",
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "429": {
+    "description": "MANAGEMENT_QUEUE_FULL；全局或项目管理任务队列容量已满，retryable=true，稍后用同一幂等键重试。",
+    "headers": {
+      "Retry-After": {
+        "description": "当前建议 1 秒后重试。",
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/cli-connections/{connection_id}/inputs
+
+向正在登录的 CLI 发送一次临时输入
+
+鉴权：管理员。
+
+仅发送到当前服务主机上活跃 login 的 stdin，服务追加换行；1–8192 字节，禁止 NUL。输入不入日志/数据库，不要求 Idempotency-Key，不保存、不重放。发送后抑制后续 CLI 输出以防回显秘密。没有活动输入或在其他主机时 409 CLI_INPUT_UNAVAILABLE；TTY/桌面专用流程不会伪装成功。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `connection_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/CLIAuthInput"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "204": {
+    "description": "成功"
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/cli-auth-sessions
+
+为账号生成新的飞书浏览器授权入口
+
+鉴权：管理员。
+
+仅 feishu_oauth；返回十分钟一次性 connect_url，绑定项目、账号代次和发起人。每次调用创建新能力，故意不要求幂等键、不缓存/重放响应；不要记录链接。最多每项目 1000 个未结束会话。个人账号必须是可信 Feishu 发送人身份；明确为已撤销账号建会话会更新为 pending，旧会话不会恢复。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/CLIAuthSessionCreate"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "201": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/CLIAuthSession"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/tenants/{tenant_id}/channel-bindings/{resource_id}/connection
+
+查看飞书长连接/回调接收状态
+
+鉴权：管理员。
+
+仅本项目有效飞书 Binding；返回脱敏传输状态，webhook 模式固定表明 webhook。websocket 配置变更/停用/秘密轮换在后台轮询后应用，连接/重连由官方 SDK 执行；每 App 只允许一个接收 Binding，租约避免重复实例消费。connected 不等于消息订阅、业务权限或 Delivery 回复均已成功；继续结合检查任务、会话事件和投递记录诊断。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `resource_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/FeishuConnectionStatus"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
 # 数据结构
 
 ## Principal
@@ -14649,7 +16629,8 @@ Requires administrator identity. Configuration writes validate dependency and se
       "type": "string"
     },
     "subject_type": {
-      "const": "application"
+      "type": "string",
+      "description": "事实记录中的发起者类型，例如 admin/platform/application/schedule；管理接口鉴权只接受管理员。"
     },
     "subject_id": {
       "type": "string"
@@ -15835,6 +17816,13 @@ Requires administrator identity. Configuration writes validate dependency and se
         "type": "string"
       },
       "type": "object"
+    },
+    "installation_id": {
+      "type": "string",
+      "description": "管理安装任务生成的安装版本 ID；发布后绑定到该版本目录。"
+    },
+    "auth": {
+      "$ref": "#/components/schemas/CLIAuthBinding"
     }
   },
   "required": [
@@ -15894,6 +17882,13 @@ Requires administrator identity. Configuration writes validate dependency and se
     "updated_at": {
       "type": "string",
       "format": "date-time"
+    },
+    "installation_id": {
+      "type": "string",
+      "description": "管理安装任务生成的安装版本 ID；发布后绑定到该版本目录。"
+    },
+    "auth": {
+      "$ref": "#/components/schemas/CLIAuthBinding"
     }
   },
   "required": [
@@ -15941,10 +17936,12 @@ Requires administrator identity. Configuration writes validate dependency and se
           "type": "string"
         },
         "app_id": {
-          "type": "string"
+          "type": "string",
+          "description": "飞书自建应用 AppID；同一 App 只能有一个长连接消息接收 Binding。"
         },
         "app_secret_env": {
-          "type": "string"
+          "type": "string",
+          "description": "本项目 channel-purpose 秘密引用（例如 secret:feishu_app_secret）或受信任部署环境引用；不是应用 Secret 明文。"
         },
         "bot_open_id": {
           "type": "string"
@@ -15953,24 +17950,62 @@ Requires administrator identity. Configuration writes validate dependency and se
           "type": "string"
         },
         "encrypt_key_env": {
-          "type": "string"
+          "type": "string",
+          "description": "可选 webhook Encrypt Key 引用，项目秘密 purpose=channel；不是密钥明文。"
         },
         "group_policy": {
-          "type": "string"
+          "type": "string",
+          "description": "mention 默认仅群 @ 机器人时响应；all 接收全部符合条件消息。",
+          "enum": [
+            "mention",
+            "all",
+            ""
+          ],
+          "default": "mention"
         },
         "tenant_key": {
           "type": "string"
         },
         "verification_token_env": {
-          "type": "string"
+          "type": "string",
+          "description": "HTTP webhook 必填的 Verification Token 引用；websocket 不要求。项目秘密 purpose=channel。"
+        },
+        "mode": {
+          "type": "string",
+          "description": "websocket 为官方 SDK 长连接接收事件，无公网消息回调要求；省略/空保留 legacy webhook。两种模式共用私聊/群聊/话题及回复逻辑。",
+          "enum": [
+            "websocket",
+            "webhook",
+            ""
+          ],
+          "default": "webhook"
         }
       },
       "required": [
         "app_id",
-        "app_secret_env",
-        "verification_token_env"
+        "app_secret_env"
       ],
-      "type": "object"
+      "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "const": "websocket"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "required": [
+              "verification_token_env"
+            ]
+          }
+        }
+      ]
     },
     "id": {
       "type": "string"
@@ -16036,10 +18071,12 @@ Requires administrator identity. Configuration writes validate dependency and se
           "type": "string"
         },
         "app_id": {
-          "type": "string"
+          "type": "string",
+          "description": "飞书自建应用 AppID；同一 App 只能有一个长连接消息接收 Binding。"
         },
         "app_secret_env": {
-          "type": "string"
+          "type": "string",
+          "description": "本项目 channel-purpose 秘密引用（例如 secret:feishu_app_secret）或受信任部署环境引用；不是应用 Secret 明文。"
         },
         "bot_open_id": {
           "type": "string"
@@ -16048,24 +18085,62 @@ Requires administrator identity. Configuration writes validate dependency and se
           "type": "string"
         },
         "encrypt_key_env": {
-          "type": "string"
+          "type": "string",
+          "description": "可选 webhook Encrypt Key 引用，项目秘密 purpose=channel；不是密钥明文。"
         },
         "group_policy": {
-          "type": "string"
+          "type": "string",
+          "description": "mention 默认仅群 @ 机器人时响应；all 接收全部符合条件消息。",
+          "enum": [
+            "mention",
+            "all",
+            ""
+          ],
+          "default": "mention"
         },
         "tenant_key": {
           "type": "string"
         },
         "verification_token_env": {
-          "type": "string"
+          "type": "string",
+          "description": "HTTP webhook 必填的 Verification Token 引用；websocket 不要求。项目秘密 purpose=channel。"
+        },
+        "mode": {
+          "type": "string",
+          "description": "websocket 为官方 SDK 长连接接收事件，无公网消息回调要求；省略/空保留 legacy webhook。两种模式共用私聊/群聊/话题及回复逻辑。",
+          "enum": [
+            "websocket",
+            "webhook",
+            ""
+          ],
+          "default": "webhook"
         }
       },
       "required": [
         "app_id",
-        "app_secret_env",
-        "verification_token_env"
+        "app_secret_env"
       ],
-      "type": "object"
+      "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "const": "websocket"
+              }
+            }
+          },
+          "then": {},
+          "else": {
+            "required": [
+              "verification_token_env"
+            ]
+          }
+        }
+      ]
     },
     "id": {
       "type": "string"
@@ -16851,6 +18926,9 @@ Requires administrator identity. Configuration writes validate dependency and se
     },
     "id": {
       "type": "string"
+    },
+    "provenance": {
+      "$ref": "#/components/schemas/SkillProvenance"
     }
   },
   "required": [
@@ -16915,6 +18993,10 @@ Requires administrator identity. Configuration writes validate dependency and se
       "additionalProperties": {
         "type": "string"
       }
+    },
+    "provenance": {
+      "$ref": "#/components/schemas/SkillProvenance",
+      "readOnly": true
     }
   },
   "required": [
@@ -19541,6 +21623,15 @@ Requires administrator identity. Configuration writes validate dependency and se
         "total_tokens"
       ],
       "type": "object"
+    },
+    "credential_context": {
+      "type": "string",
+      "enum": [
+        "private",
+        "group"
+      ],
+      "readOnly": true,
+      "description": "可信渠道适配器设置的个人凭证上下文；飞书私聊为 private、群聊为 group。HTTP 请求体不能设置。未设置不表示请求方可选择个人账号。"
     }
   },
   "required": [
@@ -19728,5 +21819,1292 @@ Requires administrator identity. Configuration writes validate dependency and se
     "created_at"
   ],
   "type": "object"
+}
+```
+
+## CLIConnection
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "tenant_id": {
+      "type": "string"
+    },
+    "provider_id": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "project",
+        "user"
+      ]
+    },
+    "user_id": {
+      "type": "string",
+      "description": "仅 user 模式输出所属可信最终用户；不来自提示词。"
+    },
+    "label": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "active",
+        "revoked",
+        "expired",
+        "unsupported"
+      ]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "tenant_id",
+    "provider_id",
+    "mode",
+    "status",
+    "created_at",
+    "updated_at"
+  ],
+  "additionalProperties": false,
+  "description": "公开账号元数据。绝不返回 env、Token、refresh_token、Profile 路径、密文或内部版本代号。撤销立即影响后续工具调用。"
+}
+```
+
+## CLIConnectionCreate
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "provider_id": {
+      "type": "string",
+      "description": "授权提供方 ID，项目内唯一。",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "env": {
+      "type": "object",
+      "writeOnly": true,
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": {
+        "pattern": "^[A-Z][A-Z0-9_]{0,95}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 16384
+      },
+      "description": "仅 static_env 接受，且必填 1–64 个值。禁止 HOME/PATH/CCLOW_/LD_/DYLD_/XDG_/PYTHON 等保留名称；值加密保存，不回显。"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "project",
+        "user"
+      ]
+    },
+    "user_id": {
+      "type": "string",
+      "description": "mode=user 时必填，必须是明确的最终用户。个人飞书 OAuth 必须使用经渠道验证的 feishu: 身份。",
+      "maxLength": 512
+    }
+  },
+  "required": [
+    "provider_id",
+    "mode"
+  ],
+  "additionalProperties": false,
+  "description": "静态 env 是写入秘密，提交后应从客户端内存清除。非静态 Provider 不接受 env。",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "user"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "user_id"
+        ],
+        "properties": {
+          "user_id": {
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "project"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "user_id": {
+            "maxLength": 0
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+## CLIConnectionPage
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CLIConnection"
+      }
+    },
+    "has_more": {
+      "type": "boolean",
+      "const": false
+    }
+  },
+  "required": [
+    "items",
+    "has_more"
+  ],
+  "additionalProperties": false,
+  "description": "当前一次返回全部可见记录，按 ID 排序，has_more 固定 false；无 limit/cursor，客户端不要构造续读游标。"
+}
+```
+
+## CLIAuthSession
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "connection_id": {
+      "type": "string"
+    },
+    "connect_url": {
+      "type": "string",
+      "description": "十分钟有效、只能开始一次的 bearer capability。不要记录、缓存、交给模型或写入前端持久存储。",
+      "format": "uri"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "connection_id",
+    "connect_url",
+    "expires_at"
+  ],
+  "additionalProperties": false,
+  "description": "每次 POST 返回新的授权能力；有意不提供幂等重放，避免重放已消费入口或持久保存 bearer 链接。"
+}
+```
+
+## CLIAuthProvider
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "授权提供方 ID，项目内唯一。",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "static_env",
+        "cli_profile",
+        "feishu_oauth",
+        "unsupported"
+      ]
+    },
+    "environment_id": {
+      "type": "string",
+      "description": "cli_profile 的执行环境。省略时采用项目默认环境；无默认时仅在部署启用 local 时使用 local。"
+    },
+    "login_command": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "prefixItems": [
+        {
+          "type": "string",
+          "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+          "pattern": "^/"
+        }
+      ],
+      "items": {
+        "type": "string",
+        "maxLength": 8192
+      },
+      "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+    },
+    "status_command": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "prefixItems": [
+        {
+          "type": "string",
+          "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+          "pattern": "^/"
+        }
+      ],
+      "items": {
+        "type": "string",
+        "maxLength": 8192
+      },
+      "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+    },
+    "logout_command": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "prefixItems": [
+        {
+          "type": "string",
+          "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+          "pattern": "^/"
+        }
+      ],
+      "items": {
+        "type": "string",
+        "maxLength": 8192
+      },
+      "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+    },
+    "profile_env": {
+      "type": "string",
+      "description": "可选 CLI 专用 Profile 目录变量名；HOME/XDG 由服务设置，禁止覆盖 PATH/CCLOW_/LD_/DYLD_/PYTHON 等保留环境变量。",
+      "pattern": "^(?:[A-Z][A-Z0-9_]{0,95})?$"
+    },
+    "feishu_binding_id": {
+      "type": "string",
+      "description": "feishu_oauth 必填；同项目有效飞书渠道 Binding，复用 AppID 与应用秘密引用。"
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "description": "单个 OAuth scope，不含空白；需要刷新时申请 offline_access。",
+        "maxLength": 256
+      },
+      "maxItems": 128
+    },
+    "token_env": {
+      "type": "string",
+      "description": "UAT 注入变量；默认 LARKSUITE_CLI_USER_ACCESS_TOKEN。"
+    },
+    "app_id_env": {
+      "type": "string",
+      "description": "AppID 注入变量；默认 LARKSUITE_CLI_APP_ID。"
+    }
+  },
+  "required": [
+    "id",
+    "kind"
+  ],
+  "additionalProperties": false,
+  "description": "项目授权方式配置。Provider 不包含账号凭证；cli_profile 必须提供 login/status/logout 三组 argv。unsupported 明确表示不支持的桌面/TTY 专用流程。 cli_profile 需要实时浏览器/设备指令时，登录适配器输出专用 CCLOW_AUTH_INSTRUCTION JSON 行；普通输出不会直接流入日志。",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "cli_profile"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "login_command",
+          "status_command",
+          "logout_command"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "feishu_oauth"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "feishu_binding_id"
+        ]
+      }
+    }
+  ]
+}
+```
+
+## CLIAuthProviderWrite
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "授权提供方 ID，项目内唯一。",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "static_env",
+        "cli_profile",
+        "feishu_oauth",
+        "unsupported"
+      ]
+    },
+    "environment_id": {
+      "type": "string",
+      "description": "cli_profile 的执行环境。省略时采用项目默认环境；无默认时仅在部署启用 local 时使用 local。"
+    },
+    "login_command": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "prefixItems": [
+        {
+          "type": "string",
+          "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+          "pattern": "^/"
+        }
+      ],
+      "items": {
+        "type": "string",
+        "maxLength": 8192
+      },
+      "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+    },
+    "status_command": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "prefixItems": [
+        {
+          "type": "string",
+          "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+          "pattern": "^/"
+        }
+      ],
+      "items": {
+        "type": "string",
+        "maxLength": 8192
+      },
+      "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+    },
+    "logout_command": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "prefixItems": [
+        {
+          "type": "string",
+          "description": "可执行文件绝对路径；Docker 模式为所选镜像/安装挂载内路径。",
+          "pattern": "^/"
+        }
+      ],
+      "items": {
+        "type": "string",
+        "maxLength": 8192
+      },
+      "description": "argv 数组，无隐式 shell；需要 shell 时显式指定其可执行路径及参数。"
+    },
+    "profile_env": {
+      "type": "string",
+      "description": "可选 CLI 专用 Profile 目录变量名；HOME/XDG 由服务设置，禁止覆盖 PATH/CCLOW_/LD_/DYLD_/PYTHON 等保留环境变量。",
+      "pattern": "^(?:[A-Z][A-Z0-9_]{0,95})?$"
+    },
+    "feishu_binding_id": {
+      "type": "string",
+      "description": "feishu_oauth 必填；同项目有效飞书渠道 Binding，复用 AppID 与应用秘密引用。"
+    },
+    "scopes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "description": "单个 OAuth scope，不含空白；需要刷新时申请 offline_access。",
+        "maxLength": 256
+      },
+      "maxItems": 128
+    },
+    "token_env": {
+      "type": "string",
+      "description": "UAT 注入变量；默认 LARKSUITE_CLI_USER_ACCESS_TOKEN。"
+    },
+    "app_id_env": {
+      "type": "string",
+      "description": "AppID 注入变量；默认 LARKSUITE_CLI_APP_ID。"
+    }
+  },
+  "required": [
+    "id",
+    "kind"
+  ],
+  "additionalProperties": false,
+  "description": "项目授权方式配置。Provider 不包含账号凭证；cli_profile 必须提供 login/status/logout 三组 argv。unsupported 明确表示不支持的桌面/TTY 专用流程。 cli_profile 需要实时浏览器/设备指令时，登录适配器输出专用 CCLOW_AUTH_INSTRUCTION JSON 行；普通输出不会直接流入日志。",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "cli_profile"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "login_command",
+          "status_command",
+          "logout_command"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "feishu_oauth"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "feishu_binding_id"
+        ]
+      }
+    }
+  ]
+}
+```
+
+## CLIAuthProviderPage
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CLIAuthProvider"
+      }
+    },
+    "has_more": {
+      "type": "boolean",
+      "const": false
+    }
+  },
+  "required": [
+    "items",
+    "has_more"
+  ],
+  "additionalProperties": false,
+  "description": "当前一次返回全部可见记录，按 ID 排序，has_more 固定 false；无 limit/cursor，客户端不要构造续读游标。"
+}
+```
+
+## CLIAuthJobRequest
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "enum": [
+        "login",
+        "status",
+        "logout"
+      ]
+    }
+  },
+  "required": [
+    "action"
+  ],
+  "additionalProperties": false
+}
+```
+
+## CLIAuthInput
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "input": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8192,
+      "writeOnly": true,
+      "description": "一次 stdin 输入；服务追加换行。只在当前主机正在运行的登录任务上有效，绝不持久保存或重放。 提交后普通 CLI 输出不再写入日志，避免回显凭证。"
+    }
+  },
+  "required": [
+    "input"
+  ],
+  "additionalProperties": false
+}
+```
+
+## CLIAuthSessionCreate
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "connection_id": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "connection_id"
+  ],
+  "additionalProperties": false,
+  "description": "为指定 Feishu OAuth Connection 生成新能力；明确在已撤销账号上创建会将其更新为 pending，旧代次会话仍失效。"
+}
+```
+
+## SkillProvenance
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "upload",
+        "github"
+      ]
+    },
+    "repository": {
+      "type": "string",
+      "description": "规范化 GitHub 仓库 HTTPS URL。"
+    },
+    "ref": {
+      "type": "string",
+      "description": "调用者请求的 branch/tag/commit；省略表示默认 HEAD。"
+    },
+    "commit": {
+      "type": "string",
+      "description": "下载前解析出的实际 commit SHA。",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "path": {
+      "type": "string",
+      "description": "所选包在仓库中的相对路径；根包为 .。"
+    },
+    "content_version": {
+      "type": "string",
+      "description": "原始包的 SHA-256 内容版本，与资源 alias 独立。",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "import_job_id": {
+      "type": "string",
+      "description": "创建暂存包的管理任务 ID。"
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "additionalProperties": false,
+  "description": "导入来源元数据；无 Token、凭证引用或服务器暂存路径。用于历史包完整性校验。"
+}
+```
+
+## CLIAuthBinding
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "provider_id": {
+      "type": "string",
+      "description": "授权提供方 ID，项目内唯一。",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "project",
+        "user"
+      ]
+    },
+    "connection_id": {
+      "type": "string",
+      "description": "project 模式必须明确选择同项目同 Provider 账号；user 模式不得指定其他用户账号。"
+    }
+  },
+  "required": [
+    "provider_id",
+    "mode"
+  ],
+  "additionalProperties": false,
+  "description": "软件安装、授权账号和 Agent 绑定相互独立。user 在实际工具调用时按 Run 的可信 UserID 查找，绝不回退管理员或项目账号。",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "project"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "connection_id"
+        ],
+        "properties": {
+          "connection_id": {
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "user"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "connection_id": {
+            "maxLength": 0
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+## SkillSource
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "description": "管理资源相对目录；公开 Skill 读取隐藏该服务器路径。"
+    },
+    "alias": {
+      "type": "string"
+    },
+    "override": {
+      "type": "boolean"
+    },
+    "provenance": {
+      "$ref": "#/components/schemas/SkillProvenance"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "additionalProperties": false,
+  "description": "启动/兼容资源结构。日常导入优先使用 skill-imports，无需填写服务器目录。"
+}
+```
+
+## SkillImportCandidate
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "description": "相对于所选导入根目录的包路径，根包为 .。"
+    },
+    "name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+      },
+      "description": "包内相对文件名到 SHA-256 的映射，不包含文件正文。"
+    },
+    "content_version": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "path",
+    "name",
+    "description",
+    "files",
+    "content_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+## SkillImportResult
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "candidates": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/SkillImportCandidate"
+      },
+      "maxItems": 128
+    },
+    "source": {
+      "$ref": "#/components/schemas/SkillProvenance"
+    }
+  },
+  "required": [
+    "candidates",
+    "source"
+  ],
+  "additionalProperties": false,
+  "description": "候选预览。多个包不会自动启用；管理员逐项应用。无服务器暂存路径。 完整公开管理结果最多 8 MiB（序列化 UTF-8 JSON）；超限任务明确失败 MANAGEMENT_RESULT_TOO_LARGE，不返回被截断的候选。可缩小 GitHub path 或分批导入。",
+  "x-max-serialized-bytes": 8388608
+}
+```
+
+## SkillImportRequest
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "repository": {
+      "type": "string",
+      "description": "owner/repo 或 https://github.com/owner/repo；只支持 github.com，不能填写任意下载地址。",
+      "examples": [
+        "acme/agent-skills"
+      ]
+    },
+    "ref": {
+      "type": "string",
+      "description": "branch、tag 或 commit；支持带斜线的 ref。下载前固定为实际 commit。",
+      "maxLength": 1024,
+      "examples": [
+        "feature/updated-skill"
+      ]
+    },
+    "path": {
+      "type": "string",
+      "description": "可选仓库子目录；相对路径，不能含空段、.、..、反斜线或绝对路径。",
+      "examples": [
+        "skills"
+      ]
+    },
+    "credential_ref": {
+      "type": "string",
+      "description": "仅私有仓库需要：本项目密钥库 cli-purpose 引用 secret:<id>。不能填写原始 Token、平台密钥或环境变量。",
+      "pattern": "^secret:[A-Za-z0-9_-]+$"
+    }
+  },
+  "required": [
+    "repository"
+  ],
+  "additionalProperties": false
+}
+```
+
+## SkillImportUpload
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary",
+      "description": "恰好一个命名 file：ZIP 最大 20 MiB，或单个 SKILL.md 最大 1 MiB。"
+    }
+  },
+  "required": [
+    "file"
+  ],
+  "additionalProperties": false
+}
+```
+
+## SkillImportApplyRequest
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "description": "必须与该管理任务已验证的候选 path 完全一致。",
+      "minLength": 1
+    },
+    "id": {
+      "type": "string",
+      "description": "资源 ID。",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "创建省略/0；更新必须为当前 Skill 资源 version，与内容版本 content_version 不同。"
+    }
+  },
+  "required": [
+    "path",
+    "id"
+  ],
+  "additionalProperties": false
+}
+```
+
+## SkillRestorationRequest
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "revision_id": {
+      "type": "string",
+      "description": "同项目、同 Skill ID 的历史资源修订 ID。",
+      "minLength": 1
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "当前资源 version，必填；通过 CAS 创建新修订，不覆盖历史。"
+    }
+  },
+  "required": [
+    "revision_id",
+    "expected_version"
+  ],
+  "additionalProperties": false
+}
+```
+
+## CLIInstallationRequest
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "资源 ID。",
+      "minLength": 1,
+      "maxLength": 96,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "environment_id": {
+      "type": "string",
+      "description": "项目已有执行环境 ID；安装运行在该 local/Docker 环境。",
+      "minLength": 1
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "npm",
+        "pip",
+        "command"
+      ]
+    },
+    "package": {
+      "type": "string",
+      "description": "npm/pip 必填，软件包名称。"
+    },
+    "version": {
+      "type": "string",
+      "description": "可选固定软件包版本；建议生产显式固定。"
+    },
+    "install_command": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "description": "kind=command 必填 argv；工作目录为新建的受控安装版本目录，无隐式 shell。"
+    },
+    "executable": {
+      "type": "string",
+      "description": "安装版本目录内的相对可执行位置，例如 bin/tool；pip 在该根目录直接创建 venv，因此同样使用 bin/tool，不需要额外 .venv 前缀。不能逃逸目录。",
+      "minLength": 1
+    },
+    "expected_version": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "新绑定省略/0；更新现有绑定必须等于其当前 version，否则 409 VERSION_CONFLICT。"
+    }
+  },
+  "required": [
+    "id",
+    "environment_id",
+    "kind",
+    "executable"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "command"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "install_command"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "npm",
+              "pip"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "package"
+        ]
+      }
+    }
+  ]
+}
+```
+
+## CLIInstallationResult
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "installation_id": {
+      "type": "string"
+    },
+    "binding_id": {
+      "type": "string"
+    },
+    "environment_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "package": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "actual_version": {
+      "type": "string"
+    },
+    "executable": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "installation_id",
+    "binding_id",
+    "environment_id",
+    "kind",
+    "package",
+    "version",
+    "actual_version",
+    "executable"
+  ],
+  "additionalProperties": false,
+  "description": "成功发布后的安装与 CLI 绑定信息。actual_version 为最长五秒的 --version 尽力探测，不支持时为空并有日志警告；不调用业务命令。executable 为实际发布命令位置。"
+}
+```
+
+## CLIAuthJobResult
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "connection": {
+      "$ref": "#/components/schemas/CLIConnection"
+    }
+  },
+  "required": [
+    "connection"
+  ],
+  "additionalProperties": false
+}
+```
+
+## ManagementJob
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "tenant_id": {
+      "type": "string"
+    },
+    "conversation_id": {
+      "type": "string"
+    },
+    "agent_id": {
+      "type": "string"
+    },
+    "binding_id": {
+      "type": "string"
+    },
+    "run_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "cli_install",
+        "skill_import",
+        "cli_login",
+        "cli_status",
+        "cli_logout"
+      ]
+    },
+    "target_ref": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "canceling",
+        "canceled",
+        "succeeded",
+        "failed",
+        "needs_attention"
+      ]
+    },
+    "focus": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "finished_at": {
+      "type": "string"
+    },
+    "initiated_by": {
+      "$ref": "#/components/schemas/Principal"
+    },
+    "error": {
+      "$ref": "#/components/schemas/Error"
+    },
+    "result": {
+      "oneOf": [
+        {
+          "$ref": "#/components/schemas/CLIInstallationResult"
+        },
+        {
+          "$ref": "#/components/schemas/SkillImportResult"
+        },
+        {
+          "$ref": "#/components/schemas/CLIAuthJobResult"
+        }
+      ],
+      "description": "成功的公开结果序列化为 UTF-8 JSON 后最多 8 MiB，包含 Skill 全部候选与校验映射。超限不截断，任务终态为 failed，error.code=MANAGEMENT_RESULT_TOO_LARGE，且无 result。",
+      "x-max-serialized-bytes": 8388608
+    },
+    "logs": {
+      "type": "string",
+      "description": "仅管理员可见的追加日志，上限 64 KiB。cli_profile 登录实时指令需使用 CCLOW_AUTH_INSTRUCTION JSON 标记；普通 stdout/stderr 最多缓冲 16 KiB，成功退出后经最终 Profile 凭证脱敏才输出，失败/中断/输入后不输出。status/logout 输出抑制。",
+      "maxLength": 65536
+    }
+  },
+  "required": [
+    "id",
+    "tenant_id",
+    "conversation_id",
+    "agent_id",
+    "binding_id",
+    "run_id",
+    "kind",
+    "target_ref",
+    "status",
+    "initiated_by",
+    "created_at",
+    "logs"
+  ],
+  "additionalProperties": false,
+  "description": "持久管理任务，Operation 字段平铺并增加 logs。Request/Token/租约/owner/epoch 不序列化。执行最多十分钟；已开始但租约/结果丢失进入 needs_attention，绝不自动重放外部命令。与已有 operations 队列分离。"
+}
+```
+
+## ManagementJobPage
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/ManagementJob"
+      }
+    },
+    "has_more": {
+      "type": "boolean"
+    },
+    "next_cursor": {
+      "type": "string",
+      "description": "不透明游标；仅 has_more=true 时有后续页。"
+    }
+  },
+  "required": [
+    "items",
+    "has_more"
+  ],
+  "additionalProperties": false,
+  "description": "游标分页。"
+}
+```
+
+## FeishuConnectionStatus
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tenant_id": {
+      "type": "string"
+    },
+    "binding_id": {
+      "type": "string"
+    },
+    "app_id": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "websocket",
+        "webhook"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "connecting",
+        "connected",
+        "reconnecting",
+        "error",
+        "disconnected",
+        "disabled",
+        "webhook"
+      ]
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_event_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "error_code": {
+      "type": "string",
+      "description": "脱敏诊断 code；无原始凭证、握手 URL、owner 或租约信息。"
+    }
+  },
+  "required": [
+    "tenant_id",
+    "binding_id",
+    "app_id",
+    "mode",
+    "status"
+  ],
+  "additionalProperties": false,
+  "description": "WebSocket 接收链路诊断；connected 仅表示传输已连接，不保证事件订阅、业务权限或回复 Delivery 已成功。webhook 模式返回 webhook，需结合渠道 checks/事件/Delivery 诊断。"
 }
 ```

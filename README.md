@@ -44,18 +44,27 @@ go run ./cmd/cclow-web -core http://127.0.0.1:8080 \
 ## 管理操作流程
 
 1. 在项目列表创建项目；可先添加平台公共模型，或进入项目添加自有模型。
-2. 创建 Agent，明确选择模型来源与 ID，再选择执行环境、CLI、Skill、MCP、检索能力。
-3. 在项目调试工作台执行已保存的 Agent，观察真实模型、工具、事件与产物。调试上下文独立，不投递飞书；CLI 的业务效果是真实的。
-4. 为上游应用创建 API Binding 和应用凭证，或配置飞书机器人/Webhook 渠道。一个项目可以创建多个机器人，每个 Binding 固定一个 Agent。
-5. 在运行记录观察线上任务；需要时取消、处理未知执行结果或重投 Delivery。定时任务在项目中管理。
+2. 建立项目执行环境；在 CLI 页安装版本，再创建授权方式/账号并登录检查，在 Skill 页上传 ZIP/SKILL.md 或从 GitHub 导入、预览候选并逐项应用。
+3. 创建 Agent，明确选择模型来源与 ID，再选择执行环境、CLI Binding、Skill、MCP、检索能力。
+4. 在项目调试工作台执行已保存的 Agent，观察真实模型、工具、事件与产物。调试上下文独立，不投递飞书；CLI 的业务效果是真实的。
+5. 为上游应用创建 API Binding 和应用凭证，或配置飞书机器人/Webhook 渠道。一个项目可以创建多个机器人，每个 Binding 固定一个 Agent。
+6. 在运行记录观察线上任务；需要时取消、处理未知执行结果或重投 Delivery。定时任务在项目中管理。
 
 管理员能管理全部项目。应用凭证属于一个项目和稳定服务主体，可限制 Agent；没有 Binding 授权字段。最终用户由可信身份适配器提供 `user_id`，不得接受普通请求体伪造身份。内核不实现用户登录或细粒度后台 RBAC。
 
+## CLI、Skill 与飞书接入
+
+CLI 的软件版本和授权账号独立：安装任务在选定 local/Docker 环境中生成新版本目录，成功后发布 CLI Binding；账号可为项目授权或按可信最终用户解析的个人授权。静态变量加密保存，Profile 登录使用独立目录，飞书个人授权使用浏览器 OAuth v3；Token/输入不会进入 Run 快照，群聊不会加载个人凭证。Skill 支持上传 ZIP/单个 SKILL.md、公开或私有 GitHub 的 branch/tag/commit/子目录，候选预览后应用，以当前版本 CAS 更新或恢复历史包，已接收任务保留原内容快照。
+
+飞书机器人可选择官方 SDK WebSocket 长连接：填写 AppID/应用秘密，在飞书后台选择长连接并订阅消息事件，无需暴露公网消息 callback；旧配置及 webhook 模式继续使用 HTTPS 回调。两种模式均保留私聊/群聊/话题、群 @ 策略与文本回复。即使消息走长连接，**个人 OAuth 仍需要浏览器可访问的公开回调**：在 Core 顶层配置 `"public_url":"https://assistant.example.com"`，公开代理 `/connect/v1/`，并在飞书应用登记 `https://assistant.example.com/connect/v1/callback`。不要从请求转发头推断该地址。
+
+按步骤配置、接口示例、权限归属、标准协议例外及诊断见[能力接入指南](docs/api/capability-management.md)。管理 Web 的 CLI/Skill/渠道页提供对应操作；部署仍需稳定主密钥和相应执行环境基础运行时。
+
 ## 标准接口
 
-- 应用运行时：30 项 `/v1/*` 操作，应用身份鉴权；HTTP 提交、查询和取消，SSE 订阅。
-- 后台管理：131 项 `/admin/v1/*` 操作，独立管理员鉴权；公共模型、项目配置、观察处置和隔离调试。
-- 另有 2 项渠道入口、4 项基础/契约/指标操作，共 167 项 method/path。已迁走的旧管理入口返回 410。
+- 应用运行时：34 项 `/v1/*` 操作，应用身份鉴权；业务提交、查询、取消及当前用户的个人授权，SSE 订阅。
+- 后台管理：147 项 `/admin/v1/*` 操作，独立管理员鉴权；配置、安装与授权、Skill 导入/回退、飞书连接诊断、观察处置和隔离调试。
+- 另有 2 项公开 OAuth 能力入口、2 项渠道入口及 4 项基础/契约/指标操作，共 189 项 method/path。已迁走的旧管理入口返回 410。
 
 详细协议、幂等/CAS、游标、Range、SSE 语义见[接口指南](docs/api/README.md)、[应用接口](docs/api/runtime.md)、[管理接口](docs/api/admin.md)；机器契约分别是 [runtime.json](docs/api/runtime.json) 与 [admin.json](docs/api/admin.json)。`/openapi.json` 兼容指向运行时契约；管理契约需要管理员读取。
 
