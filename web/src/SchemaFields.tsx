@@ -115,7 +115,7 @@ export function SchemaFields({
           };
           const required =
             (schema.required?.includes(name) && !editing) ||
-            (name === "id" && !editing) || (execution && !local && name === "image");
+            (name === "id" && !editing) || (execution && !local && name === "image" && (depth===0 || Object.keys(value).length>0));
           const label = (labels[name] || name) + (required ? " *" : "");
           if (
             type === "object" &&

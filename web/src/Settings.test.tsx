@@ -166,3 +166,8 @@ test("switches an execution environment to local without submitting container se
  await waitFor(()=>expect(calls.length).toBe(1));
  expect(JSON.parse(calls[0].body as string)).toEqual({id:"host-cli",driver:"local",timeout_seconds:60});
 });
+
+test("HTTP MCP configuration does not require an optional execution image", () => {
+ const {container}=render(<form><SchemaFields schema={resourceSchemas["mcp-servers"]} value={{id:"remote",transport:"http",endpoint:"https://tools.example.com/mcp"}} onChange={()=>{}} /></form>);
+ expect(container.querySelector("form")!.checkValidity()).toBe(true);
+});
