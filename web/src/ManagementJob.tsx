@@ -118,7 +118,7 @@ export function ManagementHistory({ api }: { api: Api }) {
     api.projectPath("/management-jobs?limit=10"),
   );
   const [job, setJob] = useState<ManagementJob | null>(null);
-  if (!data.items.length && !data.error) return null;
+  if (!data.items.length && !data.error && !job) return null;
   return (
     <details className="panel capability-history">
       <summary>最近的安装与导入任务</summary>

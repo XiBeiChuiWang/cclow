@@ -328,3 +328,34 @@ test("Feishu preset completes the official binary installer even when npm blocks
     executable: "node_modules/.bin/lark-cli",
   });
 });
+
+test("completed management history remains expanded while its list refreshes", async () => {
+  const { ManagementHistory } = await import("./ManagementJob");
+  let reads = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      reads++;
+      return Response.json({
+        items: [
+          {
+            id: "history-job",
+            kind: "cli_install",
+            status: "succeeded",
+            logs: "verified historical installation",
+          },
+        ],
+        has_more: false,
+      });
+    }),
+  );
+  render(<ManagementHistory api={api} />);
+  const summary = await screen.findByText("最近的安装与导入任务");
+  fireEvent.click(summary);
+  fireEvent.click(
+    screen.getByRole("button", { name: /CLI 安装.*history-job/ }),
+  );
+  await waitFor(() => expect(reads).toBeGreaterThan(1));
+  await screen.findByText("verified historical installation");
+  expect(document.querySelector("details")?.open).toBe(true);
+});
