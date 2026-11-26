@@ -13,7 +13,7 @@ func (s *Store) LookupRequest(ctx context.Context, p core.Principal, operation, 
 		return nil, false, core.Invalid("INVALID_IDEMPOTENCY_KEY", "valid identity and idempotency key required")
 	}
 	var old, response []byte
-	e := s.db.QueryRowContext(ctx, "SELECT payload_hash,response FROM request_keys WHERE tenant_id=? AND subject_hash=? AND operation=? AND request_hash=?", p.TenantID, digest(p.SubjectType+":"+p.SubjectID), operation, digest(key)).Scan(&old, &response)
+	e := s.db.QueryRowContext(ctx, "SELECT payload_hash,response FROM request_keys WHERE tenant_id=? AND subject_hash=? AND operation=? AND request_hash=?", p.TenantID, digest(p.SubjectKey()), operation, digest(key)).Scan(&old, &response)
 	if e == sql.ErrNoRows {
 		return nil, false, nil
 	}

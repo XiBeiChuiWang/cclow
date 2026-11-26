@@ -5,10 +5,24 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"strings"
 )
 
+func fileAccess(f core.InputFile) core.ResourceAccess {
+	if f.Access.Mode != "" {
+		return f.Access
+	}
+	return f.UploadedBy.Scope()
+}
 func inputFileVisible(f core.InputFile, p core.Principal, manage bool) bool {
-	return f.TenantID == p.TenantID && (manage || f.BindingID == "" && f.UploadedBy.SubjectID == p.SubjectID && f.UploadedBy.SubjectType == p.SubjectType || f.BindingID != "" && p.Allows(f.AgentID, f.BindingID))
+	if f.TenantID != p.TenantID || (f.AgentID != "" && !p.Allows(f.AgentID, f.BindingID)) {
+		return false
+	}
+	if manage && p.IsAdmin() {
+		return true
+	}
+	access, own := fileAccess(f), p.Scope()
+	return access.Mode == own.Mode && access.Owner == own.Owner && access.Purpose == own.Purpose
 }
 func readInputFile(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -63,6 +77,9 @@ func (s *Store) registerInputFile(ctx context.Context, p core.Principal, f core.
 			}
 			stored, e := readInputFile(ctx, tx, p.TenantID, out.ID, false)
 			out.ContentID = stored.ContentID
+			if e == nil && !inputFileVisible(stored, p, false) {
+				return core.NotFound()
+			}
 			return e
 		}
 		if e = lockAdmission(ctx, tx); e != nil {
@@ -84,6 +101,7 @@ func (s *Store) registerInputFile(ctx context.Context, p core.Principal, f core.
 		}
 		f.TenantID = p.TenantID
 		f.UploadedBy = p
+		f.Access = p.Scope()
 		f.CreatedAt = now()
 		f.State = "ready"
 		if pending {
@@ -135,19 +153,53 @@ func (s *Store) DeleteInputFile(ctx context.Context, p core.Principal, id, key s
 }
 func (s *Store) ListInputFiles(ctx context.Context, p core.Principal, o core.ListOptions, manage bool) (core.Page[core.InputFile], error) {
 	out := core.Page[core.InputFile]{Items: []core.InputFile{}}
-	cur, e := listCursor(p.TenantID, "input-files:"+p.SubjectType+":"+p.SubjectID, o)
+	o.Principal = &p
+	cur, e := listCursor(p.TenantID, "input-files", o)
 	if e != nil {
 		return out, e
 	}
-	rows, e := s.db.QueryContext(ctx, "SELECT data FROM input_files WHERE tenant_id=? AND state<>'deleted' ORDER BY id", p.TenantID)
-	if e != nil {
-		return out, e
-	}
-	defer rows.Close()
 	n := o.Limit
 	if n < 1 || n > 100 {
 		n = 20
 	}
+	query := "SELECT data FROM input_files WHERE tenant_id=? AND state<>'deleted'"
+	args := []any{p.TenantID}
+	// Administrators have broad read access only on the management observation path.
+	if !(manage && p.IsAdmin()) {
+		scope := p.Scope()
+		query += " AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.access.mode'))=? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.access.owner'))=? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.access.purpose'))=?"
+		args = append(args, scope.Mode, scope.Owner, scope.Purpose)
+	}
+	filters := o
+	filters.Principal = nil
+	filters.AllowedAgentIDs = nil
+	filters.AllowedBindingIDs = nil
+	query, args = constrainList(query, args, filters)
+	if p.AllowedAgentIDs != nil {
+		query += " AND (COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data,'$.agent_id')),'')=''"
+		if len(p.AllowedAgentIDs) > 0 {
+			query += " OR JSON_UNQUOTE(JSON_EXTRACT(data,'$.agent_id')) IN (" + strings.TrimSuffix(strings.Repeat("?,", len(p.AllowedAgentIDs)), ",") + ")"
+			for _, id := range p.AllowedAgentIDs {
+				args = append(args, id)
+			}
+		}
+		query += ")"
+	}
+	if o.Purpose != "" {
+		query += " AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.access.purpose'))=?"
+		args = append(args, o.Purpose)
+	}
+	if cur.ID != "" {
+		query += " AND id>?"
+		args = append(args, cur.ID)
+	}
+	query += " ORDER BY id LIMIT ?"
+	args = append(args, n+1)
+	rows, e := s.db.QueryContext(ctx, query, args...)
+	if e != nil {
+		return out, e
+	}
+	defer rows.Close()
 	for rows.Next() {
 		var raw []byte
 		var f core.InputFile
@@ -157,19 +209,18 @@ func (s *Store) ListInputFiles(ctx context.Context, p core.Principal, o core.Lis
 		if e = json.Unmarshal(raw, &f); e != nil {
 			return out, e
 		}
-		if cur.ID != "" && f.ID <= cur.ID || !inputFileVisible(f, p, manage) {
-			continue
-		}
 		out.Items = append(out.Items, f)
-		if len(out.Items) > n {
-			out.Items = out.Items[:n]
-			out.HasMore = true
-			last := out.Items[n-1]
-			out.NextCursor = nextCursor(cur, last.CreatedAt, last.ID)
-			break
-		}
 	}
-	return out, rows.Err()
+	if e = rows.Err(); e != nil {
+		return out, e
+	}
+	if len(out.Items) > n {
+		out.HasMore = true
+		out.Items = out.Items[:n]
+		last := out.Items[n-1]
+		out.NextCursor = nextCursor(cur, last.CreatedAt, last.ID)
+	}
+	return out, nil
 }
 func attachInputFiles(ctx context.Context, tx *sql.Tx, p core.Principal, conversation, run string, cmd core.CreateRun, cfg *core.AgentConfig) error {
 	seen := map[string]bool{}
@@ -181,6 +232,9 @@ func attachInputFiles(ctx context.Context, tx *sql.Tx, p core.Principal, convers
 		file, e := readInputFile(ctx, tx, p.TenantID, block.FileID, true)
 		if e != nil {
 			return e
+		}
+		if file.Access.Purpose == "debug" && file.ConversationID != conversation {
+			return core.NotFound()
 		}
 		if file.State != "ready" || !inputFileVisible(file, p, cmd.AllowTenantFiles) || file.BindingID != "" && (file.BindingID != cfg.BindingID || file.AgentID != cfg.AgentID) {
 			return core.NotFound()
@@ -253,7 +307,7 @@ func (s *Store) FinishInputUpload(ctx context.Context, p core.Principal, id, key
 		if e != nil {
 			return e
 		}
-		if f.UploadedBy.SubjectType != p.SubjectType || f.UploadedBy.SubjectID != p.SubjectID {
+		if f.UploadedBy.SubjectKey() != p.SubjectKey() || !inputFileVisible(f, p, false) {
 			return core.NotFound()
 		}
 		if f.State == "deleted" {

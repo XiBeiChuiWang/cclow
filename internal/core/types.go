@@ -12,12 +12,13 @@ import (
 )
 
 type Principal struct {
-	TenantID          string   `json:"tenant_id"`
-	SubjectType       string   `json:"subject_type"`
-	SubjectID         string   `json:"subject_id"`
-	UserID            *string  `json:"user_id,omitempty"`
-	AllowedAgentIDs   []string `json:"-"`
-	AllowedBindingIDs []string `json:"-"`
+	Access            ResourceAccess `json:"-"`
+	TenantID          string         `json:"tenant_id"`
+	SubjectType       string         `json:"subject_type"`
+	SubjectID         string         `json:"subject_id"`
+	UserID            *string        `json:"user_id,omitempty"`
+	AllowedAgentIDs   []string       `json:"-"`
+	AllowedBindingIDs []string       `json:"-"`
 }
 
 func (p Principal) Allows(agent, binding string) bool {
@@ -107,6 +108,8 @@ type CreateRun struct {
 	Metadata           map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 type Conversation struct {
+	Access             ResourceAccess             `json:"access"`
+	Purpose            string                     `json:"purpose"`
 	ID                 string                     `json:"id"`
 	TenantID           string                     `json:"tenant_id"`
 	BindingID          string                     `json:"binding_id"`
@@ -242,6 +245,8 @@ type Page[T any] struct {
 	HasMore    bool   `json:"has_more"`
 }
 type ListOptions struct {
+	Principal            *Principal
+	Purpose              string
 	ExcludeConfiguration bool
 	EndpointID           string
 	TargetRef            string

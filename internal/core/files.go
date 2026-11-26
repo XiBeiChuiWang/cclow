@@ -7,19 +7,21 @@ import (
 )
 
 type InputFile struct {
-	ID         string     `json:"id"`
-	TenantID   string     `json:"tenant_id"`
-	Filename   string     `json:"filename"`
-	MediaType  string     `json:"media_type"`
-	Size       int64      `json:"size"`
-	SHA256     string     `json:"sha256"`
-	State      string     `json:"state"`
-	BindingID  string     `json:"binding_id,omitempty"`
-	AgentID    string     `json:"agent_id,omitempty"`
-	UploadedBy Principal  `json:"uploaded_by"`
-	CreatedAt  time.Time  `json:"created_at"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	ContentID  string     `json:"-"`
+	Access         ResourceAccess `json:"access"`
+	ConversationID string         `json:"conversation_id,omitempty"`
+	ID             string         `json:"id"`
+	TenantID       string         `json:"tenant_id"`
+	Filename       string         `json:"filename"`
+	MediaType      string         `json:"media_type"`
+	Size           int64          `json:"size"`
+	SHA256         string         `json:"sha256"`
+	State          string         `json:"state"`
+	BindingID      string         `json:"binding_id,omitempty"`
+	AgentID        string         `json:"agent_id,omitempty"`
+	UploadedBy     Principal      `json:"uploaded_by"`
+	CreatedAt      time.Time      `json:"created_at"`
+	ExpiresAt      *time.Time     `json:"expires_at,omitempty"`
+	ContentID      string         `json:"-"`
 }
 type InputFileRef struct {
 	TenantID  string `json:"tenant_id"`

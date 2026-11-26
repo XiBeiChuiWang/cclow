@@ -78,7 +78,10 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return fmt.Errorf("apply schema: %w", err)
 		}
 	}
-	return nil
+	if err = migrateOwnership(ctx, conn); err != nil {
+		return err
+	}
+	return migrateScheduleScopes(ctx, conn)
 }
 func (s *Store) transaction(ctx context.Context, fn func(*sql.Tx) error) error {
 	for attempt := 0; attempt < 4; attempt++ {
@@ -205,7 +208,7 @@ func (s *Store) reserveKey(ctx context.Context, tx *sql.Tx, p core.Principal, op
 	if p.TenantID == "" || p.SubjectID == "" || p.SubjectType == "" || key == "" || len(key) > 256 {
 		return nil, core.Invalid("INVALID_IDEMPOTENCY_KEY", "valid identity and idempotency key required")
 	}
-	subject := digest(p.SubjectType + ":" + p.SubjectID)
+	subject := digest(p.SubjectKey())
 	kh := digest(key)
 	_, err := tx.ExecContext(ctx, "INSERT INTO request_keys (tenant_id,subject_hash,operation,request_hash,payload_hash,created_at) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE request_hash=request_hash", p.TenantID, subject, operation, kh, hash, now())
 	if err != nil {
@@ -222,7 +225,7 @@ func (s *Store) reserveKey(ctx context.Context, tx *sql.Tx, p core.Principal, op
 	return response, nil
 }
 func saveKey(ctx context.Context, tx *sql.Tx, p core.Principal, op, key string, v any) error {
-	_, e := tx.ExecContext(ctx, "UPDATE request_keys SET response=? WHERE tenant_id=? AND subject_hash=? AND operation=? AND request_hash=?", jsonData(v), p.TenantID, digest(p.SubjectType+":"+p.SubjectID), op, digest(key))
+	_, e := tx.ExecContext(ctx, "UPDATE request_keys SET response=? WHERE tenant_id=? AND subject_hash=? AND operation=? AND request_hash=?", jsonData(v), p.TenantID, digest(p.SubjectKey()), op, digest(key))
 	return e
 }
 

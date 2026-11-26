@@ -20,6 +20,13 @@ func (s *Store) PatchConversation(ctx context.Context, p core.Principal, id, exp
 		return out, false, e
 	}
 	e = s.transaction(ctx, func(tx *sql.Tx) error {
+		c, e := s.lockConversation(ctx, tx, p.TenantID, id)
+		if e != nil {
+			return e
+		}
+		if !core.CanAccessConversation(p, c.value) {
+			return core.NotFound()
+		}
 		cached, e := s.reserveKey(ctx, tx, p, "patch-conversation:"+id, key, hash)
 		if e != nil {
 			return e
@@ -28,13 +35,7 @@ func (s *Store) PatchConversation(ctx context.Context, p core.Principal, id, exp
 			replay = true
 			return json.Unmarshal(cached, &out)
 		}
-		c, e := s.lockConversation(ctx, tx, p.TenantID, id)
-		if e != nil {
-			return e
-		}
-		if !p.Allows(c.value.AgentID, c.value.BindingID) {
-			return core.NotFound()
-		}
+
 		if expected == "" {
 			return core.Precondition(true)
 		}

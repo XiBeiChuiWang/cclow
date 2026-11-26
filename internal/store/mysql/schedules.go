@@ -13,17 +13,19 @@ import (
 
 type persistedSchedule struct {
 	core.Schedule
-	Scope            core.ScheduleScope `json:"_scope"`
-	AllowTenantFiles bool               `json:"_allow_tenant_files"`
+	Scope            *core.ScheduleScope `json:"_scope,omitempty"`
+	AllowTenantFiles bool                `json:"_allow_tenant_files"`
 }
 
 func scheduleData(v core.Schedule) []byte {
-	return jsonData(persistedSchedule{v, v.Scope, v.AllowTenantFiles})
+	return jsonData(persistedSchedule{Schedule: v, AllowTenantFiles: v.AllowTenantFiles})
 }
 func decodeSchedule(raw []byte) (core.Schedule, error) {
 	var v persistedSchedule
 	e := json.Unmarshal(raw, &v)
-	v.Schedule.Scope = v.Scope
+	if v.Scope != nil {
+		v.Schedule.Scope = *v.Scope
+	}
 	v.Schedule.AllowTenantFiles = v.AllowTenantFiles
 	return v.Schedule, e
 }
@@ -186,7 +188,7 @@ func (s *Store) CreateSchedule(ctx context.Context, p core.Principal, d core.Sch
 			return e
 		}
 		stamp := now()
-		out = core.Schedule{ScheduleDefinition: d, TenantID: p.TenantID, Version: 1, Generation: 1, NextRunAt: next, InitiatedBy: p, CreatedAt: stamp, UpdatedAt: stamp, Scope: core.ScheduleScope{AllowedAgentIDs: p.AllowedAgentIDs, AllowedBindingIDs: p.AllowedBindingIDs}, AllowTenantFiles: allowTenantFiles}
+		out = core.Schedule{ScheduleDefinition: d, TenantID: p.TenantID, Version: 1, Generation: 1, NextRunAt: next, InitiatedBy: p, CreatedAt: stamp, UpdatedAt: stamp, AllowTenantFiles: allowTenantFiles}
 		_, e = tx.ExecContext(ctx, "INSERT INTO schedules(tenant_id,id,enabled,retired,next_run_at,data) VALUES(?,?,?,FALSE,?,?)", out.TenantID, out.ID, out.Enabled, out.NextRunAt, scheduleData(out))
 		if e != nil {
 			var duplicate *driver.MySQLError
@@ -261,7 +263,7 @@ func (s *Store) UpdateSchedule(ctx context.Context, p core.Principal, id, expect
 		out.UpdatedAt = now()
 		out.Retired = retired
 		out.InitiatedBy = p
-		out.Scope = core.ScheduleScope{AllowedAgentIDs: p.AllowedAgentIDs, AllowedBindingIDs: p.AllowedBindingIDs}
+		out.Scope = core.ScheduleScope{}
 		out.AllowTenantFiles = allowTenantFiles
 		if retired {
 			out.Enabled = false

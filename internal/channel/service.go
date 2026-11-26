@@ -43,7 +43,7 @@ func (s *Service) accept(ctx context.Context, tenant config.Tenant, binding conf
 	if e != nil {
 		return core.Run{}, false, e
 	}
-	p := core.Principal{TenantID: tenant.ID, SubjectType: "application", SubjectID: "channel:" + binding.ID, AllowedAgentIDs: []string{cfg.AgentID}, AllowedBindingIDs: []string{binding.ID}}
+	p := core.Principal{TenantID: tenant.ID, SubjectType: "application", SubjectID: "channel:" + binding.ID, AllowedAgentIDs: []string{cfg.AgentID}, Access: core.ChannelAccess(binding.ID, in.ConversationKey)}
 	conversation, _, e := s.store.CreateConversation(ctx, p, core.CreateConversation{BindingID: binding.ID, AgentID: cfg.AgentID, ExternalContextKey: in.ConversationKey}, key("channel-conversation", binding.ID, in.ConversationKey))
 	if e != nil {
 		return core.Run{}, false, e

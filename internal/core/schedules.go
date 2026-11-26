@@ -33,17 +33,18 @@ type ScheduleDefinition struct {
 }
 type Schedule struct {
 	ScheduleDefinition
-	TenantID         string        `json:"tenant_id"`
-	Version          int64         `json:"version"`
-	Generation       int64         `json:"generation"`
-	Retired          bool          `json:"retired"`
-	NextRunAt        time.Time     `json:"next_run_at"`
-	LastFiringID     string        `json:"last_firing_id,omitempty"`
-	InitiatedBy      Principal     `json:"initiated_by"`
-	CreatedAt        time.Time     `json:"created_at"`
-	UpdatedAt        time.Time     `json:"updated_at"`
-	Scope            ScheduleScope `json:"-"`
-	AllowTenantFiles bool          `json:"-"`
+	TenantID          string        `json:"tenant_id"`
+	Version           int64         `json:"version"`
+	Generation        int64         `json:"generation"`
+	Retired           bool          `json:"retired"`
+	NextRunAt         time.Time     `json:"next_run_at"`
+	LastFiringID      string        `json:"last_firing_id,omitempty"`
+	InitiatedBy       Principal     `json:"initiated_by"`
+	CreatedAt         time.Time     `json:"created_at"`
+	UpdatedAt         time.Time     `json:"updated_at"`
+	Scope             ScheduleScope `json:"-"`
+	AllowTenantFiles  bool          `json:"-"`
+	MigrationRequired bool          `json:"migration_required,omitempty"`
 }
 type ScheduleScope struct {
 	AllowedAgentIDs   []string `json:"allowed_agent_ids"`
@@ -53,8 +54,8 @@ type ScheduleScope struct {
 func (s Schedule) ETag() string { return fmt.Sprintf("\"s%d-g%d\"", s.Version, s.Generation) }
 func (s Schedule) Principal() Principal {
 	p := s.InitiatedBy
-	p.AllowedAgentIDs = s.Scope.AllowedAgentIDs
-	p.AllowedBindingIDs = s.Scope.AllowedBindingIDs
+	p.AllowedAgentIDs = []string{s.AgentID}
+	p.AllowedBindingIDs = nil
 	return p
 }
 

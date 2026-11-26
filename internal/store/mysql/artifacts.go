@@ -38,6 +38,7 @@ func (s *Store) ListArtifacts(ctx context.Context, tenant string, o core.ListOpt
 	query := "SELECT data FROM artifacts WHERE tenant_id=?"
 	args := []any{tenant}
 	query, args = constrainList(query, args, o)
+	query, args = constrainResourceAccess(query, args, o, "artifacts")
 	if o.ConversationID != "" {
 		query += " AND conversation_id=?"
 		args = append(args, o.ConversationID)

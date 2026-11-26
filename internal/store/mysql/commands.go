@@ -36,18 +36,39 @@ func (s *Store) createConversationInTx(ctx context.Context, tx *sql.Tx, p core.P
 		}
 		if len(cached) > 0 {
 			replay = true
-			return json.Unmarshal(cached, &result)
+			if err := json.Unmarshal(cached, &result); err != nil {
+				return err
+			}
+			current, err := scanConv(tx.QueryRowContext(ctx, "SELECT data,next_seq FROM conversations WHERE tenant_id=? AND id=?", p.TenantID, result.ID))
+			if err != nil {
+				return err
+			}
+			if !core.CanAccessConversation(p, current.value) {
+				return core.NotFound()
+			}
+			return nil
 		}
 		var external any
 		if cmd.ExternalContextKey != "" {
-			external = digest(cmd.ExternalContextKey)
+			external = externalIdentity(p.Scope(), cmd.ExternalContextKey)
 		}
 		if external != nil {
+			var unresolved int
+			err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM conversations WHERE tenant_id=? AND binding_id=? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.external_context_key'))=? AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.access.owner'))=CONCAT('unresolved:',id)", p.TenantID, cmd.BindingID, cmd.ExternalContextKey).Scan(&unresolved)
+			if err != nil {
+				return err
+			}
+			if unresolved > 0 {
+				return core.Conflict("CONTEXT_MIGRATION_REQUIRED", "historical context requires administrator ownership review")
+			}
 			var raw []byte
 			err = tx.QueryRowContext(ctx, "SELECT data FROM conversations WHERE tenant_id=? AND binding_id=? AND external_hash=? FOR UPDATE", p.TenantID, cmd.BindingID, external).Scan(&raw)
 			if err == nil {
 				if err = json.Unmarshal(raw, &result); err != nil {
 					return err
+				}
+				if !core.CanAccessConversation(p, result) {
+					return core.NotFound()
 				}
 				if result.AgentID != cmd.AgentID {
 					return core.Conflict("CONVERSATION_BINDING_CONFLICT", "external context already uses another agent")
@@ -60,7 +81,7 @@ func (s *Store) createConversationInTx(ctx context.Context, tx *sql.Tx, p core.P
 			}
 		}
 		at := now()
-		result = core.Conversation{ID: core.NewID("conv"), TenantID: p.TenantID, BindingID: cmd.BindingID, AgentID: cmd.AgentID, ExternalContextKey: cmd.ExternalContextKey, Title: cmd.Title, Metadata: cmd.Metadata, Status: "active", Seq: "0", CreatedBy: p, CreatedAt: at, UpdatedAt: at}
+		result = core.Conversation{Access: p.Scope(), Purpose: p.Scope().Purpose, ID: core.NewID("conv"), TenantID: p.TenantID, BindingID: cmd.BindingID, AgentID: cmd.AgentID, ExternalContextKey: cmd.ExternalContextKey, Title: cmd.Title, Metadata: cmd.Metadata, Status: "active", Seq: "0", CreatedBy: p, CreatedAt: at, UpdatedAt: at}
 		_, err = tx.ExecContext(ctx, "INSERT INTO conversations (tenant_id,id,binding_id,external_hash,status,created_at,updated_at,data) VALUES (?,?,?,?,?,?,?,?)", p.TenantID, result.ID, cmd.BindingID, external, "active", at, at, jsonData(result))
 		if err != nil {
 			return retryConcurrentInsert(err)
@@ -96,6 +117,13 @@ func (s *Store) submitRunInTx(ctx context.Context, tx *sql.Tx, p core.Principal,
 	}
 	op := "submit-run:" + conversationID
 	e = func() error {
+		c, err := s.lockConversation(ctx, tx, p.TenantID, conversationID)
+		if err != nil {
+			return err
+		}
+		if c.value.AgentID != cfg.AgentID || c.value.BindingID != cfg.BindingID || !core.CanAccessConversation(p, c.value) {
+			return core.NotFound()
+		}
 		cached, err := s.reserveKey(ctx, tx, p, op, key, hash)
 		if err != nil {
 			return err
@@ -107,13 +135,7 @@ func (s *Store) submitRunInTx(ctx context.Context, tx *sql.Tx, p core.Principal,
 			}
 			return ensureProtocolEvent(ctx, tx, p.TenantID, cfg.BindingID, cmd.ProtocolEventID, hash, result.ID)
 		}
-		c, err := s.lockConversation(ctx, tx, p.TenantID, conversationID)
-		if err != nil {
-			return err
-		}
-		if c.value.AgentID != cfg.AgentID || c.value.BindingID != cfg.BindingID || !p.Allows(c.value.AgentID, c.value.BindingID) {
-			return core.NotFound()
-		}
+
 		if c.value.Status != "active" {
 			return core.Conflict("CONVERSATION_ARCHIVED", "conversation does not accept new input")
 		}
@@ -182,6 +204,17 @@ func (s *Store) RequestCancel(ctx context.Context, p core.Principal, id, key str
 	op := "cancel-run:" + id
 	hash := digest(id)
 	e := s.transaction(ctx, func(tx *sql.Tx) error {
+		existing, err := readRun(ctx, tx, p.TenantID, id)
+		if err != nil {
+			return err
+		}
+		conv, err := s.lockConversation(ctx, tx, p.TenantID, existing.value.ConversationID)
+		if err != nil {
+			return err
+		}
+		if !core.CanAccessConversation(p, conv.value) {
+			return core.NotFound()
+		}
 		cached, err := s.reserveKey(ctx, tx, p, op, key, hash)
 		if err != nil {
 			return err
@@ -232,6 +265,9 @@ func (s *Store) requestCancelInTx(ctx context.Context, tx *sql.Tx, p core.Princi
 	c, err := s.lockConversation(ctx, tx, p.TenantID, r.value.ConversationID)
 	if err != nil {
 		return core.Run{}, err
+	}
+	if !core.CanAccessConversation(p, c.value) {
+		return core.Run{}, core.NotFound()
 	}
 	r, err = readRun(ctx, tx, p.TenantID, id)
 	if err != nil {

@@ -159,10 +159,17 @@ type cursor struct {
 }
 
 func listCursor(tenant, kind string, o core.ListOptions) (cursor, error) {
+	identity := ""
+	var access core.ResourceAccess
+	if o.Principal != nil {
+		identity = o.Principal.SubjectKey()
+		access = o.Principal.Scope()
+	}
 	filter := string(jsonData(struct {
-		Conversation, Status, Binding, Agent, External, Run, MediaType, Kind, Endpoint, Target string
-		Agents, Bindings                                                                       []string
-	}{o.ConversationID, o.Status, o.BindingID, o.AgentID, o.ExternalContextKey, o.RunID, o.MediaType, o.Kind, o.EndpointID, o.TargetRef, o.AllowedAgentIDs, o.AllowedBindingIDs}))
+		Conversation, Status, Binding, Agent, External, Run, MediaType, Kind, Endpoint, Target, Purpose, Identity string
+		Agents, Bindings                                                                                          []string
+		Access                                                                                                    core.ResourceAccess
+	}{o.ConversationID, o.Status, o.BindingID, o.AgentID, o.ExternalContextKey, o.RunID, o.MediaType, o.Kind, o.EndpointID, o.TargetRef, o.Purpose, identity, o.AllowedAgentIDs, o.AllowedBindingIDs, access}))
 	expected := cursor{Tenant: tenant, Kind: kind, Filter: base64.RawURLEncoding.EncodeToString(digest(filter))}
 	if o.Cursor == "" {
 		return expected, nil
@@ -203,6 +210,7 @@ func (s *Store) ListConversations(ctx context.Context, tenant string, o core.Lis
 		args = append(args, o.BindingID)
 	}
 	query, args = constrainList(query, args, o)
+	query, args = constrainResourceAccess(query, args, o, "conversations")
 	if cur.ID != "" {
 		query += " AND (created_at<? OR (created_at=? AND id<?))"
 		args = append(args, cur.At, cur.At, cur.ID)
@@ -253,6 +261,7 @@ func (s *Store) ListRuns(ctx context.Context, tenant string, o core.ListOptions)
 		args = append(args, o.ConversationID)
 	}
 	query, args = constrainList(query, args, o)
+	query, args = constrainResourceAccess(query, args, o, "runs")
 	if cur.ID != "" {
 		query += " AND (created_at<? OR (created_at=? AND id<?))"
 		args = append(args, cur.At, cur.At, cur.ID)
@@ -284,6 +293,9 @@ func (s *Store) ListRuns(ctx context.Context, tenant string, o core.ListOptions)
 }
 
 func constrainList(query string, args []any, o core.ListOptions) (string, []any) {
+	if o.Principal != nil {
+		o.AllowedAgentIDs = o.Principal.AllowedAgentIDs
+	}
 	for _, f := range []struct {
 		path   string
 		values []string
