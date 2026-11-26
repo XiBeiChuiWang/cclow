@@ -10,7 +10,9 @@
 
 按 README 准备 Go、MySQL、配置文件和环境变量。构建 `go build -o bin/cclow ./cmd/cclow`，运行 `./bin/cclow -config config.local.json`。只做模型问答时不必配置执行环境；Docker 工具需要可用 Engine 和已拉取的摘要固定镜像。首次启动会建表，生产账户至少需要本项目建表和正常读写权限；测试使用能创建和删除临时库的独立管理账户。
 
-模型端点可设置基础 URL 或完整 chat/completions 路径，支持 DeepSeek/OpenAI Chat Completions 兼容的 SSE。模型名、窗口大小、输出上限按实际供应商设置。没有自动使用平台上所有环境变量的能力；文件明确登记的秘密引用只在相应租户、用途内可解析。其他供应商通过 `core.ModelProvider` 适配，不宣称任意协议已兼容。
+模型协议可选 `openai_chat`（默认，DeepSeek/Chat Completions SSE）或 `openai_responses`（OpenAI Responses SSE）。端点可填写基础 URL（如 `https://api.openai.com/v1`）或对应的完整 `/chat/completions`、`/responses` 路径。官方 `gpt-6.1-sol` 的工具调用使用 `openai_responses`。模型名、窗口大小、输出上限按实际供应商设置。没有自动使用平台上所有环境变量的能力；文件明确登记的秘密引用只在相应租户、用途内可解析。其他供应商通过 `core.ModelProvider` 适配，不宣称任意协议已兼容。
+
+Responses 使用 `store:false`，本项目持久化私有 output 状态（含加密 reasoning）并按原顺序续接工具调用，不依赖远端 conversation。状态限定在同一模型配置 ID、端点和模型名内，切换配置时仅转入可见历史。公共消息和事件不输出此状态，摘要也不包含它；本地上下文预算保守计入状态字节，可能比模型实际 token 用量更早压缩。现有 MySQL JSON 列即可存储，无需修改数据库结构。模型检查给 Responses 最多 4096 输出 token，实际聊天使用配置的 `max_output_tokens`；该预算也包含 reasoning token。
 
 主密钥是 Base64 编码的 32 字节随机数，必须持久保存并与数据库一起备份。它加密 API 管理的秘密和密钥签发重放结果。换主密钥不会自动重加密旧数据，不能每次重启重新生成。平台 Key、模型 Key 和主密钥不交给模型或通用脚本容器。环境中只有显式登记的 CLI 秘密可以进入 CLI 执行环境。
 

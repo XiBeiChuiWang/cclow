@@ -112,6 +112,13 @@ export function ResourceForm({
         }}
       >
         <div className="modal-body">
+          {kind === "model-profiles" && (
+            <p className="section-note">
+              OpenAI 官方 GPT-6.1 Sol：接口协议选 openai_responses，服务端点填
+              https://api.openai.com/v1，模型名称填 gpt-6.1-sol。保存后，到
+              Agent 配置中将「模型配置 ID」设为此模型的资源 ID。
+            </p>
+          )}
           <div className="form-grid">
             <SchemaFields
               schema={resourceSchemas[kind]}

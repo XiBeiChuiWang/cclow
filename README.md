@@ -24,7 +24,7 @@ go run ./cmd/cclow -config config.local.json
 
 请使用 URL 安全字符设置示例数据库密码；使用复杂密码时按 MySQL DSN 格式正确构造连接串。首次启动自动建表。默认只监听 `127.0.0.1:8080`。密钥通过环境变量引用，不写入配置文件和 Git。
 
-`config.local.json` 中可以配置多个租户、多个模型、Agent 和 Binding。模型 `endpoint` 支持基础路径（例如 `https://host/v1`）或完整 `/chat/completions` 路径；`model_id` 按供应商设置。示例的上下文窗口是本地预算参数，需要按实际模型规格调整。每个应用 Key 绑定稳定的 `subject_id`，轮换 Key 不改变主体身份。当前身份是应用服务，`user_id` 留空。
+`config.local.json` 中可以配置多个租户、多个模型、Agent 和 Binding。模型 `protocol` 支持 `openai_chat` 和 `openai_responses`；`endpoint` 支持基础路径（例如 `https://host/v1`）或相应完整 `/chat/completions`、`/responses` 路径；`model_id` 按供应商设置。官方 `gpt-6.1-sol` 的工具调用选择 `openai_responses`。示例的上下文窗口是本地预算参数，需要按实际模型规格调整。每个应用 Key 绑定稳定的 `subject_id`，轮换 Key 不改变主体身份。当前身份是应用服务，`user_id` 留空。
 
 ```bash
 # 使用当前环境中的 CCLOW_APP_KEY 完成一次真实模型对话，需要 jq。

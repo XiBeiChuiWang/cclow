@@ -17,6 +17,54 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+test("selects Responses and saves the official Sol model with its existing secret", async () => {
+  const calls: RequestInit[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url, options) => {
+      calls.push(options);
+      return new Response("{}");
+    }),
+  );
+  const saved = vi.fn();
+  render(
+    <ResourceForm
+      api={new Api({ configKey: "tenant" })}
+      kind="model-profiles"
+      title="模型服务"
+      resource={{
+        id: "openai",
+        version: 1,
+        protocol: "openai_chat",
+        endpoint: "https://api.openai.com/v1",
+        model_id: "gpt-4.1-mini",
+        api_key_env: "secret:existing",
+        context_window: 128000,
+        max_output_tokens: 16384,
+        timeout_seconds: 120,
+      }}
+      onClose={() => {}}
+      onSaved={saved}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("接口协议"), {
+    target: { value: "openai_responses" },
+  });
+  fireEvent.change(screen.getByLabelText("模型名称"), {
+    target: { value: "gpt-6.1-sol" },
+  });
+  expect((screen.getByLabelText("接口协议") as HTMLSelectElement).value).toBe(
+    "openai_responses",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "保存配置" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(calls).toHaveLength(1);
+  expect(JSON.parse(calls[0].body as string)).toEqual({
+    protocol: "openai_responses",
+    model_id: "gpt-6.1-sol",
+  });
+  expect(new Headers(calls[0].headers).get("If-Match")).toBe('"v1"');
+});
 test("keeps the edited draft visible on a version conflict", async () => {
   const calls: RequestInit[] = [];
   vi.stubGlobal(

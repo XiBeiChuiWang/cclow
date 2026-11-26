@@ -42,6 +42,14 @@ Go 默认读取工作目录下的 `web/dist`。分发二进制时同时分发该
 
 ## 页面能力
 
+### 使用 OpenAI 官方 GPT-6.1 Sol
+
+模型服务添加或编辑：资源 ID `openai`、接口协议 `openai_responses`、服务端点 `https://api.openai.com/v1`、模型名称 `gpt-6.1-sol`。建议起步的应用预算：上下文 `128000`、最大输出 `16384`、超时 `120` 秒，模型参数 `{"reasoning":{"effort":"medium"}}`。这是应用预算，不是模型能力上限。API Key 在密码框输入；编辑已有模型时留空可保留现有密钥引用。
+
+再进入 Agent 配置，编辑所用 Agent（如 `assistant`），把「模型配置 ID」设为 `openai` 并保存，然后提交新任务。创建模型本身不会自动替换 Agent 绑定。若出现 `model credential reference is unset`，先检查 Agent 实际绑定的模型及其密钥引用；原始环境变量引用要求该变量确实已设置，托管 Secret 则要求存在且用途为 model。
+
+GPT-6.1 Sol 工具调用使用 Responses 协议；DeepSeek 等 Chat Completions 服务继续选 `openai_chat`。Responses 的私有续接状态随会话保存在服务端，不展示给浏览器，也不传给摘要模型。
+
 - 聊天：会话与历史、Agent / Binding 选择、Markdown、代码块、工具记录、流式回答与重连、停止任务。刷新后可重新选择会话继续，需要先配置可用模型和 API 渠道。
 - 配置：模型、Agent、接入渠道、环境、CLI、Skill、MCP、知识检索、进程工具、Webhook 输出、Secret、租户默认值。复杂数组和对象使用 JSON；Skill 目录位于服务端。
 - 定时任务：Cron / interval、时区、会话策略、任务输入、启停、立即触发和触发记录。启用任务保存后会开始调度。

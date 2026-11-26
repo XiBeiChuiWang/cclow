@@ -42,7 +42,7 @@ function JsonField({
   );
 }
 const options: Record<string, string[]> = {
-  protocol: ["openai_chat"],
+  protocol: ["openai_chat", "openai_responses"],
   transport: ["http", "stdio"],
   kind: ["api", "feishu", "webhook"],
   network: ["none", "bridge"],
