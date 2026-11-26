@@ -535,7 +535,14 @@ func (m *Manager) ManagedPath(tenant, relative string) (string, error) {
 	var base config.Config
 	json.Unmarshal(m.base, &base)
 	sum := sha256.Sum256([]byte(tenant))
-	root, e := filepath.Abs(filepath.Join(base.Environment.DataRoot, "tenant-resources", hex.EncodeToString(sum[:])))
+	// Deployment data_root is trusted and may use a platform alias such as
+	// macOS /var -> /private/var. Canonicalize only that root; managed child
+	// directories and user-selected paths must still be free of symlinks.
+	trustedRoot, e := filepath.EvalSymlinks(base.Environment.DataRoot)
+	if e != nil {
+		return "", core.Invalid("INVALID_RESOURCE_PATH", "managed data root must exist")
+	}
+	root, e := filepath.Abs(filepath.Join(trustedRoot, "tenant-resources", hex.EncodeToString(sum[:])))
 	if e != nil {
 		return "", e
 	}

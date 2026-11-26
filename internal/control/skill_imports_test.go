@@ -19,7 +19,7 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/testutil"
 )
 
-func skillImportManager(t *testing.T) (*control.Manager, *storemysql.Store, string) {
+func skillImportManager(t *testing.T, roots ...string) (*control.Manager, *storemysql.Store, string) {
 	t.Helper()
 	ctx := t.Context()
 	s, e := storemysql.Open(ctx, testutil.MySQLDSN(t))
@@ -36,6 +36,9 @@ func skillImportManager(t *testing.T) (*control.Manager, *storemysql.Store, stri
 	root, e := filepath.EvalSymlinks(t.TempDir())
 	if e != nil {
 		t.Fatal(e)
+	}
+	if len(roots) > 0 {
+		root = roots[0]
 	}
 	cfg := &config.Config{AdminKeyEnv: "IMPORT_ADMIN", MasterKeyEnv: "IMPORT_MASTER", Database: config.Database{DSNEnv: "DB"}, Environment: config.Environment{DataRoot: root}, Tenants: []config.Tenant{{ID: "a", Models: []core.ModelConfig{{ID: "model", Protocol: "openai_chat", Endpoint: "https://model.invalid", ModelID: "fixture", APIKeyEnv: "IMPORT_MODEL"}}, Agents: []config.Agent{{ID: "agent", ModelRef: &core.ModelRef{Scope: "project", ID: "model"}}}, Bindings: []config.Binding{{ID: "api", Kind: "api", AgentID: "agent"}}}, {ID: "b"}}}
 	m, e := control.New(ctx, s, cfg)
@@ -267,5 +270,49 @@ func TestSkillImportRejectsTamperedPreviewAndForeignUpload(t *testing.T) {
 	}
 	if _, e = m.RunSkillImport(t.Context(), *claimed, func(string) {}); e == nil {
 		t.Fatal("foreign project upload consumed")
+	}
+}
+
+func TestSkillImportTrustedDataRootSymlinkSupportsApplyUpdateRestore(t *testing.T) {
+	base := t.TempDir()
+	actual := filepath.Join(base, "actual")
+	if e := os.Mkdir(actual, 0700); e != nil {
+		t.Fatal(e)
+	}
+	alias := filepath.Join(base, "data-link")
+	if e := os.Symlink(actual, alias); e != nil {
+		t.Fatal(e)
+	}
+	m, s, _ := skillImportManager(t, alias)
+	p := core.Principal{TenantID: "a", SubjectType: "admin", SubjectID: "operator"}
+	first, _, e := m.CreateSkillUploadImport(t.Context(), p, "SKILL.md", importMarkdown("first"), "first")
+	if e != nil {
+		t.Fatal(e)
+	}
+	first = runSkillImport(t, m, s, first)
+	one, _, e := m.ApplySkillImport(t.Context(), p, first.ID, control.SkillApplyRequest{Path: ".", ID: "example"}, "apply-first")
+	if e != nil {
+		t.Fatal("trusted configured data-root symlink rejected", e)
+	}
+	var source core.SkillSource
+	json.Unmarshal(one.Body, &source)
+	childLink := filepath.Join(filepath.Dir(filepath.Dir(source.Path)), "linked-package")
+	if e = os.Symlink(source.Path, childLink); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = m.ManagedPath("a", "linked-package"); core.AsError(e).HTTPStatus != 400 {
+		t.Fatal("managed child symlink accepted", e)
+	}
+	second, _, e := m.CreateSkillUploadImport(t.Context(), p, "SKILL.md", importMarkdown("second"), "second")
+	if e != nil {
+		t.Fatal(e)
+	}
+	second = runSkillImport(t, m, s, second)
+	two, _, e := m.ApplySkillImport(t.Context(), p, second.ID, control.SkillApplyRequest{Path: ".", ID: "example", ExpectedVersion: one.Version}, "apply-second")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = m.RestoreSkill(t.Context(), p, "example", control.SkillRestoreRequest{RevisionID: one.RevisionID, ExpectedVersion: two.Version}, "restore"); e != nil {
+		t.Fatal("canonical restoration mismatch", e)
 	}
 }

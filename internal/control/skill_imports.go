@@ -42,15 +42,25 @@ func skillManagerPrincipal(p core.Principal) error {
 	}
 	return nil
 }
-func (m *Manager) skillImportRoot(tenant string) (string, error) {
+func (m *Manager) skillDataRoot() (string, error) {
 	root, e := m.DataRoot()
+	if e != nil {
+		return "", e
+	}
+	if e = os.MkdirAll(root, 0700); e != nil {
+		return "", e
+	}
+	return filepath.EvalSymlinks(root)
+}
+func (m *Manager) skillImportRoot(tenant string) (string, error) {
+	root, e := m.skillDataRoot()
 	if e != nil {
 		return "", e
 	}
 	return filepath.Join(root, "skill-imports", skillHash([]byte(tenant))), nil
 }
 func (m *Manager) skillPublishedRoot(tenant string) (string, error) {
-	root, e := m.DataRoot()
+	root, e := m.skillDataRoot()
 	if e != nil {
 		return "", e
 	}
