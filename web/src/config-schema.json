@@ -1,0 +1,790 @@
+{
+  "model-profiles": {
+    "additionalProperties": false,
+    "properties": {
+      "api_key_env": {
+        "type": "string"
+      },
+      "context_window": {
+        "type": "integer"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "max_output_tokens": {
+        "type": "integer"
+      },
+      "model_id": {
+        "type": "string"
+      },
+      "parameters": {
+        "additionalProperties": {},
+        "type": "object"
+      },
+      "protocol": {
+        "type": "string"
+      },
+      "timeout_seconds": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "endpoint",
+      "api_key_env",
+      "model_id"
+    ],
+    "type": "object"
+  },
+  "agents": {
+    "additionalProperties": false,
+    "properties": {
+      "cli_binding_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "context": {
+        "additionalProperties": false,
+        "properties": {
+          "keep_recent_tokens": {
+            "type": "integer"
+          },
+          "max_compactions": {
+            "type": "integer"
+          },
+          "max_summary_attempts": {
+            "type": "integer"
+          },
+          "safety_tokens": {
+            "type": "integer"
+          },
+          "summary_tokens": {
+            "type": "integer"
+          },
+          "trigger_ratio": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "knowledge_source_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "max_attempts": {
+        "type": "integer"
+      },
+      "max_run_seconds": {
+        "type": "integer"
+      },
+      "max_steps": {
+        "type": "integer"
+      },
+      "mcp_server_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "model_profile_id": {
+        "type": "string"
+      },
+      "process_tool_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array",
+        "description": "Absent: all tenant process tools; []: none. New Run snapshots pin definitions."
+      },
+      "skill_names": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "summary_model_profile_id": {
+        "type": "string"
+      },
+      "system_prompt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "system_prompt"
+    ],
+    "type": "object"
+  },
+  "channel-bindings": {
+    "additionalProperties": false,
+    "properties": {
+      "agent_id": {
+        "type": "string"
+      },
+      "allowed_agent_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "allowed_output_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "default_output_id": {
+        "type": "string"
+      },
+      "disabled": {
+        "type": "boolean"
+      },
+      "feishu": {
+        "additionalProperties": false,
+        "properties": {
+          "api_base": {
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "app_secret_env": {
+            "type": "string"
+          },
+          "bot_open_id": {
+            "type": "string"
+          },
+          "default_chat_id": {
+            "type": "string"
+          },
+          "encrypt_key_env": {
+            "type": "string"
+          },
+          "group_policy": {
+            "type": "string"
+          },
+          "tenant_key": {
+            "type": "string"
+          },
+          "verification_token_env": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "app_secret_env",
+          "verification_token_env"
+        ],
+        "type": "object"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "webhook": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "kind",
+      "agent_id"
+    ],
+    "type": "object"
+  },
+  "environments": {
+    "additionalProperties": false,
+    "properties": {
+      "cli_env_refs": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "cli_mounts": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "cpu_millis": {
+        "type": "integer"
+      },
+      "gid": {
+        "type": "integer"
+      },
+      "id": {
+        "type": "string"
+      },
+      "image": {
+        "type": "string"
+      },
+      "memory_mib": {
+        "type": "integer"
+      },
+      "network": {
+        "type": "string"
+      },
+      "pids": {
+        "type": "integer"
+      },
+      "timeout_seconds": {
+        "type": "integer"
+      },
+      "uid": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "image"
+    ],
+    "type": "object"
+  },
+  "cli-bindings": {
+    "additionalProperties": false,
+    "properties": {
+      "command": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "env_refs": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "mounts": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      }
+    },
+    "required": [
+      "environment_id",
+      "command"
+    ],
+    "type": "object"
+  },
+  "skills": {
+    "additionalProperties": false,
+    "properties": {
+      "alias": {
+        "type": "string"
+      },
+      "override": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string",
+        "description": "Relative existing path inside data_root/tenant-resources/SHA256(tenant_id); symlinks and host paths are rejected."
+      },
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "type": "object"
+  },
+  "mcp-servers": {
+    "additionalProperties": false,
+    "properties": {
+      "allowed_tools": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "bearer_token_env": {
+        "type": "string"
+      },
+      "command": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "execution": {
+        "additionalProperties": false,
+        "properties": {
+          "cli_env_refs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "cli_mounts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "cpu_millis": {
+            "type": "integer"
+          },
+          "gid": {
+            "type": "integer"
+          },
+          "image": {
+            "type": "string"
+          },
+          "memory_mib": {
+            "type": "integer"
+          },
+          "network": {
+            "type": "string"
+          },
+          "pids": {
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "type": "integer"
+          },
+          "uid": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "type": "object"
+      },
+      "id": {
+        "type": "string"
+      },
+      "prompt_names": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "resource_uris": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "timeout_seconds": {
+        "type": "integer"
+      },
+      "transport": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "transport",
+      "allowed_tools"
+    ],
+    "type": "object"
+  },
+  "knowledge-sources": {
+    "additionalProperties": false,
+    "properties": {
+      "api_key_env": {
+        "type": "string"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "source_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "timeout_seconds": {
+        "type": "integer"
+      },
+      "top_k": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "endpoint",
+      "source_ids"
+    ],
+    "type": "object"
+  },
+  "process-tools": {
+    "additionalProperties": false,
+    "properties": {
+      "command": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "description": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "input_schema": {},
+      "name": {
+        "type": "string"
+      },
+      "output_schema": {}
+    },
+    "required": [
+      "name",
+      "description",
+      "input_schema",
+      "command",
+      "environment_id"
+    ],
+    "type": "object",
+    "description": "Pinned container argv with object JSON stdin and one JSON stdout value (max 64 KiB), local schema references only. Execution/secret policy comes from same-tenant environment_id."
+  },
+  "webhook-endpoints": {
+    "additionalProperties": false,
+    "properties": {
+      "disabled": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string"
+      },
+      "max_attempts": {
+        "type": "integer"
+      },
+      "signing_key_env": {
+        "type": "string"
+      },
+      "signing_key_id": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "url",
+      "signing_key_id",
+      "signing_key_env"
+    ],
+    "type": "object"
+  },
+  "secrets": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "model",
+          "cli",
+          "mcp",
+          "retrieval",
+          "channel",
+          "webhook"
+        ]
+      },
+      "value": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 65536,
+        "writeOnly": true
+      },
+      "description": {
+        "type": "string"
+      },
+      "disabled": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "purpose",
+      "value"
+    ],
+    "additionalProperties": false
+  },
+  "tenant": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "default_model_profile_id": {
+        "type": "string"
+      },
+      "default_max_steps": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "default_max_attempts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10
+      },
+      "default_max_run_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "default_context": {
+        "additionalProperties": false,
+        "properties": {
+          "keep_recent_tokens": {
+            "type": "integer"
+          },
+          "max_compactions": {
+            "type": "integer"
+          },
+          "max_summary_attempts": {
+            "type": "integer"
+          },
+          "safety_tokens": {
+            "type": "integer"
+          },
+          "summary_tokens": {
+            "type": "integer"
+          },
+          "trigger_ratio": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "limits": {
+        "additionalProperties": false,
+        "properties": {
+          "max_active_checks": {
+            "type": "integer"
+          },
+          "max_active_runs": {
+            "type": "integer"
+          },
+          "max_check_jobs": {
+            "type": "integer"
+          },
+          "max_environment_cpu_millis": {
+            "type": "integer"
+          },
+          "max_environment_memory_mib": {
+            "type": "integer"
+          },
+          "max_environment_pids": {
+            "type": "integer"
+          },
+          "max_environment_seconds": {
+            "type": "integer"
+          },
+          "max_queued_runs": {
+            "type": "integer"
+          },
+          "max_ready_files": {
+            "type": "integer"
+          },
+          "max_schedules": {
+            "type": "integer"
+          },
+          "min_interval_seconds": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "additionalProperties": false
+  },
+  "schedules": {
+    "additionalProperties": false,
+    "properties": {
+      "agent_id": {
+        "type": "string"
+      },
+      "binding_id": {
+        "type": "string"
+      },
+      "conversation_policy": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "independent",
+              "existing"
+            ],
+            "default": "independent"
+          }
+        },
+        "type": "object"
+      },
+      "delivery_endpoint_id": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean",
+        "default": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "input_template": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "file_id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
+      "metadata": {
+        "additionalProperties": {},
+        "type": "object"
+      },
+      "misfire_policy": {
+        "type": "string",
+        "enum": [
+          "coalesce",
+          "skip"
+        ],
+        "default": "coalesce"
+      },
+      "name": {
+        "type": "string"
+      },
+      "overlap_policy": {
+        "type": "string",
+        "enum": [
+          "skip"
+        ],
+        "default": "skip"
+      },
+      "timezone": {
+        "type": "string",
+        "default": "Asia/Shanghai"
+      },
+      "trigger": {
+        "additionalProperties": false,
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "interval_seconds": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "cron",
+              "interval"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object",
+        "oneOf": [
+          {
+            "properties": {
+              "type": {
+                "const": "cron"
+              }
+            },
+            "required": [
+              "expression"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "interval"
+              }
+            },
+            "required": [
+              "interval_seconds"
+            ]
+          }
+        ]
+      }
+    },
+    "required": [
+      "trigger",
+      "binding_id",
+      "input_template"
+    ],
+    "type": "object"
+  }
+}
