@@ -1,0 +1,54 @@
+# cclow Web 控制台
+
+中文聊天工作空间与配置中心，直接使用现有 Go API。需要 Node.js 22.12+（推荐 24 LTS）、Go 和 MySQL。
+
+## 构建后由 Go 托管
+
+在仓库根目录运行：
+
+```sh
+npm --prefix web ci
+npm --prefix web test
+npm --prefix web run build
+set -a
+source .env
+set +a
+go run ./cmd/cclow -config config.local.json
+```
+
+打开 `http://127.0.0.1:8080/`；配置中心为 `http://127.0.0.1:8080/#/settings/overview`。`.env` 和 `config.local.json` 是本地文件，不应提交。初次后端配置与密钥生成见根目录 README；保留原 master key，不能每次重启重新生成。
+
+Go 默认读取工作目录下的 `web/dist`。分发二进制时同时分发该目录；也可用 `CCLOW_WEB_DIR=/absolute/path/to/dist` 指定。生产环境无需额外 Node 进程。前端未构建时根页面返回 `WEB_NOT_BUILT`，API 仍可使用；未知 API 保持 JSON 404，不返回首页。
+
+## 前端开发
+
+先把 Go 服务启动在 127.0.0.1:8080，再运行 `npm --prefix web run dev`，打开 `http://127.0.0.1:5173`。服务地址留空时通过 Vite 同源代理访问 Go。Go 改端口时同步修改 `vite.config.ts`。
+
+如果页面直接访问不同 Origin 的 API，须把页面 Origin 加入 Go 的 `cors_origins` 白名单。反向代理终止 HTTPS 时同样配置外部页面 Origin。
+
+## 首次连接
+
+点击「连接设置」，填写应用 ID 和相应用途的 Key：
+
+- 租户配置 Key：管理当前应用，也可聊天。
+- 应用 Key：聊天与任务查询；留空时聊天使用配置 Key。
+- 平台 Key：展开「平台管理」填写，用于租户及访问 Key 管理，不能代替租户 Key。
+
+「测试连接」验证服务和填写的 Key，并核对配置 Key 与应用 ID。Key 默认只在内存，刷新后需重填；主动勾选后才存入当前标签页的 sessionStorage。页面不将 Key 写入 localStorage、URL 或构建输出。多个连接可在左侧切换，切换时旧请求和订阅会被取消。
+
+模型表单直接填写 API Key 会先创建 purpose=model 的加密 Secret，再保存 `secret:ID` 引用。编辑留空保留已有密钥，也可填现有 Secret 或启动配置允许的环境变量引用。Secret 保存成功但模型失败时，页面明确显示已保存的引用并保留草稿。Secret 明文不回显。
+
+## 页面能力
+
+- 聊天：会话与历史、Agent / Binding 选择、Markdown、代码块、工具记录、流式回答与重连、停止任务。刷新后可重新选择会话继续，需要先配置可用模型和 API 渠道。
+- 配置：模型、Agent、接入渠道、环境、CLI、Skill、MCP、知识检索、进程工具、Webhook 输出、Secret、租户默认值。复杂数组和对象使用 JSON；Skill 目录位于服务端。
+- 定时任务：Cron / interval、时区、会话策略、任务输入、启停、立即触发和触发记录。启用任务保存后会开始调度。
+- 平台：租户创建 / 编辑，Key 签发 / 轮换 / 撤销，新 Key 可以用于当前浏览器连接。
+
+保存使用 Idempotency-Key 和 If-Match；版本冲突保留草稿，不静默覆盖。关闭页面不取消已提交任务，须点击「停止任务」。不确定工具结果的人工处置继续使用现有服务 API，本次页面展示需要处理的状态。
+
+## 验证与维护
+
+`npm --prefix web test` 验证 HTTP 请求、Key 用途、分页、跨字节 SSE、消息去重、旧租户响应隔离、只读字段过滤、JSON、密钥保存和版本冲突。`npm --prefix web run build` 进行 TypeScript 检查并构建。Go 页面路由、目录逃逸、Origin 和业务 API 契约也有测试。
+
+`src/config-schema.json` 来源于 `docs/api/openapi.json` 的 write schema；API 字段变化时同步快照与 `resources.ts` 中文 labels。Vitest worker 禁用 Node 自带 Web Storage，避免 Node 26 的全局 localStorage 与 jsdom 冲突。

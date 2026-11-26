@@ -37,6 +37,19 @@ curl http://127.0.0.1:8080/openapi.json
 
 SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conversation_id:seq`，可用 `Last-Event-ID` 恢复；瞬态 delta 没有 ID，最终消息通过快照对齐。部署反向代理时关闭 SSE 缓冲。
 
+## Web 聊天与配置中心
+
+仓库包含 React + TypeScript 控制台。构建后由同一个 Go 服务托管，无需额外的 Node 生产进程：
+
+```bash
+npm --prefix web ci
+npm --prefix web run build
+```
+
+启动上面的 Go 服务后，打开 `http://127.0.0.1:8080/`，在「连接设置」填写相应 Key。聊天支持历史会话、流式回答和停止任务；配置中心可管理模型端点 / API Key、Agent、渠道、CLI、Skills、MCP、检索和定时任务。平台 Key 用于租户与访问 Key 管理，租户配置 Key 用于当前应用配置。
+
+初次示例中的 `CCLOW_APP_KEY` 未指定 purpose，沿用租户配置用途，可以直接填入页面的「租户配置 Key」。需要限制为仅运行时，在启动配置将其 `purpose` 设置为 `app_runtime`，并另配 `tenant_config` Key。Key 默认仅保存在页面内存。更详细的开发、部署与使用说明见 [web/README.md](web/README.md)。
+
 ## CLI、脚本和文件
 
 使用 `config.tools.example.json` 配置 Docker 执行。Docker Engine 必须支持 API v1.47，服务使用 Unix Socket 连接；模型和容器内脚本不能访问该 Socket。示例镜像提供 Shell 和 Python。业务 CLI 由你构建的派生镜像预装，再将镜像 digest 配置为 `execution.image`；框架不重新封装每个 CLI 子命令。

@@ -31,11 +31,7 @@
         "type": "integer"
       }
     },
-    "required": [
-      "endpoint",
-      "api_key_env",
-      "model_id"
-    ],
+    "required": ["endpoint", "api_key_env", "model_id"],
     "type": "object"
   },
   "agents": {
@@ -121,9 +117,7 @@
         "type": "string"
       }
     },
-    "required": [
-      "system_prompt"
-    ],
+    "required": ["system_prompt"],
     "type": "object"
   },
   "channel-bindings": {
@@ -181,11 +175,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "app_id",
-          "app_secret_env",
-          "verification_token_env"
-        ],
+        "required": ["app_id", "app_secret_env", "verification_token_env"],
         "type": "object"
       },
       "id": {
@@ -204,16 +194,11 @@
             "type": "object"
           }
         },
-        "required": [
-          "keys"
-        ],
+        "required": ["keys"],
         "type": "object"
       }
     },
-    "required": [
-      "kind",
-      "agent_id"
-    ],
+    "required": ["kind", "agent_id"],
     "type": "object"
   },
   "environments": {
@@ -259,9 +244,7 @@
         "type": "integer"
       }
     },
-    "required": [
-      "image"
-    ],
+    "required": ["image"],
     "type": "object"
   },
   "cli-bindings": {
@@ -292,10 +275,7 @@
         "type": "object"
       }
     },
-    "required": [
-      "environment_id",
-      "command"
-    ],
+    "required": ["environment_id", "command"],
     "type": "object"
   },
   "skills": {
@@ -315,9 +295,7 @@
         "type": "string"
       }
     },
-    "required": [
-      "path"
-    ],
+    "required": ["path"],
     "type": "object"
   },
   "mcp-servers": {
@@ -381,9 +359,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "image"
-        ],
+        "required": ["image"],
         "type": "object"
       },
       "id": {
@@ -408,10 +384,7 @@
         "type": "string"
       }
     },
-    "required": [
-      "transport",
-      "allowed_tools"
-    ],
+    "required": ["transport", "allowed_tools"],
     "type": "object"
   },
   "knowledge-sources": {
@@ -439,10 +412,7 @@
         "type": "integer"
       }
     },
-    "required": [
-      "endpoint",
-      "source_ids"
-    ],
+    "required": ["endpoint", "source_ids"],
     "type": "object"
   },
   "process-tools": {
@@ -501,11 +471,7 @@
         "type": "string"
       }
     },
-    "required": [
-      "url",
-      "signing_key_id",
-      "signing_key_env"
-    ],
+    "required": ["url", "signing_key_id", "signing_key_env"],
     "type": "object"
   },
   "secrets": {
@@ -516,14 +482,7 @@
       },
       "purpose": {
         "type": "string",
-        "enum": [
-          "model",
-          "cli",
-          "mcp",
-          "retrieval",
-          "channel",
-          "webhook"
-        ]
+        "enum": ["model", "cli", "mcp", "retrieval", "channel", "webhook"]
       },
       "value": {
         "type": "string",
@@ -538,10 +497,7 @@
         "type": "boolean"
       }
     },
-    "required": [
-      "purpose",
-      "value"
-    ],
+    "required": ["purpose", "value"],
     "additionalProperties": false
   },
   "tenant": {
@@ -660,10 +616,7 @@
           },
           "type": {
             "type": "string",
-            "enum": [
-              "independent",
-              "existing"
-            ],
+            "enum": ["independent", "existing"],
             "default": "independent"
           }
         },
@@ -696,17 +649,13 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "type"
-              ],
+              "required": ["type"],
               "type": "object"
             },
             "type": "array"
           }
         },
-        "required": [
-          "content"
-        ],
+        "required": ["content"],
         "type": "object"
       },
       "metadata": {
@@ -715,10 +664,7 @@
       },
       "misfire_policy": {
         "type": "string",
-        "enum": [
-          "coalesce",
-          "skip"
-        ],
+        "enum": ["coalesce", "skip"],
         "default": "coalesce"
       },
       "name": {
@@ -726,9 +672,7 @@
       },
       "overlap_policy": {
         "type": "string",
-        "enum": [
-          "skip"
-        ],
+        "enum": ["skip"],
         "default": "skip"
       },
       "timezone": {
@@ -746,15 +690,10 @@
           },
           "type": {
             "type": "string",
-            "enum": [
-              "cron",
-              "interval"
-            ]
+            "enum": ["cron", "interval"]
           }
         },
-        "required": [
-          "type"
-        ],
+        "required": ["type"],
         "type": "object",
         "oneOf": [
           {
@@ -763,9 +702,7 @@
                 "const": "cron"
               }
             },
-            "required": [
-              "expression"
-            ]
+            "required": ["expression"]
           },
           {
             "properties": {
@@ -773,18 +710,12 @@
                 "const": "interval"
               }
             },
-            "required": [
-              "interval_seconds"
-            ]
+            "required": ["interval_seconds"]
           }
         ]
       }
     },
-    "required": [
-      "trigger",
-      "binding_id",
-      "input_template"
-    ],
+    "required": ["trigger", "binding_id", "input_template"],
     "type": "object"
   }
 }

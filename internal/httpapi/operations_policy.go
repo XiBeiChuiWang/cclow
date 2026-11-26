@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -17,7 +18,7 @@ func (a *api) cors(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	c.Response.Header.Add("Vary", "Origin")
-	if !slices.Contains(a.cfg.CORSOrigins, origin) {
+	if !sameOrigin(c, origin) && !slices.Contains(a.cfg.CORSOrigins, origin) {
 		problem(c, core.Forbidden())
 		c.Abort()
 		return
@@ -52,6 +53,13 @@ func (a *api) cors(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	c.Next(ctx)
+}
+
+func sameOrigin(c *app.RequestContext, origin string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") &&
+		u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" &&
+		strings.EqualFold(u.Host, string(c.Host())) && u.Scheme == string(c.Request.URI().Scheme())
 }
 func (a *api) metrics(ctx context.Context, c *app.RequestContext, _ core.Principal) error {
 	if e := a.management(); e != nil {

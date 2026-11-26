@@ -1,94 +1,209 @@
-import { useEffect, useRef, useState } from 'react'
-import { Api, errorText } from './api'
-import { parseSSE } from './sse'
-import type { Message, Run, Snapshot } from './types'
+import { useEffect, useRef, useState } from "react";
+import { Api, errorText } from "./api";
+import { parseSSE } from "./sse";
+import type { Message, Run, Snapshot } from "./types";
 
-export interface Draft { message_id: string; run_id: string; attempt_id: string; delta_index: number; text: string }
-export function mergeDelta(drafts: Draft[], committed: Set<string>, delta: Draft): Draft[] {
-  if (committed.has(delta.message_id)) return drafts
-  const old = drafts.find(v => v.message_id === delta.message_id)
-  if (old && old.attempt_id === delta.attempt_id && old.delta_index >= delta.delta_index) return drafts
-  return [...drafts.filter(v => v.message_id !== delta.message_id && (v.run_id !== delta.run_id || v.attempt_id === delta.attempt_id)),
-    { ...delta, text: old?.attempt_id === delta.attempt_id ? old.text + delta.text : delta.text }]
+export interface Draft {
+  message_id: string;
+  run_id: string;
+  attempt_id: string;
+  delta_index: number;
+  text: string;
 }
-const mergeMessages = (old: Message[], incoming: Message[]) => [...new Map([...old, ...incoming].map(v => [v.id, v])).values()].sort((a, b) => BigInt(a.seq) < BigInt(b.seq) ? -1 : BigInt(a.seq) > BigInt(b.seq) ? 1 : 0)
+export function mergeDelta(
+  drafts: Draft[],
+  committed: Set<string>,
+  delta: Draft,
+): Draft[] {
+  if (committed.has(delta.message_id)) return drafts;
+  const old = drafts.find((v) => v.message_id === delta.message_id);
+  if (
+    old &&
+    old.attempt_id === delta.attempt_id &&
+    old.delta_index >= delta.delta_index
+  )
+    return drafts;
+  return [
+    ...drafts.filter(
+      (v) =>
+        v.message_id !== delta.message_id &&
+        (v.run_id !== delta.run_id || v.attempt_id === delta.attempt_id),
+    ),
+    {
+      ...delta,
+      text:
+        old?.attempt_id === delta.attempt_id
+          ? old.text + delta.text
+          : delta.text,
+    },
+  ];
+}
+const mergeMessages = (old: Message[], incoming: Message[]) =>
+  [...new Map([...old, ...incoming].map((v) => [v.id, v])).values()].sort(
+    (a, b) =>
+      BigInt(a.seq) < BigInt(b.seq)
+        ? -1
+        : BigInt(a.seq) > BigInt(b.seq)
+          ? 1
+          : 0,
+  );
 export function useConversation(api: Api, id: string) {
-  const [messages, setMessages] = useState<Message[]>([]), [runs, setRuns] = useState<Run[]>([]), [drafts, setDrafts] = useState<Draft[]>([])
-  const [blocked, setBlocked] = useState(false), [loading, setLoading] = useState(false), [error, setError] = useState('')
-  const [stream, setStream] = useState(''), [generation, reload] = useState(0)
-  const generationRef = useRef(0)
+  const [messages, setMessages] = useState<Message[]>([]),
+    [runs, setRuns] = useState<Run[]>([]),
+    [drafts, setDrafts] = useState<Draft[]>([]);
+  const [blocked, setBlocked] = useState(false),
+    [loading, setLoading] = useState(false),
+    [error, setError] = useState("");
+  const [stream, setStream] = useState(""),
+    [generation, reload] = useState(0);
+  const generationRef = useRef(0);
   useEffect(() => {
-    const controller = new AbortController(), signal = controller.signal
-    const identity = ++generationRef.current
-    const alive = () => !signal.aborted && identity === generationRef.current
-    setMessages([]); setRuns([]); setDrafts([]); setError(''); setBlocked(false); setLoading(!!id)
-    if (!id) return () => controller.abort()
-    let refreshTimer: ReturnType<typeof setTimeout> | undefined
-    let refreshInFlight = false
-    const committed = new Set<string>()
+    const controller = new AbortController(),
+      signal = controller.signal;
+    const identity = ++generationRef.current;
+    const alive = () => !signal.aborted && identity === generationRef.current;
+    setMessages([]);
+    setRuns([]);
+    setDrafts([]);
+    setError("");
+    setBlocked(false);
+    setLoading(!!id);
+    if (!id) return () => controller.abort();
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let refreshInFlight = false;
+    let refreshAgain = false;
+    const committed = new Set<string>();
     const refresh = async (history = false) => {
       const [snapshot, runPage, historyItems] = await Promise.all([
-        api.request<Snapshot>(`/v1/conversations/${id}/snapshot?limit=100`, { signal }),
-        api.request<{ items: Run[] }>(`/v1/runs?conversation_id=${encodeURIComponent(id)}&limit=100`, { signal }),
-        history ? api.all<Message>(`/v1/conversations/${id}/messages?limit=100`, signal) : Promise.resolve([]),
-      ])
-      if (!alive()) return ''
-      const items = mergeMessages(historyItems, snapshot.messages)
-      items.forEach(v => committed.add(v.id))
-      setMessages(old => mergeMessages(old, items)); setRuns(runPage.items); setBlocked(snapshot.conversation.blocked)
-      setDrafts(old => old.filter(v => !committed.has(v.message_id)))
-      setLoading(false)
-      return snapshot.last_event_id
-    }
+        api.request<Snapshot>(`/v1/conversations/${id}/snapshot?limit=100`, {
+          signal,
+        }),
+        api.request<{ items: Run[] }>(
+          `/v1/runs?conversation_id=${encodeURIComponent(id)}&limit=100`,
+          { signal },
+        ),
+        history
+          ? api.all<Message>(
+              `/v1/conversations/${id}/messages?limit=100`,
+              signal,
+            )
+          : Promise.resolve([]),
+      ]);
+      if (!alive()) return "";
+      const items = mergeMessages(historyItems, snapshot.messages);
+      items.forEach((v) => committed.add(v.id));
+      setMessages((old) => mergeMessages(old, items));
+      setRuns(runPage.items);
+      setBlocked(snapshot.conversation.blocked);
+      setDrafts((old) => old.filter((v) => !committed.has(v.message_id)));
+      setLoading(false);
+      return snapshot.last_event_id;
+    };
     const scheduleRefresh = () => {
-      if (refreshTimer || refreshInFlight) return
+      if (refreshInFlight) { refreshAgain = true; return; }
+      if (refreshTimer) return;
       refreshTimer = setTimeout(async () => {
-        refreshTimer = undefined; refreshInFlight = true
-        try { await refresh() } catch (e) { if (alive()) setError(errorText(e)) }
-        finally { refreshInFlight = false }
-      }, 120)
-    }
-    const wait = (ms: number) => new Promise<void>(resolve => {
-      const onAbort = () => { clearTimeout(timer); resolve() }
-      const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve() }, ms)
-      signal.addEventListener('abort', onAbort, { once: true })
-    })
+        refreshTimer = undefined;
+        refreshInFlight = true;
+        try {
+          await refresh();
+        } catch (e) {
+          if (alive()) setError(errorText(e));
+        } finally {
+          refreshInFlight = false;
+          if (refreshAgain && alive()) { refreshAgain = false; scheduleRefresh(); }
+        }
+      }, 120);
+    };
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const onAbort = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, ms);
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
     void (async () => {
-      let retry = 0
+      let retry = 0;
       while (alive()) {
         try {
-          const cursor = await refresh(true)
-          if (!alive()) break
-          setDrafts([])
-          const response = await api.response(`/v1/conversations/${id}/events/stream`, { signal, headers: cursor ? { 'Last-Event-ID': cursor } : {} })
-          if (!response.body || !response.headers.get('Content-Type')?.includes('text/event-stream')) throw new Error('服务未返回事件流')
-          setStream('已连接'); setError(''); retry = 0
-          await parseSSE(response.body, event => {
-            if (!alive()) return
-            const data = JSON.parse(event.data)
-            if (event.event === 'stream.error') throw new Error('事件流需要重新连接')
-            if (event.event === 'assistant.delta') setDrafts(old => mergeDelta(old, committed, data))
-            if (event.event === 'message.committed') {
-              const message = data.data as Message
-              committed.add(message.id)
-              setMessages(old => mergeMessages(old, [message])); setDrafts(old => old.filter(v => v.message_id !== message.id))
+          const cursor = await refresh(true);
+          if (!alive()) break;
+          setDrafts([]);
+          const response = await api.response(
+            `/v1/conversations/${id}/events/stream`,
+            { signal, headers: cursor ? { "Last-Event-ID": cursor } : {} },
+          );
+          if (
+            !response.body ||
+            !response.headers.get("Content-Type")?.includes("text/event-stream")
+          )
+            throw new Error("服务未返回事件流");
+          setStream("已连接");
+          setError("");
+          retry = 0;
+          await parseSSE(response.body, (event) => {
+            if (!alive()) return;
+            const data = JSON.parse(event.data);
+            if (event.event === "stream.error")
+              throw new Error("事件流需要重新连接");
+            if (event.event === "assistant.delta")
+              setDrafts((old) => mergeDelta(old, committed, data));
+            if (event.event === "message.committed") {
+              const message = data.data as Message;
+              committed.add(message.id);
+              setMessages((old) => mergeMessages(old, [message]));
+              setDrafts((old) =>
+                old.filter((v) => v.message_id !== message.id),
+              );
             }
-            if (event.event.startsWith('run.') || event.event.includes('failed')) {
-              if (event.event.includes('failed') || ['run.completed', 'run.canceled', 'run.needs_attention'].includes(event.event)) setDrafts(old => old.filter(v => v.run_id !== data.run_id))
-              scheduleRefresh()
+            if (
+              event.event.startsWith("run.") ||
+              event.event.includes("failed")
+            ) {
+              if (
+                event.event.includes("failed") ||
+                [
+                  "run.completed",
+                  "run.canceled",
+                  "run.needs_attention",
+                ].includes(event.event)
+              )
+                setDrafts((old) => old.filter((v) => v.run_id !== data.run_id));
+              scheduleRefresh();
             }
-          })
-          if (alive()) throw new Error('连接已断开')
+          });
+          if (alive()) throw new Error("连接已断开");
         } catch (e) {
-          if (!alive()) break
-          setStream('正在重连'); setLoading(false)
-          if (++retry >= 3) setError(`实时连接暂不可用：${errorText(e)}。正在自动重连。`)
-          await wait(Math.min(1000 * 2 ** Math.min(retry - 1, 4), 10000))
+          if (!alive()) break;
+          setStream("正在重连");
+          setLoading(false);
+          if (++retry >= 3)
+            setError(`实时连接暂不可用：${errorText(e)}。正在自动重连。`);
+          await wait(Math.min(1000 * 2 ** Math.min(retry - 1, 4), 10000));
         }
       }
-    })()
-    return () => { controller.abort(); clearTimeout(refreshTimer) }
-  }, [api, id, generation])
-  const addRun = (run: Run) => setRuns(old => [run, ...old.filter(v => v.id !== run.id)])
-  return { messages, runs, drafts, blocked, loading, error, stream, addRun, reload: () => reload(v => v + 1) }
+    })();
+    return () => {
+      controller.abort();
+      clearTimeout(refreshTimer);
+    };
+  }, [api, id, generation]);
+  const addRun = (run: Run) =>
+    setRuns((old) => [run, ...old.filter((v) => v.id !== run.id)]);
+  return {
+    messages,
+    runs,
+    drafts,
+    blocked,
+    loading,
+    error,
+    stream,
+    addRun,
+    reload: () => reload((v) => v + 1),
+  };
 }

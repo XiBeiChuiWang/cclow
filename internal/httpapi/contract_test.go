@@ -61,7 +61,7 @@ func TestApprovedHTTPContractMatchesRoutesAndOpenAPI(t *testing.T) {
 	defer h.Engine.Close()
 	routes := map[string]bool{}
 	for _, r := range h.Routes() {
-		if r.Method == "OPTIONS" {
+		if r.Method == "OPTIONS" || r.Method == "GET" && (r.Path == "/" || r.Path == "/assets/*filepath" || r.Path == "/favicon.svg") {
 			continue
 		}
 		routes[r.Method+" "+canonical(r.Path)] = true

@@ -84,7 +84,7 @@ func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.Identity
 		c.Next(ctx)
 	})
 	h.Use(a.cors)
-	h.OPTIONS("/*path", func(_ context.Context, c *app.RequestContext) { c.SetStatusCode(204) })
+	registerWeb(h)
 	a.registerChecks(h)
 	a.registerControl(h)
 	a.registerFiles(h)
@@ -135,8 +135,18 @@ func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.Identity
 	h.GET("/v1/runs", a.wrap(a.listRuns))
 	h.GET("/v1/runs/:run_id", a.wrap(a.getRun))
 	h.POST("/v1/runs/:run_id/cancellations", a.wrap(a.cancelRun))
-	h.NoRoute(func(_ context.Context, c *app.RequestContext) { problem(c, core.NotFound()) })
+	h.NoRoute(func(_ context.Context, c *app.RequestContext) {
+		if string(c.Method()) == "OPTIONS" {
+			c.SetStatusCode(204)
+			return
+		}
+		problem(c, core.NotFound())
+	})
 	h.NoMethod(func(_ context.Context, c *app.RequestContext) {
+		if string(c.Method()) == "OPTIONS" {
+			c.SetStatusCode(204)
+			return
+		}
 		problem(c, &core.Error{Code: "METHOD_NOT_ALLOWED", Message: "method not allowed", HTTPStatus: 405})
 	})
 	return h
