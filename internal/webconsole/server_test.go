@@ -328,3 +328,42 @@ func TestActiveTransfersCloseOnSessionLogoutAndExpiry(t *testing.T) {
 		})
 	}
 }
+
+func TestConnectProxyIsPublicAndNeverCarriesAdministratorIdentity(t *testing.T) {
+	var calls atomic.Int32
+	f := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		for _, name := range []string{"Authorization", "Cookie", "X-User-ID", "X-CSRF-Token", "X-Forwarded-Host"} {
+			if r.Header.Get(name) != "" {
+				t.Errorf("public connect leaked %s", name)
+			}
+		}
+		if r.URL.Path != "/connect/v1/callback" || r.URL.Query().Get("state") != "fixture-state" {
+			t.Errorf("connect path/query %s", r.URL)
+		}
+		w.Header().Set("Set-Cookie", "upstream=forbidden")
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, "<p>授权完成</p>")
+	}), nil)
+	res := f.request(t, "GET", "/connect/v1/callback?state=fixture-state&code=fixture-code", "", map[string]string{"Authorization": "Bearer attacker", "Cookie": "private=secret", "X-User-ID": "forged", "X-Forwarded-Host": "evil.test"})
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(string(b), "授权完成") || len(res.Cookies()) != 0 || calls.Load() != 1 {
+		t.Fatalf("public callback: %d %s calls=%d", res.StatusCode, b, calls.Load())
+	}
+	for _, path := range []string{"/connect/v1/arbitrary", "/connect/v1/sessions/a/extra", "/connect/v1/sessions/a/../callback", "/connect/v1/callback/extra"} {
+		res = f.request(t, "GET", path, "", nil)
+		res.Body.Close()
+		if res.StatusCode != 404 {
+			t.Fatalf("unlisted public route %s: %d", path, res.StatusCode)
+		}
+	}
+	res = f.request(t, "POST", "/connect/v1/callback", "{}", nil)
+	res.Body.Close()
+	if res.StatusCode != 404 {
+		t.Fatal("public mutation proxy")
+	}
+	if calls.Load() != 1 {
+		t.Fatal("unlisted request reached Core")
+	}
+}

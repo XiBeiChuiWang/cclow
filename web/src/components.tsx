@@ -174,10 +174,10 @@ export const statusLabels: Record<string, string> = {
   pending: "等待中",
   succeeded: "检查通过",
 };
-export function Status({ value }: { value: string }) {
+export function Status({ value, label }: { value: string; label?: string }) {
   return (
     <span className={`badge status-${value}`}>
-      {statusLabels[value] || value}
+      {label || statusLabels[value] || value}
     </span>
   );
 }

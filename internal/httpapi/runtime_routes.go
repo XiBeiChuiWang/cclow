@@ -5,6 +5,7 @@ import "github.com/cloudwego/hertz/pkg/app/server"
 // Runtime routes accept application identities exclusively. Management code
 // neither registers these handlers nor calls this HTTP interface.
 func (a *runtimeAPI) register(h *server.Hertz) {
+	a.registerCLIAuth(h)
 	h.GET("/v1/info", a.wrap(a.info))
 	h.GET("/v1/catalog/agents", a.wrap(a.catalog))
 	h.GET("/v1/catalog/agents/:agent_id", a.wrap(a.catalog))

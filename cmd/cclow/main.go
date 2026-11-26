@@ -14,6 +14,7 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/agent"
 	"github.com/XiBeiChuiWang/cclow/internal/artifact"
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
+	"github.com/XiBeiChuiWang/cclow/internal/channel"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/control"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
@@ -97,7 +98,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	if err != nil {
 		return fmt.Errorf("artifact storage setup failed")
 	}
-	tools, err := environment.NewExecutor(environment.Options{Secrets: manager.Secrets, Artifacts: files, DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket}, cfg.Environment.EnabledDrivers)
+	tools, err := environment.NewExecutor(environment.Options{Secrets: manager.Secrets, CLIAuthResolver: manager, Artifacts: files, DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket}, cfg.Environment.EnabledDrivers)
 	if err != nil {
 		return fmt.Errorf("execution storage setup failed: %w", err)
 	}
@@ -161,6 +162,12 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		}
 	}
 	runtime := agent.New(store, model.New(nil).WithSecrets(manager.Secrets), agent.Options{Guard: manager.Guard, Tools: router, MaxActive: cfg.MaxActive, PollInterval: time.Duration(cfg.PollMillis) * time.Millisecond})
+	// Install shared configuration hooks before any background worker reads cfg.
+	var opts []hzconfig.Option
+	if listener != nil {
+		opts = append(opts, server.WithListener(listener))
+	}
+	h := httpapi.NewManaged(store, runtime, resolver, cfg, files, manager, opts...)
 	runtime.Start(ctx)
 	schedules := scheduler.New(store, func(ctx context.Context, v core.Schedule) (core.AgentConfig, error) {
 		return cfg.Resolve(v.TenantID, v.BindingID, v.AgentID)
@@ -184,10 +191,6 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		defer cancel()
 		_ = deliveries.Close(closeCtx)
 	}()
-	var opts []hzconfig.Option
-	if listener != nil {
-		opts = append(opts, server.WithListener(listener))
-	}
 	checkRunner, e := control.NewCheckRunner(ctx, manager)
 	if e != nil {
 		return fmt.Errorf("check worker setup failed")
@@ -200,7 +203,24 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		defer cancel()
 		checks.Close(closeCtx)
 	}()
-	h := httpapi.NewManaged(store, runtime, resolver, cfg, files, manager, opts...)
+	management := control.NewManagementWorker(manager)
+	management.Handle("skill_import", manager.RunSkillImport)
+	manager.RegisterCLIAuthHandlers(management)
+	management.Start(ctx)
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = management.Close(closeCtx)
+	}()
+
+	connections := channel.NewFeishuConnections(store, cfg, manager.Secrets, channel.FeishuConnectionOptions{})
+	connections.Start(ctx)
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = connections.Close(closeCtx)
+	}()
+
 	done := make(chan error, 1)
 	go func() { done <- h.Run() }()
 	select {
@@ -210,6 +230,8 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	shutdown, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	// Stop computation and close subscriptions before draining HTTP streams. Durable runs remain recoverable.
+	connectionErr := connections.Close(shutdown)
+	managementErr := management.Close(shutdown)
 	checkErr := checks.Close(shutdown)
 	scheduleErr := schedules.Close(shutdown)
 	runtimeErr := runtime.Close(shutdown)
@@ -218,6 +240,12 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	_ = h.Engine.Close()
 	if e != nil {
 		return fmt.Errorf("HTTP listener stopped: %w", e)
+	}
+	if connectionErr != nil {
+		return fmt.Errorf("Feishu connection shutdown timed out")
+	}
+	if managementErr != nil {
+		return fmt.Errorf("management worker shutdown timed out")
 	}
 	if checkErr != nil {
 		return fmt.Errorf("check worker shutdown timed out")

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -257,5 +258,77 @@ func startAcceptanceHost(t *testing.T, path string) (string, func()) {
 			t.Fatal("host not ready", err)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestHostRunsManagementJobs(t *testing.T) {
+	t.Setenv("CCLOW_MGMT_DSN", testutil.MySQLDSN(t))
+	t.Setenv("CCLOW_MGMT_ADMIN", "admin-management")
+	t.Setenv("CCLOW_MGMT_MASTER", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{31}, 32)))
+	cfg := map[string]any{"admin_key_env": "CCLOW_MGMT_ADMIN", "master_key_env": "CCLOW_MGMT_MASTER", "database": map[string]string{"dsn_env": "CCLOW_MGMT_DSN"}, "environment": map[string]any{"data_root": t.TempDir(), "enabled_drivers": []string{"local"}}, "tenants": []any{map[string]any{"id": "management", "environments": []any{map[string]string{"id": "local", "driver": "local"}}}}}
+	raw, _ := json.Marshal(cfg)
+	path := filepath.Join(t.TempDir(), "config.json")
+	if e := os.WriteFile(path, raw, 0600); e != nil {
+		t.Fatal(e)
+	}
+	base, _ := startAcceptanceHost(t, path)
+	client := &http.Client{Timeout: 3 * time.Second}
+	request := func(method, suffix, contentType string, payload []byte) []byte {
+		t.Helper()
+		r, _ := http.NewRequest(method, base+"/admin/v1/tenants/management"+suffix, bytes.NewReader(payload))
+		r.Header.Set("Authorization", "Bearer admin-management")
+		r.Header.Set("Content-Type", contentType)
+		r.Header.Set("Idempotency-Key", core.NewID("host"))
+		res, e := client.Do(r)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer res.Body.Close()
+		out, _ := io.ReadAll(res.Body)
+		if res.StatusCode < 200 || res.StatusCode > 299 {
+			t.Fatalf("%s: %d %s", suffix, res.StatusCode, out)
+		}
+		return out
+	}
+	poll := func(raw []byte) core.ManagementJob {
+		t.Helper()
+		var j core.ManagementJob
+		if e := json.Unmarshal(raw, &j); e != nil {
+			t.Fatal(e)
+		}
+		for until := time.Now().Add(5 * time.Second); ; {
+			out := request("GET", "/management-jobs/"+j.ID, "application/json", nil)
+			if e := json.Unmarshal(out, &j); e != nil {
+				t.Fatal(e)
+			}
+			if j.Status == "succeeded" {
+				return j
+			}
+			if j.Status == "failed" || time.Now().After(until) {
+				t.Fatalf("management job: %s", out)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	install, _ := json.Marshal(map[string]any{"id": "fixture", "environment_id": "local", "kind": "command", "install_command": []string{"/bin/sh", "-eu", "-c", "mkdir -p bin; printf '#!/bin/sh\nif [ \"${1:-}\" = --version ]; then echo fixture-1; else echo installed; fi\n' > bin/fixture; chmod +x bin/fixture"}, "executable": "bin/fixture"})
+	job := poll(request("POST", "/cli-installations", "application/json", install))
+	if job.Result["binding_id"] != "fixture" {
+		t.Fatalf("installation result: %#v", job.Result)
+	}
+	var form bytes.Buffer
+	w := multipart.NewWriter(&form)
+	part, e := w.CreateFormFile("file", "SKILL.md")
+	if e != nil {
+		t.Fatal(e)
+	}
+	io.WriteString(part, "---\nname: host-guide\ndescription: Host integration fixture\n---\nUse this guide.\n")
+	w.Close()
+	imported := poll(request("POST", "/skill-imports", w.FormDataContentType(), form.Bytes()))
+	apply, _ := json.Marshal(map[string]string{"path": ".", "id": "host-guide"})
+	out := request("POST", "/skill-imports/"+imported.ID+"/skills", "application/json", apply)
+	var skill map[string]any
+	json.Unmarshal(out, &skill)
+	if skill["id"] != "host-guide" {
+		t.Fatalf("skill publish: %s", out)
 	}
 }

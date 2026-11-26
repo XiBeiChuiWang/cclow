@@ -231,3 +231,7 @@ WebSocket 配置/停用/秘密轮换通常在两秒配置轮询后应用；官�
 每项接口的参数、完整 schema、返回状态、请求头与鉴权可在[管理接口明细](admin.md)、[应用接口明细](runtime.md)及两份独立 OpenAPI 中查询。
 
 官方协议资料：[飞书授权码与 PKCE](https://open.feishu.cn/document/common-capabilities/sso/api/obtain-oauth-code.md)、[Token v3 迁移说明](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/get-user-access-token.md)、[刷新 Token v3](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/authentication-management/access-token/refresh-user-access-token-v3)、[用户身份接口](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/authen-v1/user_info/get.md)、[GitHub commit SHA](https://docs.github.com/en/rest/commits/commits#get-a-commit)、[GitHub ZIP 存档](https://docs.github.com/en/rest/repos/contents#download-a-repository-archive-zip)。
+
+### 飞书 CLI 安装预设补充
+
+后台“填入飞书 CLI 配置”使用受管安装脚本，先将官方 `@larksuite/cli` 安装到当前版本目录，再显式运行包内官方 `scripts/install.js`。这确保 npm 12 默认不运行生命周期脚本时，原生二进制也完成下载和校验；不修改服务器全局 npm 配置。自定义脚本仍使用同一个安装任务的超时、取消和发布规则。通用 CLI 的 `--version` 探测失败仅表示版本未知；飞书预设的安装脚本失败会直接使任务失败，保留现有绑定。

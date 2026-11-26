@@ -14,7 +14,13 @@ import {
 } from "lucide-react";
 import { Api, errorText } from "./api";
 import { Empty, Loading, Notice, PageHeading } from "./components";
+import { FeishuSetup } from "./FeishuSetup";
 import { ResourceForm } from "./ResourceForm";
+import {
+  CLIManagement,
+  SkillManagement,
+  CLIAccounts,
+} from "./CapabilityManagement";
 import { Schedules } from "./Schedules";
 import { useList } from "./useLoad";
 import type { Resource } from "./types";
@@ -40,6 +46,10 @@ const descriptions: Record<string, { title: string; description: string }> = {
   "cli-bindings": {
     title: "CLI",
     description: "挂载现有业务命令，业务鉴权和审批继续由 CLI 承接。",
+  },
+  "cli-accounts": {
+    title: "账号授权",
+    description: "分别管理项目账号和个人授权，不与 CLI 安装混在一起。",
   },
   skills: {
     title: "Skills",
@@ -93,6 +103,7 @@ export function Settings({
         <div className="tabs">
           {[
             "cli-bindings",
+            "cli-accounts",
             "skills",
             "mcp-servers",
             "knowledge-sources",
@@ -109,7 +120,15 @@ export function Settings({
             </button>
           ))}
         </div>
-        <ResourcePage key={tab} api={api} kind={tab} embedded />
+        {tab === "cli-bindings" ? (
+          <CLIManagement api={api} />
+        ) : tab === "skills" ? (
+          <SkillManagement api={api} />
+        ) : tab === "cli-accounts" ? (
+          <CLIAccounts api={api} />
+        ) : (
+          <ResourcePage key={tab} api={api} kind={tab} embedded />
+        )}
       </>
     );
   if (section === "model-profiles" && scope === "project")
@@ -183,8 +202,7 @@ function ResourcePage({
     [busy, setBusy] = useState(""),
     [checkProject, setCheckProject] = useState(
       api.tenantId || projects[0]?.id || "",
-    ),
-    [callbackBase, setCallbackBase] = useState("");
+    );
   const controller = useRef(new AbortController());
   useEffect(() => {
     const c = new AbortController();
@@ -448,35 +466,7 @@ function ResourcePage({
         )}
       </section>
       {kind === "channel-bindings" && (
-        <section className="panel settings-card">
-          <h2>飞书接入：保存后配置事件订阅</h2>
-          <p>
-            填写可访问核心服务的 HTTPS 地址，复制对应回调到飞书开放平台。订阅
-            im.message.receive_v1，并启用机器人所需消息权限。
-          </p>
-          <input
-            aria-label="核心服务公网地址"
-            placeholder="https://你的核心公网域名（能访问 ingress 接口）"
-            value={callbackBase}
-            onChange={(e) =>
-              setCallbackBase(e.target.value.replace(/\/+$/, ""))
-            }
-          />
-          {data.items
-            .filter((item) => item.kind === "feishu")
-            .map((item) => (
-              <div className="callback-row" key={item.id}>
-                <strong>{item.id}</strong>
-                <code>
-                  {callbackBase || "$CORE_PUBLIC_URL"}/ingress/v1/feishu/
-                  {item.id}/events
-                </code>
-              </div>
-            ))}
-          <small>
-            私聊、群聊、群话题分别形成上下文。管理 Web 代理不转发机器人入站。
-          </small>
-        </section>
+        <FeishuSetup api={api} bindings={data.items} />
       )}
       {editor && (
         <ResourceForm

@@ -11,6 +11,8 @@ import {
   saveModel,
   type ModelReference,
 } from "./resources";
+import { CLIAuthFields } from "./CLIAccounts";
+import type { AuthBinding } from "./CLIAccounts";
 import { SchemaFields } from "./SchemaFields";
 import type { Resource } from "./types";
 
@@ -63,7 +65,8 @@ export function ResourceForm({
     if (
       kind === "agents" ||
       kind === "channel-bindings" ||
-      kind === "schedules"
+      kind === "schedules" ||
+      kind === "cli-bindings"
     ) {
       const kinds =
         kind === "agents"
@@ -72,9 +75,11 @@ export function ResourceForm({
               "environments",
               ...sourceFields.map((s) => s.kind),
             ]
-          : kind === "schedules"
-            ? ["agents", "channel-bindings"]
-            : ["agents"];
+          : kind === "cli-bindings"
+            ? ["environments"]
+            : kind === "schedules"
+              ? ["agents", "channel-bindings"]
+              : ["agents"];
       void Promise.all(
         kinds.map(
           async (k) =>
@@ -550,6 +555,64 @@ export function ResourceForm({
                   </div>
                 </details>
               </>
+            ) : kind === "cli-bindings" ? (
+              <>
+                {commonId}
+                <Field
+                  label="执行环境 *"
+                  hint="应与使用此 CLI 的 Agent 执行环境一致。"
+                >
+                  <select
+                    required
+                    value={String(values.environment_id || "")}
+                    onChange={(e) => update("environment_id", e.target.value)}
+                  >
+                    <option value="">请选择环境</option>
+                    {choices.environments?.map((env) => (
+                      <option key={env.id} value={env.id}>
+                        {env.id} · {String(env.driver || "docker")}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field
+                  label="执行命令 *"
+                  hint="每行一个参数。第一行是可执行文件；不按 Shell 解析。"
+                  wide
+                >
+                  <textarea
+                    required
+                    rows={4}
+                    value={((values.command as string[]) || []).join("\n")}
+                    onChange={(e) =>
+                      update("command", e.target.value.split("\n"))
+                    }
+                  />
+                </Field>
+                <CLIAuthFields
+                  api={api}
+                  value={values.auth as AuthBinding | undefined}
+                  onChange={(value) => update("auth", value)}
+                />
+                <details className="wide form-subsection">
+                  <summary>其他执行选项</summary>
+                  <div className="form-grid">
+                    <SchemaFields
+                      schema={resourceSchemas[kind]}
+                      value={values}
+                      onChange={setValues}
+                      editing={!!resource}
+                      hide={[
+                        "id",
+                        "environment_id",
+                        "command",
+                        "auth",
+                        "installation_id",
+                      ]}
+                    />
+                  </div>
+                </details>
+              </>
             ) : kind === "channel-bindings" ? (
               <>
                 {commonId}
@@ -563,6 +626,7 @@ export function ResourceForm({
                           ...v,
                           kind: "feishu",
                           feishu: {
+                            mode: "websocket",
                             group_policy: "mentions",
                             ...((v.feishu as object) || {}),
                           },
@@ -578,12 +642,34 @@ export function ResourceForm({
                 {values.kind === "feishu" ? (
                   <>
                     <div className="wide setup-note">
-                      1 选择 Agent → 2 填写飞书应用凭证 → 3
-                      保存后复制回调地址到飞书开放平台。每个机器人单独建一个接入。
+                      选择 Agent → 填写应用凭证 →
+                      保存。长连接无需公网回调地址，再到飞书订阅消息事件并发布应用。
                     </div>
+                    <Field label="消息接收方式">
+                      <select
+                        value={String(
+                          (values.feishu as Record<string, unknown>)?.mode ||
+                            "webhook",
+                        )}
+                        onChange={(e) =>
+                          update("feishu", {
+                            ...((values.feishu as object) || {}),
+                            mode: e.target.value,
+                          })
+                        }
+                      >
+                        <option value="websocket">
+                          长连接（推荐，无需公网回调）
+                        </option>
+                        <option value="webhook">HTTP 回调</option>
+                      </select>
+                    </Field>
                     {[
                       ["app_id", "App ID"],
-                      ["bot_open_id", "机器人 Open ID（群聊 @ 识别）"],
+                      [
+                        "bot_open_id",
+                        "机器人 Open ID（长连接自动获取，可选覆盖）",
+                      ],
                       ["tenant_key", "飞书组织 Tenant Key（可选）"],
                       ["default_chat_id", "定时通知的默认 Chat ID（可选）"],
                     ].map(([field, label]) => (
@@ -595,6 +681,8 @@ export function ResourceForm({
                           required={
                             field === "app_id" ||
                             (field === "bot_open_id" &&
+                              (values.feishu as Record<string, unknown>)
+                                ?.mode !== "websocket" &&
                               (values.feishu as Record<string, unknown>)
                                 ?.group_policy !== "all")
                           }
@@ -616,32 +704,38 @@ export function ResourceForm({
                       ["app_secret_env", "App Secret"],
                       ["verification_token_env", "Verification Token"],
                       ["encrypt_key_env", "Encrypt Key（可选）"],
-                    ].map(([field, label]) => (
-                      <Field
-                        key={field}
-                        label={label + (resource ? "（留空保留）" : "")}
-                        hint="新值自动存入项目密钥库。"
-                      >
-                        <input
-                          type="password"
-                          autoComplete="new-password"
-                          required={
-                            !resource &&
-                            field !== "encrypt_key_env" &&
-                            !((values.feishu as Record<string, unknown>) || {})[
-                              field
-                            ]
-                          }
-                          value={channelSecrets[field] || ""}
-                          onChange={(e) =>
-                            setChannelSecrets((v) => ({
-                              ...v,
-                              [field]: e.target.value,
-                            }))
-                          }
-                        />
-                      </Field>
-                    ))}
+                    ]
+                      .filter(
+                        ([field]) =>
+                          field === "app_secret_env" ||
+                          (values.feishu as Record<string, unknown>)?.mode !==
+                            "websocket",
+                      )
+                      .map(([field, label]) => (
+                        <Field
+                          key={field}
+                          label={label + (resource ? "（留空保留）" : "")}
+                          hint="新值自动存入项目密钥库。"
+                        >
+                          <input
+                            type="password"
+                            autoComplete="new-password"
+                            required={
+                              !resource &&
+                              field !== "encrypt_key_env" &&
+                              !((values.feishu as Record<string, unknown>) ||
+                                {})[field]
+                            }
+                            value={channelSecrets[field] || ""}
+                            onChange={(e) =>
+                              setChannelSecrets((v) => ({
+                                ...v,
+                                [field]: e.target.value,
+                              }))
+                            }
+                          />
+                        </Field>
+                      ))}
                     <Field label="群聊响应方式">
                       <select
                         value={String(

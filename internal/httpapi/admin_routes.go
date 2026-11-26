@@ -9,6 +9,10 @@ import (
 )
 
 func (a *adminAPI) register(h *server.Hertz) {
+	a.registerManagement(h)
+	a.registerSkillImports(h)
+	a.registerCLIAuth(h)
+	h.GET("/admin/v1/tenants/:tenant_id/channel-bindings/:resource_id/connection", a.wrap(a.feishuConnectionStatus))
 	root := "/admin/v1/tenants"
 	project := root + "/:tenant_id"
 	h.GET("/admin/v1/openapi.json", a.wrap(func(_ context.Context, c *app.RequestContext, _ core.Principal) error {
@@ -132,6 +136,6 @@ func (a *adminAPI) register(h *server.Hertz) {
 	h.GET(project+"/runs/:run_id/resolutions", a.wrap(a.resolutions))
 }
 func (a *adminAPI) info(_ context.Context, c *app.RequestContext, _ core.Principal) error {
-	writeJSON(c, 200, map[string]any{"api_version": "v1", "domain": "admin", "enabled_execution_drivers": a.cfg.Environment.EnabledDrivers, "features": []string{"projects", "configuration", "runtime_observation", "cancellation", "diagnostics", "schedules"}})
+	writeJSON(c, 200, map[string]any{"api_version": "v1", "domain": "admin", "public_url": a.cfg.PublicURL, "enabled_execution_drivers": a.cfg.Environment.EnabledDrivers, "features": []string{"projects", "configuration", "runtime_observation", "cancellation", "diagnostics", "schedules"}})
 	return nil
 }

@@ -25,17 +25,18 @@ type Options struct {
 	Now         func() time.Time
 }
 type console struct {
-	options    Options
-	key        string
-	keyHash    [32]byte
-	origin     *url.URL
-	core       *url.URL
-	cookieName string
-	now        func() time.Time
-	mu         sync.Mutex
-	sessions   map[[32]byte]*session
-	failures   map[string]loginFailures
-	proxy      http.Handler
+	options      Options
+	key          string
+	keyHash      [32]byte
+	origin       *url.URL
+	core         *url.URL
+	cookieName   string
+	now          func() time.Time
+	mu           sync.Mutex
+	sessions     map[[32]byte]*session
+	failures     map[string]loginFailures
+	proxy        http.Handler
+	connectProxy http.Handler
 }
 
 func New(opts Options) (http.Handler, error) {
@@ -64,6 +65,7 @@ func New(opts Options) (http.Handler, error) {
 	if origin.Scheme == "http" {
 		c.cookieName = "cclow_session"
 	}
+	c.connectProxy = c.newConnectProxy()
 	c.proxy, e = c.newProxy()
 	if e != nil {
 		return nil, e
@@ -92,6 +94,10 @@ func (c *console) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/console/session" {
 		c.sessionEndpoint(w, r)
+		return
+	}
+	if r.URL.Path == "/connect" || strings.HasPrefix(r.URL.Path, "/connect/") {
+		c.serveConnect(w, r)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/admin/v1/") || r.URL.Path == "/admin/v1" {

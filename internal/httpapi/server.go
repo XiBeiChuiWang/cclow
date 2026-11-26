@@ -114,6 +114,7 @@ func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.Identity
 	adminHTTP := &adminAPI{dependencies: a, usecases: &application.Management{Store: store, Config: cfg}}
 	runtimeHTTP.register(h)
 	adminHTTP.register(h)
+	a.registerConnect(h)
 	registerRetired(h)
 	h.GET("/metrics", adminHTTP.wrap(adminHTTP.metrics))
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) { writeJSON(c, 200, map[string]string{"status": "ok"}) })
