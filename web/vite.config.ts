@@ -8,9 +8,9 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: Object.fromEntries(
-      ["/v1", "/admin", "/healthz", "/readyz", "/openapi.json"].map((path) => [
+      ["/admin", "/console"].map((path) => [
         path,
-        { target: "http://127.0.0.1:8080", changeOrigin: true },
+        { target: "http://127.0.0.1:8090", changeOrigin: true },
       ]),
     ),
   },
