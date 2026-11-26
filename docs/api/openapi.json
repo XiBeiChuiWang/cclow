@@ -3992,6 +3992,14 @@
                       "integer",
                       "null"
                     ]
+                  },
+                  "driver": {
+                    "type": "string",
+                    "enum": [
+                      "docker",
+                      "local"
+                    ],
+                    "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
                   }
                 },
                 "type": "object"
@@ -6041,11 +6049,16 @@
                       },
                       "uid": {
                         "type": "integer"
+                      },
+                      "driver": {
+                        "type": "string",
+                        "enum": [
+                          "docker",
+                          "local"
+                        ],
+                        "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
                       }
                     },
-                    "required": [
-                      "image"
-                    ],
                     "type": [
                       "object",
                       "null"
@@ -17467,11 +17480,16 @@
           },
           "uid": {
             "type": "integer"
+          },
+          "driver": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "local"
+            ],
+            "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
           }
         },
-        "required": [
-          "image"
-        ],
         "type": "object"
       },
       "Environment": {
@@ -17535,6 +17553,14 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "driver": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "local"
+            ],
+            "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
           }
         },
         "required": [
@@ -17690,11 +17716,16 @@
               },
               "uid": {
                 "type": "integer"
+              },
+              "driver": {
+                "type": "string",
+                "enum": [
+                  "docker",
+                  "local"
+                ],
+                "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
               }
             },
-            "required": [
-              "image"
-            ],
             "type": "object"
           },
           "id": {
@@ -17784,11 +17815,16 @@
               },
               "uid": {
                 "type": "integer"
+              },
+              "driver": {
+                "type": "string",
+                "enum": [
+                  "docker",
+                  "local"
+                ],
+                "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
               }
             },
-            "required": [
-              "image"
-            ],
             "type": "object"
           },
           "id": {

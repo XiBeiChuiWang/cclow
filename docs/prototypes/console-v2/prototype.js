@@ -105,6 +105,7 @@
       prompt:
         "你是文档助手。根据检索到的资料回答问题，保留来源；资料不足时说明不确定性。",
       caps: ["knowledge", "files"],
+      environment: "docker-workspace",
       web: true,
       feishu: false,
     },
@@ -115,6 +116,7 @@
       model: "public-sol",
       prompt: "请整理用户提供的资料，按目标生成结构清楚的报告。",
       caps: ["reports", "files", "script"],
+      environment: "docker-workspace",
       web: false,
       feishu: false,
     },
@@ -139,6 +141,7 @@
           model: "public-sol",
           prompt: "业务操作通过配置的 CLI 执行。",
           caps: ["cli"],
+          environment: "local-workspace",
           web: true,
           feishu: false,
         },
@@ -160,7 +163,7 @@
       kind: "execution",
       name: "工作区文件",
       description: "读取、编辑和生成当前会话的文件。",
-      meta: "文件能力 · 会话独立工作区",
+      meta: "文件能力 · Agent 指定的项目执行环境",
       icon: "book",
     },
     {
@@ -184,7 +187,7 @@
       kind: "execution",
       name: "飞书 CLI",
       description: "执行已配置并授权的飞书业务命令。",
-      meta: "CLI · 隔离执行环境",
+      meta: "CLI · 使用 Agent 绑定的执行环境",
       icon: "terminal",
     },
     {
@@ -192,7 +195,7 @@
       kind: "execution",
       name: "脚本执行",
       description: "让 Agent 生成并执行复杂任务所需的脚本。",
-      meta: "脚本 · 隔离执行环境",
+      meta: "脚本 · 使用 Agent 绑定的执行环境",
       icon: "terminal",
     },
   ];
@@ -216,9 +219,35 @@
       count: 3,
     },
   ];
+  const defaultEnvironments = () => [
+    {
+      id: "local-workspace",
+      name: "本地开发环境",
+      driver: "local",
+      workdir: "/demo/workspaces",
+      image: "",
+      cpu: "",
+      memory: "",
+      network: "宿主机网络",
+    },
+    {
+      id: "docker-workspace",
+      name: "Docker 沙箱",
+      driver: "docker",
+      workdir: "/workspace",
+      image: "cclow/demo-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      cpu: "1",
+      memory: "512 MiB",
+      network: "默认禁用",
+    },
+  ];
+  const allowedDrivers = { local: true, docker: true };
   projects.forEach((p) => {
     p.capabilities = capabilities.map((c) => ({ ...c }));
+    p.environments = defaultEnvironments();
   });
+  const workbenches = {};
+  let demoRunSequence = 0;
   const schedules = [];
   let current = "docs",
     page = "overview",
@@ -230,10 +259,36 @@
     wizard = null,
     mobile = false;
   let search = "",
-    editorChat = [],
     toastTimer;
   const project = () => projects.find((p) => p.id === current) || projects[0];
   const projectCapabilities = () => project().capabilities;
+  const environment = (id, p = project()) =>
+    p.environments.find((e) => e.id === id);
+  const driverName = (driver) => driver === "docker" ? "Docker" : driver === "local" ? "本地 local" : "未绑定";
+  const environmentOptions = (selected) =>
+    options(
+      project().environments.map((e) => [
+        e.id,
+        `${e.name} · ${driverName(e.driver)}${allowedDrivers[e.driver] ? "" : " · 部署未启用"}`,
+      ]),
+      selected,
+    );
+  const isolationNote = (env) =>
+    env?.driver === "docker"
+      ? "Docker 容器隔离；CPU、内存和网络策略由环境配置明确指定（演示）。"
+      : "本地进程使用宿主机权限，不提供操作系统租户隔离，也不保证 CPU、内存或网络限制。";
+  const workbench = () => {
+    if (!workbenches[current])
+      workbenches[current] = {
+        agent: project().agents[0]?.id,
+        messages: [],
+        runs: [],
+        active: null,
+        selected: null,
+        text: "",
+      };
+    return workbenches[current];
+  };
   const model = (id) => models.find((m) => m.id === id);
   const available = () =>
     models.filter((m) => m.scope === "platform" || m.scope === current);
@@ -244,6 +299,7 @@
   const navItems = [
     ["overview", "概览", "grid"],
     ["agents", "Agents", "bot"],
+    ["workbench", "调试工作台", "terminal"],
     ["channels", "接入渠道", "channel"],
     ["sessions", "会话与任务", "chat"],
     ["capabilities", "能力库", "book"],
@@ -275,12 +331,13 @@
   }
   function shell() {
     const p = project(),
-      globalPage = ["projects", "models"].includes(page);
+      globalPage = ["projects", "models", "deployment"].includes(page);
     return `<div class="prototype-bar"><div><strong>交互原型 · 演示数据</strong><span class="bar-description">所有操作仅在当前页面模拟，不连接真实服务。请勿填写真实密钥。</span></div><div class="bar-actions"><button data-action="architecture">查看服务拆分</button><button data-action="reset">重新开始演示</button></div></div>
       <aside class="sidebar ${mobile ? "open" : ""}"><a class="brand" href="#projects" data-action="nav" data-page="projects"><span class="logo">c</span>cclow<small>CONSOLE</small></a>
       <nav class="nav" aria-label="平台导航">${[
         ["projects", "所有项目", "grid"],
         ["models", "模型服务", "model"],
+        ["deployment", "执行部署", "terminal"],
       ]
         .map(
           ([id, label, i]) =>
@@ -293,7 +350,7 @@
       )}</select></div>
       <nav class="nav" aria-label="项目导航">${navItems.map(([id, label, i]) => `<button data-action="nav" data-page="${id}" class="${page === id || (page === "editor" && id === "agents") || (page === "wizard" && id === "channels") ? "active" : ""}">${icon(i)}${label}</button>`).join("")}</nav>
       <div class="sidebar-bottom"><div class="callout neutral small">${icon("info")}<span>先配置 Agent，再接入网页、飞书或业务系统。</span></div><div class="identity"><span>管</span><div>平台管理入口<br><span class="muted small">当前展示演示配置</span></div></div></div></aside>
-      <div class="shell"><header class="topbar"><div class="breadcrumbs"><button class="icon-btn mobile-menu" data-action="mobile" aria-label="打开菜单">${icon("menu")}</button><span>${globalPage ? "平台" : esc(p.name)}</span><span class="slash">/</span><strong>${globalPage ? (page === "projects" ? "所有项目" : "模型服务") : page === "editor" ? "Agent 配置" : page === "wizard" ? "接入飞书" : navItems.find((x) => x[0] === page)?.[1] || "概览"}</strong></div><div class="topbar-right"><span class="demo">交互预览</span><span>中文</span></div></header><main class="content fade-in" id="main">${content()}</main></div>`;
+      <div class="shell"><header class="topbar"><div class="breadcrumbs"><button class="icon-btn mobile-menu" data-action="mobile" aria-label="打开菜单">${icon("menu")}</button><span>${globalPage ? "平台" : esc(p.name)}</span><span class="slash">/</span><strong>${globalPage ? ({ projects: "所有项目", models: "模型服务", deployment: "执行部署" }[page]) : page === "editor" ? "Agent 配置" : page === "wizard" ? "接入飞书" : navItems.find((x) => x[0] === page)?.[1] || "概览"}</strong></div><div class="topbar-right"><span class="demo">交互预览</span><span>中文</span></div></header><main class="content fade-in" id="main">${content()}</main></div>`;
   }
   function content() {
     return (
@@ -302,6 +359,8 @@
         overview: overviewPage,
         agents: agentsPage,
         editor: editorPage,
+        workbench: workbenchPage,
+        deployment: deploymentPage,
         channels: channelsPage,
         wizard: wizardPage,
         models: modelsPage,
@@ -360,6 +419,94 @@
         )}<button class="add-card" data-action="new-agent">${icon("plus")}<strong>添加一种新的工作方式</strong><span>例如问答、报告或业务操作</span></button></div>`
     );
   }
+  function deploymentPage() {
+    return (
+      heading("执行部署", "部署启用允许使用的驱动，项目在此范围内定义环境。", tag("部署配置演示", "purple")) +
+      `<div class="grid two">${["local", "docker"].map((driver) => `<section class="panel panel-pad"><div class="section-title"><span class="agent-icon ${driver === "docker" ? "teal" : ""}">${icon(driver === "docker" ? "model" : "terminal")}</span>${tag(allowedDrivers[driver] ? "已启用" : "未启用", allowedDrivers[driver] ? "green" : "amber")}</div><h2>${driverName(driver)}</h2><p class="desc">${driver === "docker" ? "通过 Docker 容器提供执行隔离，项目环境指定镜像、资源与网络策略。" : "适合可信开发环境，直接在宿主机启动进程。"}</p><div class="callout neutral section-gap">${icon("shield")}<span>${isolationNote({ driver })}</span></div><label class="driver-toggle"><input type="checkbox" data-change="deployment-driver" value="${driver}" ${allowedDrivers[driver] ? "checked" : ""}><span>允许项目使用 ${driverName(driver)} 驱动</span></label></section>`).join("")}</div><div class="callout section-gap">${icon("info")}<span>这里仅切换演示数据，不检测本机或 Docker。关闭驱动后，引用它的环境保留，新的调试运行明确失败；不会自动回退到其他驱动。</span></div><div class="actions section-gap">${btn("配置当前项目环境", "nav", "primary", 'data-page="settings"')}${btn("打开调试工作台", "nav", "", 'data-page="workbench"')}</div>`
+    );
+  }
+  function environmentCards() {
+    return `<section class="panel section-gap"><div class="panel-head"><div><h2>项目执行环境</h2><p class="desc">项目定义具名环境，Agent 明确绑定一个环境。</p></div>${btn(icon("plus") + "添加环境", "new-environment", "small")}</div><div class="environment-list">${project().environments.map((env) => `<article class="environment-row"><span class="agent-icon ${env.driver === "docker" ? "teal" : ""}">${icon(env.driver === "docker" ? "model" : "terminal")}</span><div class="info"><h3>${esc(env.name)} ${tag(driverName(env.driver), env.driver === "docker" ? "purple" : "")}</h3><p class="desc">${env.driver === "docker" ? `镜像 ${esc(env.image)} · ${esc(env.cpu)} CPU · ${esc(env.memory)} · 网络${esc(env.network)}` : `工作区根目录 ${esc(env.workdir)} · 使用宿主机权限`}</p><p class="environment-boundary">${isolationNote(env)}</p></div><div class="environment-actions">${tag(allowedDrivers[env.driver] ? "部署允许" : "驱动未启用", allowedDrivers[env.driver] ? "green" : "amber")}${btn("配置", "edit-environment", "small", `data-id="${env.id}"`)}</div></article>`).join("")}</div><div class="environment-footer">${icon("info")}<span>以上均为演示环境。工作区目录按项目与会话区分；目录区分本身不构成本地进程的安全隔离。</span>${btn("部署驱动", "nav", "ghost small", 'data-page="deployment"')}</div></section>`;
+  }
+  function openWorkbench(id) {
+    const wb = workbench();
+    if (id && project().agents.some((a) => a.id === id)) wb.agent = id;
+    route("workbench");
+    $("#workbench-message")?.focus();
+  }
+  function runState(run) {
+    return ({ running: "演示运行中", complete: "演示已完成", stopped: "已停止", blocked: "无法启动" }[run.status]);
+  }
+  function workbenchPage() {
+    const wb = workbench(),
+      a = project().agents.find((item) => item.id === wb.agent) || project().agents[0],
+      env = environment(a?.environment),
+      selectedRun = wb.runs.find((run) => run.id === wb.selected),
+      activeRun = wb.runs.find((run) => run.id === wb.active);
+    wb.agent = a?.id;
+    return heading("调试工作台", "在当前项目中试聊 Agent，并检查每次演示运行的模型、工具和上下文。", btn(icon("plus") + "新建调试会话", "workbench-reset", "", activeRun ? "disabled" : ""), "project debug workspace") +
+      `<section class="panel workbench-config"><label class="field"><span class="label">调试的 Agent</span><select aria-label="调试的 Agent" data-change="workbench-agent" ${activeRun ? "disabled" : ""}>${options(project().agents.map((item) => [item.id, item.name]), a?.id)}</select></label><div class="workbench-config-item"><span class="muted small">模型</span><strong>${esc(model(a?.model)?.name || "未选择")}</strong><span class="small muted">${model(a?.model)?.scope === "platform" ? "平台提供" : "项目自建"}</span></div><div class="workbench-config-item"><span class="muted small">执行环境</span><strong>${esc(env?.name || "未绑定环境")} ${tag(driverName(env?.driver))}</strong><span class="small ${env && allowedDrivers[env.driver] ? "muted" : "warning-text"}">${env && allowedDrivers[env.driver] ? "部署允许 · 明确绑定，无自动回退" : "驱动不可用 · 新运行将被拒绝"}</span></div>${btn("配置 Agent", "edit-agent", "small", `data-id="${a?.id}"`)}</section>
+      <div class="workbench-boundary ${env?.driver === "local" ? "local" : ""}">${icon("shield")}<span>${isolationNote(env)}</span><strong>全部为模拟数据，无真实调用或命令执行</strong></div>
+      <div class="workbench-grid"><section class="panel workbench-chat"><div class="panel-head"><h2>${icon("chat")}调试对话</h2>${tag("当前项目 · " + esc(project().name), "purple")}</div><div class="workbench-messages" role="log" aria-label="演示调试消息">${wb.messages.length ? wb.messages.map((message) => `<div class="workbench-message ${message.role === "user" ? "user" : ""}"><div class="message-avatar">${message.role === "user" ? "我" : icon("bot")}</div><div class="message-content"><span class="message-author">${message.role === "user" ? "你" : esc(message.agentName) + " · 演示回复"}</span><p>${esc(message.text)}</p>${message.run ? btn("查看本次运行", "workbench-run", "ghost small", `data-id="${message.run}"`) : ""}</div></div>`).join("") : `<div class="workbench-empty"><span class="agent-icon">${icon("terminal")}</span><h3>从一个问题开始调试</h3><p>左侧进行对话，右侧逐步检查模型调用、工具输入输出、产物和上下文。</p><p class="small">当前会话仅属于「${esc(project().name)}」，切换项目后分别保留。</p></div>`}${activeRun ? `<div class="run-progress" role="status"><span class="pulse-dot"></span>正在播放演示轨迹 · ${esc(activeRun.steps[Math.min(activeRun.stage, activeRun.steps.length - 1)].title)}</div>` : ""}</div><div class="workbench-compose"><div class="sample-prompts"><span>示例问题</span>${["检查项目资料并生成摘要", "用 CLI 查询最近 3 条业务记录", "说明本次任务带入的上下文"].map((text) => btn(esc(text), "workbench-prompt", "ghost small", `data-text="${esc(text)}" ${activeRun ? "disabled" : ""}`)).join("")}</div><form data-form="workbench" class="workbench-input"><textarea id="workbench-message" aria-label="调试消息" name="text" rows="3" placeholder="输入测试问题…（仅生成演示回复）" required ${activeRun ? "disabled" : ""}>${esc(wb.text)}</textarea><div class="workbench-send"><span>演示内容 · 未调用模型或执行工具</span>${activeRun ? btn("停止演示", "workbench-stop", "") : '<button type="submit" class="btn primary">' + icon("send") + "发送演示消息</button>"}</div></form></div></section><aside class="panel run-inspector"><div class="panel-head"><div><h2>运行检查器</h2><p class="desc">展开步骤查看演示输入与输出</p></div>${tag(selectedRun ? runState(selectedRun) : "等待运行", selectedRun?.status === "complete" ? "green" : "")}</div>${wb.runs.length ? `<label class="field run-selector"><span class="label">本会话运行</span><select aria-label="选择演示运行" data-change="workbench-run">${options(wb.runs.map((run) => [run.id, `${run.id} · ${run.agentName} · ${runState(run)}`]), selectedRun?.id)}</select></label>` : ""}${selectedRun ? runInspector(selectedRun) : `<div class="inspector-empty">${icon("clock")}<h3>每一步都可以查看</h3><p>发送示例问题后，这里会显示一条模拟轨迹。</p><div class="inspector-checklist"><span>01 上下文快照</span><span>02 模型调用与用量</span><span>03 CLI / 工具输入、输出、日志</span><span>04 回答与演示产物</span></div></div>`}</aside></div>`;
+  }
+  function runInspector(run) {
+    const tone = run.status === "complete" ? "green" : run.status === "running" ? "purple" : "amber";
+    return `<div class="run-summary"><div><span>运行 ID</span><strong>${esc(run.id)}</strong></div><div><span>配置快照</span><strong>${esc(run.agentName)} · ${esc(run.modelName)}</strong></div><div><span>环境快照</span><strong>${esc(run.env?.name || "未绑定")} · ${driverName(run.env?.driver)}</strong></div><div><span>来源</span><strong>网页调试 · ${esc(run.projectName)}</strong></div>${tag("全部内容均为演示 fixture", tone)}</div>${run.status === "blocked" ? `<div class="callout run-blocked">${icon("info")}<span>${esc(run.error)} 没有执行任何步骤，也没有自动切换驱动。</span></div>` : `<div class="run-timeline">${run.steps.map((step, index) => {
+      const complete = index < run.stage,
+        active = index === run.stage && run.status === "running",
+        stopped = index === run.stage && run.status === "stopped",
+        visible = complete || active || stopped;
+      return `<details class="run-step ${complete ? "done" : active ? "active" : "pending"}" ${active || (complete && index === 0) || stopped ? "open" : ""}><summary><span class="run-step-dot">${complete ? icon("check") : index + 1}</span><span><strong>${esc(step.title)}</strong><small>${complete ? step.duration + " · 模拟" : active ? "演示进行中" : stopped ? "停止于此步骤" : "等待演示"}</small></span>${tag(complete ? "完成" : active ? "运行中" : stopped ? "已停止" : "待执行", complete ? "green" : active ? "purple" : "")}</summary><div class="run-step-body">${visible ? `<p class="step-description">${esc(step.description)}</p>${(complete ? step.sections : step.sections.filter(([label]) => /输入|快照|请求|预算|传入/.test(label))).map(([label, value]) => `<div class="trace-section"><h3>${esc(label)}</h3><pre>${esc(value)}</pre></div>`).join("")}${!complete ? '<p class="section-note">当前展示预设的演示输入；输出仅在该步骤完成后视为演示结果。</p>' : ""}` : '<p class="section-note">尚未执行；本步骤没有输出。</p>'}</div></details>`;
+    }).join("")}</div>`}<p class="run-disclaimer">时间、Token、输出与产物均为预设演示，不代表真实执行或资源限制已生效。</p>`;
+  }
+  function demoSteps(a, env, text) {
+    const hasExecution = a.caps.some((cap) => ["files", "cli", "script"].includes(cap)),
+      cli = a.caps.includes("cli"),
+      file = a.caps.includes("files"),
+      command = cli ? 'demo-business records list --limit 3 --output json' : file ? 'workspace.inspect({"path":"./notes","format":"json"})' : 'tools.describe_context({"source":"current-session"})',
+      toolOutput = cli ? '{"records":[{"id":"DEMO-101","status":"待处理"},{"id":"DEMO-102","status":"已完成"},{"id":"DEMO-103","status":"待确认"}]}' : file ? '{"files":["notes/overview.md","notes/updates.md"],"checked":2}' : '{"project":"' + current + '","enabled_capabilities":' + a.caps.length + '}',
+      scope = `${current}/debug-session`;
+    return [
+      { title: "准备上下文", duration: "12 ms", description: "仅带入当前项目、当前 Agent 和当前调试会话的数据。", sections: [["上下文快照（演示）", `项目: ${project().name} (${current})\nAgent: ${a.name}\n系统指令: ${a.prompt || "（未填写）"}\n已启用能力: ${a.caps.map((cap) => projectCapabilities().find((item) => item.id === cap)?.name || cap).join("、") || "无"}\n会话工作区: ${env?.workdir}/${scope}\n历史消息: ${Math.max(0, workbench().messages.length - 1)} 条\n本次输入: ${text}`], ["上下文预算（演示）", "输入估算 1,280 / 32,000 Token\n压缩阈值 80% · 本次未触发压缩\n不包含其他项目的会话或私有模型配置"]] },
+      { title: "模型调用 · 规划", duration: "840 ms", description: "检查传给模型的摘要、可用工具以及模拟返回的工具请求。", sections: [["请求摘要（演示）", `模型: ${model(a.model)?.model || "未选择"}\n消息: system + 当前会话历史 + user\n用户输入: ${text}\n工具范围: 仅当前 Agent 勾选能力`], ["响应 / 用量（演示）", `finish_reason: tool_calls\n下一步: ${hasExecution ? "检查工作区或查询演示业务记录" : "查看当前上下文摘要"}\ninput_tokens: 1,280 · output_tokens: 96`]] },
+      { title: cli ? "CLI 调用 · 查询业务记录" : file ? "工具调用 · 检查工作区" : "工具调用 · 上下文摘要", duration: "215 ms", description: hasExecution ? `由 Agent 绑定的 ${driverName(env?.driver)} 环境承接；此处未启动任何真实进程。` : "此 Agent 没有 CLI、脚本或文件能力，演示只调用上下文摘要工具。", sections: [["输入（演示，不会执行）", `${cli ? "command" : "tool_call"}: ${command}\nworking_directory: ${env?.workdir}/${scope}\ndriver: ${env?.driver}\n${env?.driver === "docker" ? `image: ${env.image}\ncpu: ${env.cpu} · memory: ${env.memory}\nnetwork: ${env.network}` : "permissions: 宿主机进程权限\nisolation: 不提供 OS 租户隔离\nCPU / 内存 / 网络保证: 无"}`], ["标准输出（演示）", toolOutput], ["运行日志（演示）", `[00:00.000] 已验证显式绑定环境 ${env?.name}\n[00:00.012] 工具输入通过演示检查\n[00:00.215] fixture 返回 · exit_code=0\n未创建进程、容器或真实文件`]] },
+      { title: "模型调用 · 生成回答", duration: "620 ms", description: "使用上一步演示结果生成固定示例回答，不展示内部推理。", sections: [["工具结果传入（演示）", toolOutput], ["最终输出 / 用量（演示）", `已检查当前项目的演示资料。${cli ? "查询得到 3 条示例记录。" : file ? "发现 2 份项目资料，可整理为摘要。" : "已列出当前 Agent 的上下文范围。"}\n来源: 当前项目 fixture\nfinish_reason: stop\ninput_tokens: 1,510 · output_tokens: 184`]] },
+      { title: file ? "产物与上下文更新" : "结果与上下文更新", duration: "18 ms", description: file ? "预览由演示工作区产出的示例文件，没有写入真实文件系统。" : "此 Agent 未启用文件能力，本次没有生成文件。", sections: [[file ? "产物预览 · summary.md（演示）" : "产物（演示）", file ? `# ${project().name} · 调试摘要\n\n- 已检查 2 份演示资料。\n- 本次环境：${env?.name}（${driverName(env?.driver)}）。\n- 内容来自静态 fixture，不能作为业务事实。\n\n演示路径: artifacts/${scope}/summary.md` : "没有文件产物；回答保留在当前调试会话。"], ["会话更新（演示）", "已追加用户消息、工具结果和助手回答。\n本项目内保存 · 仅当前页面内存 · 刷新后清空\n当前上下文 1,694 / 32,000 Token · 未压缩"]] },
+    ];
+  }
+  function startDemoRun(text) {
+    const wb = workbench();
+    if (wb.active) return;
+    const a = project().agents.find((item) => item.id === wb.agent) || project().agents[0],
+      env = environment(a?.environment),
+      projectId = current,
+      run = { id: `demo-${String(++demoRunSequence).padStart(3, "0")}`, agentName: a.name, modelName: model(a.model)?.name || "未选择", projectName: project().name, env: env ? { ...env } : null, status: "running", stage: 0, steps: [] };
+    wb.text = "";
+    wb.messages.push({ role: "user", text });
+    wb.runs.unshift(run);
+    wb.selected = run.id;
+    if (!env || !allowedDrivers[env.driver] || !model(a.model)?.ready) {
+      run.status = "blocked";
+      run.error = !env ? "Agent 未绑定有效的项目环境。" : !allowedDrivers[env.driver] ? `部署没有启用 ${driverName(env.driver)} 驱动。` : "所选模型尚未配置就绪。";
+      wb.messages.push({ role: "assistant", agentName: a.name, text: `演示启动被拒绝：${run.error}请修改配置后重试，不会自动回退。`, run: run.id });
+      render();
+      return;
+    }
+    run.steps = demoSteps(a, env, text);
+    wb.active = run.id;
+    const tick = () => {
+      if (run.status !== "running") return;
+      run.stage += 1;
+      if (run.stage === run.steps.length) {
+        run.status = "complete";
+        wb.active = null;
+        wb.messages.push({ role: "assistant", agentName: run.agentName, text: `已完成「${text}」的演示。当前项目是「${run.projectName}」，使用 ${run.modelName} 与 ${run.env.name}（${driverName(run.env.driver)}）。右侧可展开模型、工具、日志、产物和上下文。以上均来自预设样例，未执行真实业务。`, run: run.id });
+      } else run.timer = setTimeout(tick, 1050);
+      if (current === projectId && page === "workbench") render();
+    };
+    run.timer = setTimeout(tick, 1050);
+    render();
+  }
   function editorPage() {
     if (!draft) return agentsPage();
     const m = model(draft.model);
@@ -367,12 +514,13 @@
       `<button class="back" data-action="nav" data-page="agents">${icon("arrow")}返回 Agents</button>` +
       heading(
         esc(draft.name || "新 Agent"),
-        "围绕职责配置，在右侧直接试聊。",
+        "配置职责、模型与执行环境，保存后在项目工作台调试。",
         btn("接入到渠道", "connect-draft", ""),
         "agent configuration",
       ) +
       `<div class="editor-grid"><form class="panel" id="agent-form" data-form="agent"><section class="editor-section"><h2>基本信息</h2><div class="fields">${field("Agent 名称", "name", draft.name, "用一个容易辨认的名称描述它的用途。", "text", true)}${field("一句话介绍", "description", draft.description)}<label class="field"><span class="label">它应该怎样工作？</span><textarea name="prompt" rows="6" placeholder="告诉 Agent 它的职责、回答风格和需要遵守的约定。">${esc(draft.prompt)}</textarea><span class="hint">系统指令会用于这个 Agent 的每次新任务。</span></label></div></section>
     <section class="editor-section"><div class="section-title"><h2>使用的模型</h2>${btn("更换模型", "pick-model", "ghost small")}</div><div class="selected-model"><span class="provider">${m?.provider === "OpenAI" ? "O" : "M"}</span><div class="model-info"><strong>${esc(m?.name || "未选择")}</strong><p>${esc(m?.provider || "")} · ${esc(m?.model || "")}</p></div>${tag(m?.scope === "platform" ? "平台提供" : "项目自建", "purple")}</div><p class="section-note">平台模型统一维护凭证；项目自建模型由当前项目管理。</p></section>
+    <section class="editor-section"><div class="section-title"><h2>执行环境</h2>${tag("演示配置")}</div><label class="field"><span class="label">文件、CLI 与脚本在哪里执行？</span><select name="environment" data-change="agent-environment">${environmentOptions(draft.environment)}</select><span class="hint">项目定义环境，部署决定允许的驱动。驱动不可用时直接报错，不会自动切换。</span></label><div class="callout ${environment(draft.environment)?.driver === "docker" ? "neutral" : ""} section-gap">${icon("shield")}<span>${isolationNote(environment(draft.environment))}</span></div><div class="actions section-gap">${btn("管理项目环境", "nav", "ghost small", 'data-page="settings"')}${btn("查看部署驱动", "nav", "ghost small", 'data-page="deployment"')}</div></section>
     <section class="editor-section"><div class="section-title"><h2>它可以使用哪些能力？</h2><a href="#capabilities" data-action="nav" data-page="capabilities" class="small">管理能力库</a></div>${projectCapabilities()
       .map(
         (c) =>
@@ -380,10 +528,10 @@
       )
       .join(
         "",
-      )}<div class="callout neutral section-gap">${icon("terminal")}<span>CLI 和脚本使用隔离执行环境。环境与命令配置在能力库中维护。</span></div></section>
+      )}<div class="callout neutral section-gap">${icon("terminal")}<span>CLI、脚本和文件使用上方绑定的环境；本地和 Docker 的权限边界不同。命令能力在能力库维护。</span></div></section>
     <section class="editor-section"><details><summary>高级配置：上下文、任务预算与内部标识</summary><div class="fields two">${field("上下文压缩触发比例", "compression", "0.8", "接近上下文预算时自动整理历史。", "number", false, 'min="0.1" max="0.95" step="0.05"')}${field("单个任务最长时间（秒）", "timeout", "600", "", "number", false, 'min="10"')}${field("内部标识", "internalId", draft.id, "系统自动生成，已有 Agent 保持原标识。", "text", false, "disabled")}</div></details></section>
     <footer class="editor-footer"><span>仅保存到本次原型演示</span><div class="actions">${btn("取消", "nav", "", 'data-page="agents"')}<button class="btn primary" type="submit">保存配置</button></div></footer></form>
-    <aside class="panel debug-panel"><div class="debug-header">${icon("chat")}调试对话 ${tag("演示")}</div><div class="debug-model">当前模型：${esc(m?.name || "未选择")} · ${m?.scope === "platform" ? "平台提供" : "项目自建"}</div><div class="debug-area">${editorChat.length ? editorChat.map((c) => `<div class="bubble ${c.role === "user" ? "user" : ""}">${c.role === "assistant" ? "<small>演示回复 · 未调用模型</small>" : ""}${esc(c.text)}</div>`).join("") : `<div class="debug-empty">${icon("chat")}<p>在这里试聊你的 Agent<br>调整配置时随时验证思路</p></div>`}</div><form class="debug-compose" data-form="debug"><input aria-label="调试消息" name="text" placeholder="问一个测试问题…" required autocomplete="off"><button class="btn primary" aria-label="发送调试消息">${icon("send")}</button></form></aside></div>`
+    <aside class="panel debug-panel"><div class="debug-header">${icon("terminal")}项目调试工作台 ${tag("演示")}</div><div class="editor-workbench-preview"><span class="agent-icon">${icon("chat")}</span><h3>对话与执行过程放在一起</h3><p class="desc">在独立页面试聊，展开模型调用、CLI 输入输出、运行日志、产物和上下文。</p><dl class="compact-summary"><div><dt>当前模型</dt><dd>${esc(m?.name || "未选择")}</dd></div><div><dt>执行环境</dt><dd>${esc(environment(draft.environment)?.name || "未选择")}</dd></div></dl>${btn("保存并打开工作台", "save-debug", "primary wide")}<p class="section-note">仅保存本次演示配置；不调用真实模型或执行命令。</p></div></aside></div>`
     );
   }
   function channelsPage() {
@@ -478,7 +626,7 @@
         ["skills", "Skills"],
         ["knowledge", "知识检索"],
         ["mcp", "MCP 服务"],
-        ["execution", "CLI 与执行环境"],
+        ["execution", "文件、CLI 与脚本"],
       ]
         .map(
           ([id, label]) =>
@@ -486,7 +634,7 @@
         )
         .join(
           "",
-        )}</div><div class="grid two">${filtered.map((c) => `<article class="panel library-card"><span class="agent-icon ${c.kind === "execution" ? "teal" : ""}">${icon(c.icon)}</span><div class="info"><h3>${esc(c.name)}</h3><p class="desc">${esc(c.description)}</p><p class="meta">${esc(c.meta)}</p></div>${btn("配置", "capability", "ghost small", `data-id="${c.id}"`)}</article>`).join("")}</div>`
+        )}</div>${libraryTab === "all" || libraryTab === "execution" ? `<div class="callout neutral space-bottom">${icon("terminal")}<span>执行能力使用 Agent 绑定的项目环境。当前可配置 ${project().environments.map((env) => esc(env.name) + "（" + driverName(env.driver) + "）").join("、")}；驱动未启用时不会自动回退。</span>${btn("管理环境", "nav", "ghost small", 'data-page="settings"')}</div>` : ""}<div class="grid two">${filtered.map((c) => `<article class="panel library-card"><span class="agent-icon ${c.kind === "execution" ? "teal" : ""}">${icon(c.icon)}</span><div class="info"><h3>${esc(c.name)}</h3><p class="desc">${esc(c.description)}</p><p class="meta">${esc(c.meta)}</p></div>${btn("配置", "capability", "ghost small", `data-id="${c.id}"`)}</article>`).join("")}</div>`
     );
   }
   function sessionsPage() {
@@ -518,7 +666,7 @@
   function settingsPage() {
     return (
       heading("项目设置", "管理项目基本信息、访问方式和高级选项。") +
-      `<form class="panel" data-form="project-settings"><section class="editor-section"><h2>基本信息</h2><div class="fields two">${field("项目名称", "name", project().name, "", "text", true)}${field("项目说明", "description", project().description)}</div></section><div class="settings-list"><div class="settings-row"><div><h3>项目自建模型</h3><p>维护仅在当前项目使用的模型服务。</p></div>${btn("管理模型", "project-models")}</div><div class="settings-row"><div><h3>业务接入凭证</h3><p>为你的网页或业务系统生成专门的访问 Key。</p></div>${btn("查看接入方式", "access")}</div><div class="settings-row"><div><h3>密钥与高级资源</h3><p>管理已保存凭证、进程工具和 Webhook 输出等高级配置。</p></div>${btn("高级设置", "advanced")}</div></div><footer class="editor-footer"><span>项目内的会话和配置保持独立</span><button type="submit" class="btn primary">保存项目设置</button></footer></form>`
+      `<form class="panel" data-form="project-settings"><section class="editor-section"><h2>基本信息</h2><div class="fields two">${field("项目名称", "name", project().name, "", "text", true)}${field("项目说明", "description", project().description)}</div></section><div class="settings-list"><div class="settings-row"><div><h3>项目自建模型</h3><p>维护仅在当前项目使用的模型服务。</p></div>${btn("管理模型", "project-models")}</div><div class="settings-row"><div><h3>业务接入凭证</h3><p>为你的网页或业务系统生成专门的访问 Key。</p></div>${btn("查看接入方式", "access")}</div><div class="settings-row"><div><h3>密钥与高级资源</h3><p>管理已保存凭证、进程工具和 Webhook 输出等高级配置。</p></div>${btn("高级设置", "advanced")}</div></div><footer class="editor-footer"><span>项目内的会话和配置保持独立</span><button type="submit" class="btn primary">保存项目设置</button></footer></form>` + environmentCards()
     );
   }
 
@@ -604,6 +752,12 @@
         btn("取消", "close") +
         '<button class="btn primary" type="submit" form="channel-form">保存演示配置</button>';
     }
+    if (modal.type === "environment") {
+      const env = modal.value;
+      title = modal.id ? "配置项目执行环境" : "添加项目执行环境";
+      body = `<form id="environment-form" data-form="environment" class="fields"><p class="desc">环境属于「${esc(project().name)}」。驱动必须由部署明确启用；此表单仅修改演示数据。</p>${field("环境名称", "name", env.name, "在 Agent 配置中按此名称选择。", "text", true)}<label class="field"><span class="label">执行驱动</span><select name="driver" data-change="environment-driver">${options([["local", "本地 local · 宿主机进程"], ["docker", "Docker · 容器环境"]], env.driver)}</select><span class="hint">${allowedDrivers[env.driver] ? "当前部署已允许此驱动（演示）。" : "当前部署未允许此驱动，引用它的新运行会失败。"}</span></label>${field("工作区位置（只读）", "workdir", env.workdir, "由部署配置生成；项目不能指定任意宿主路径。此处为演示位置。", "text", true, "readonly")}${env.driver === "docker" ? `${field("Docker 镜像", "image", env.image || "cclow/demo-runtime@sha256:0000000000000000000000000000000000000000000000000000000000000000", "仅为镜像名称样例，不会拉取或启动。", "text", true)}<div class="fields two">${field("CPU 上限", "cpu", env.cpu || "1", "Docker 环境策略演示", "number", true, 'min="0.1" step="0.1"')}${field("内存上限", "memory", env.memory || "512 MiB", "Docker 环境策略演示", "text", true)}</div><label class="field"><span class="label">网络策略</span><select name="network">${options([["默认禁用", "默认禁用"], ["允许出站", "允许出站（演示）"]], env.network === "宿主机网络" ? "默认禁用" : env.network)}</select></label>` : ""}<div class="callout ${env.driver === "docker" ? "neutral" : ""}">${icon("shield")}<span>${isolationNote(env)}</span></div></form>`;
+      footer = btn("取消", "close") + '<button class="btn primary" type="submit" form="environment-form">保存演示环境</button>';
+    }
     if (modal.type === "capability") {
       const c = projectCapabilities().find((x) => x.id === modal.id);
       title = c ? "配置" + c.name : "添加能力";
@@ -615,13 +769,13 @@
                 ["mcp", "MCP 服务"],
                 ["knowledge", "知识检索"],
                 ["skills", "Skill"],
-                ["execution", "CLI 与执行环境"],
+                ["execution", "文件、CLI 与脚本"],
               ],
               "mcp",
             ) +
             "</select></label>"
           : ""
-      }${field("能力名称", "name", c?.name || "", "", "text", true)}${field(c?.kind === "skills" ? "服务端 Skill 目录" : c?.kind === "execution" ? "命令或环境名称" : "服务地址", "endpoint", c?.kind === "skills" ? "/skills/reports" : c?.kind === "execution" ? "隔离执行环境" : "https://tools.example.com", "正式版按能力类型提供专用字段，复杂项收进高级配置。", "text", true)}${field("访问凭证（可选）", "key", "", "请使用演示值。", "password", false, 'autocomplete="new-password"')}</form>`;
+      }${field("能力名称", "name", c?.name || "", "", "text", true)}${field(c?.kind === "skills" ? "服务端 Skill 目录" : c?.kind === "execution" ? "命令模板" : "服务地址", "endpoint", c?.kind === "skills" ? "/skills/reports" : c?.kind === "execution" ? "demo-tool --output json" : "https://tools.example.com", "执行能力跟随 Agent 绑定的项目环境；这里的命令只用于演示。其他能力按类型提供专用字段。", "text", true)}${field("访问凭证（可选）", "key", "", "请使用演示值。", "password", false, 'autocomplete="new-password"')}</form>`;
       footer =
         btn("取消", "close") +
         '<button class="btn primary" type="submit" form="capability-form">保存能力</button>';
@@ -681,6 +835,7 @@
     draft.description = String(data.get("description") || "");
     draft.prompt = String(data.get("prompt") || "");
     draft.caps = data.getAll("caps");
+    draft.environment = String(data.get("environment") || "");
   }
   function syncFeishu() {
     const f = $("#feishu-form");
@@ -691,7 +846,7 @@
     wizard.token = String(data.get("token") || "");
     wizard.encrypt = String(data.get("encrypt") || "");
   }
-  function openAgent(id, test = false) {
+  function openAgent(id) {
     const a = project().agents.find((x) => x.id === id);
     draft = a
       ? JSON.parse(JSON.stringify(a))
@@ -702,16 +857,15 @@
           model: "public-sol",
           prompt: "",
           caps: [],
+          environment: project().environments[0]?.id,
           web: false,
           feishu: false,
         };
-    editorChat = [];
     page = "editor";
     modal = null;
     location.hash = "editor";
     render();
     window.scrollTo(0, 0);
-    if (test) $('[name="text"]')?.focus();
   }
   function startFeishu(id) {
     wizard = {
@@ -769,8 +923,47 @@
         openAgent(id);
         return;
       case "test-agent":
-        openAgent(id, true);
+        openWorkbench(id);
         return;
+      case "save-debug": {
+        if (!$("#agent-form").reportValidity()) return;
+        syncAgent();
+        const index = project().agents.findIndex((a) => a.id === draft.id);
+        if (index < 0) project().agents.push({ ...draft });
+        else project().agents[index] = { ...draft };
+        openWorkbench(draft.id);
+        notify("已保存演示配置，可在工作台继续调试。");
+        return;
+      }
+      case "workbench-prompt":
+        workbench().text = el.dataset.text;
+        render();
+        $("#workbench-message")?.focus();
+        return;
+      case "workbench-run":
+        workbench().selected = id;
+        break;
+      case "workbench-stop": {
+        const wb = workbench(), run = wb.runs.find((item) => item.id === wb.active);
+        if (run) {
+          clearTimeout(run.timer);
+          run.status = "stopped";
+          wb.active = null;
+          wb.messages.push({ role: "assistant", agentName: run.agentName, text: "已停止演示。已完成步骤保留供检查，后续步骤没有输出。没有真实进程需要终止。", run: run.id });
+        }
+        break;
+      }
+      case "workbench-reset":
+        if (workbench().active) return;
+        delete workbenches[current];
+        notify("已新建当前项目的演示调试会话。");
+        break;
+      case "new-environment":
+        modal = { type: "environment", value: { ...defaultEnvironments()[0], name: "新的执行环境" } };
+        break;
+      case "edit-environment":
+        modal = { type: "environment", id, value: { ...environment(id) } };
+        break;
       case "connect-agent":
         startFeishu(id);
         return;
@@ -899,11 +1092,34 @@
     }
     switch (el.dataset.change) {
       case "project":
+        const nextPage = page === "workbench" ? "workbench" : "overview";
         current = el.value;
         draft = null;
         wizard = null;
-        route("overview");
+        route(nextPage);
         break;
+      case "agent-environment":
+        render();
+        break;
+      case "workbench-agent":
+        workbench().agent = el.value;
+        render();
+        break;
+      case "workbench-run":
+        workbench().selected = el.value;
+        render();
+        break;
+      case "deployment-driver":
+        allowedDrivers[el.value] = el.checked;
+        render();
+        notify("已更新演示驱动开关；新的调试运行按此检查，不会自动回退。");
+        break;
+      case "environment-driver": {
+        const values = Object.fromEntries(new FormData($("#environment-form")));
+        modal.value = { ...modal.value, ...values };
+        render();
+        break;
+      }
       case "wizard-agent":
         wizard.agent = el.value;
         render();
@@ -957,16 +1173,17 @@
         render();
         break;
       }
-      case "debug": {
-        syncAgent();
-        editorChat.push(
-          { role: "user", text: get("text") },
-          {
-            role: "assistant",
-            text: `你好，我是${draft.name}。当前选择的是${model(draft.model)?.name || "未选模型"}，可用能力有 ${draft.caps.length} 项。这是交互原型的演示回复，用于预览配置与调试流程。`,
-          },
-        );
+      case "workbench":
+        if (get("text")) startDemoRun(get("text"));
+        break;
+      case "environment": {
+        const old = environment(modal.id), driver = get("driver");
+        const value = { id: old?.id || "environment-" + Date.now(), name: get("name"), driver, workdir: get("workdir"), image: driver === "docker" ? get("image") : "", cpu: driver === "docker" ? get("cpu") : "", memory: driver === "docker" ? get("memory") : "", network: driver === "docker" ? get("network") : "宿主机网络" };
+        if (old) Object.assign(old, value);
+        else project().environments.push(value);
+        modal = null;
         render();
+        notify("项目环境已保存（演示），请在 Agent 配置中明确选择。");
         break;
       }
       case "new-project": {
@@ -977,6 +1194,7 @@
           name,
           description: get("description") || "新的 AI 项目",
           capabilities: capabilities.map((c) => ({ ...c })),
+          environments: defaultEnvironments(),
           agents: [
             {
               id: "assistant-" + id,
@@ -985,6 +1203,7 @@
               model: get("model"),
               prompt: "",
               caps: [],
+              environment: "local-workspace",
               web: false,
               feishu: false,
             },
@@ -1065,6 +1284,9 @@
         break;
     }
   });
+  document.addEventListener("input", (event) => {
+    if (event.target.id === "workbench-message") workbench().text = event.target.value;
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       if (modal) {
@@ -1084,6 +1306,8 @@
         "projects",
         "overview",
         "agents",
+        "workbench",
+        "deployment",
         "channels",
         "models",
         "capabilities",
@@ -1102,6 +1326,8 @@
       "projects",
       "overview",
       "agents",
+      "workbench",
+      "deployment",
       "channels",
       "models",
       "capabilities",

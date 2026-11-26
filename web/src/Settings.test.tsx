@@ -152,3 +152,17 @@ test("optional Feishu fields do not block an API binding form", () => {
   );
   expect(container.querySelector("form")!.checkValidity()).toBe(true);
 });
+
+test("switches an execution environment to local without submitting container settings", async () => {
+ const calls: RequestInit[]=[];
+ vi.stubGlobal("fetch",vi.fn(async(_url,options)=>{calls.push(options);return new Response("{}");}));
+ render(<ResourceForm api={new Api({configKey:"tenant"})} kind="environments" title="执行环境" onClose={()=>{}} onSaved={()=>{}} />);
+ fireEvent.change(screen.getByLabelText("资源 ID *"),{target:{value:"host-cli"}});
+ fireEvent.change(screen.getByLabelText(/^执行模式/),{target:{value:"local"}});
+ expect(screen.queryByLabelText(/容器镜像/)).toBeNull();
+ expect(screen.queryByLabelText(/内存（MiB）/)).toBeNull();
+ expect(screen.getByText(/本机执行不提供系统级租户隔离/)).toBeTruthy();
+ fireEvent.click(screen.getByRole("button",{name:"保存配置"}));
+ await waitFor(()=>expect(calls.length).toBe(1));
+ expect(JSON.parse(calls[0].body as string)).toEqual({id:"host-cli",driver:"local",timeout_seconds:60});
+});

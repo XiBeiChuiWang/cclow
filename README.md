@@ -2,7 +2,7 @@
 
 Go + MySQL 的轻量多租户 Agent 服务核心。每个 AI 应用作为独立租户，使用 Hertz 提供接口，计算、持久状态与执行环境分开演进。
 
-目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持隔离的 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；已支持本地/远程 MCP 与外部知识检索；已支持飞书 / Webhook 和可靠结果投递；已支持持久配置管理与加密 Secret；已支持 Cron / interval、输入文件、异常处置、异步资源检查和共享容量限制。完整范围见[实现状态](docs/implementation-status.md)。
+目前可以运行持久化的模型对话：异步提交、同会话串行、跨会话并发、SSE、取消和进程退出恢复。已支持 Docker 隔离执行和显式启用的 local 本机执行，以及 CLI / 脚本、工作文件和产物下载。已支持 Skill 按需读取和上下文压缩；已支持本地/远程 MCP 与外部知识检索；已支持飞书 / Webhook 和可靠结果投递；已支持持久配置管理与加密 Secret；已支持 Cron / interval、输入文件、异常处置、异步资源检查和共享容量限制。完整范围见[实现状态](docs/implementation-status.md)。
 
 ## 本地启动
 
@@ -52,6 +52,11 @@ npm --prefix web run build
 
 ## CLI、脚本和文件
 
+执行环境支持 `docker` 与 `local` 两种驱动。部署管理员通过 `environment.enabled_drivers` 启用允许的集合，项目创建对应环境，Agent 通过 `environment_id` 选择。省略部署开关时仅允许 Docker，环境省略 `driver` 仍解释为 Docker；不会因 Docker 不可用而自动改为本机执行。
+
+无 Docker 部署可以从 [config.local-execution.example.json](config.local-execution.example.json) 开始，数据库使用已有 MySQL 即可。local 直接调用主机安装的 CLI / Shell / Python 等程序，工作区按项目和会话划分；项目 HOME/XDG 配置目录独立，子进程不自动继承服务环境变量。完整配置、限制及示例见 [本地执行说明](docs/local-execution.md)。local 不是安全沙箱，服务账号可访问的文件、网络和秘密也可能被脚本访问；不提供 CPU、内存、进程数和网络隔离。只在信任项目代码的部署中显式开启。
+
+
 使用 `config.tools.example.json` 配置 Docker 执行。Docker Engine 必须支持 API v1.47，服务使用 Unix Socket 连接；模型和容器内脚本不能访问该 Socket。示例镜像提供 Shell 和 Python。业务 CLI 由你构建的派生镜像预装，再将镜像 digest 配置为 `execution.image`；框架不重新封装每个 CLI 子命令。
 
 模型可以调用 `write_file` 生成脚本、`shell` 执行、`read_file` 检查、`edit_file` 修正，以及 `publish_artifact` 发布结果。每个 Conversation 共享持久工作区，每个工具调用使用独立且稳定命名的容器。默认禁网、非 root、只读根文件系统；按需配置 `network: bridge` 或隔离网络供 CLI 访问业务服务。默认 UID/GID 取服务进程身份（root 宿主使用 UID 1000）；可显式设置与数据目录相符的非 root 身份。
@@ -64,7 +69,7 @@ npm --prefix web run build
 
 ## Skills 与上下文
 
-`builtin_skills` 和租户 `skills` 登记包含 `SKILL.md` 的资源目录；Agent 的 `skill_names` 选择允许使用的 Skill（缺省为本租户有效集合）。同名包需要显式 `alias` 或 `override`。示例工具配置已登记 `examples/skills/reports`。启动时验证包，新 Run 提交时刷新不可变内容快照；Run 固定包版本，原目录随后变化不会改变旧任务。模型最初只看到摘要，通过 `skill_read` 读取正文和相对资源，脚本仍通过 Docker 显式执行。
+`builtin_skills` 和租户 `skills` 登记包含 `SKILL.md` 的资源目录；Agent 的 `skill_names` 选择允许使用的 Skill（缺省为本租户有效集合）。同名包需要显式 `alias` 或 `override`。示例工具配置已登记 `examples/skills/reports`。启动时验证包，新 Run 提交时刷新不可变内容快照；Run 固定包版本，原目录随后变化不会改变旧任务。模型最初只看到摘要，通过 `skill_read` 读取正文和相对资源，脚本通过项目选定的执行环境显式执行。
 
 上下文包含系统指令、Skill 索引、工具声明、已提交摘要与近期完整消息。接近预算时自动总结旧内容，原始消息和工具状态始终保留。默认用 UTF-8 字节作保守 token 估算，可通过 TokenCounter 替换；可能比供应商实际窗口更早压缩。Agent 的 `context` 配置触发比例、近期保留预算、摘要上限、安全预留、每 Run 压缩次数和摘要尝试上限；可用 `summary_model_profile_id` 指定本租户的另一个模型。
 
@@ -76,7 +81,7 @@ npm --prefix web run build
 
 远程 MCP 使用 Streamable HTTP；固定凭证通过 `bearer_token_env` 引用。请求 MCP 2025-11-25 并由官方 Go SDK 协商，不开放模型采样、用户交互和自动多轮业务调用。每次模型步骤发现并冻结声明，调用前检查版本和 JSON Schema。资源、提示词与工具结果都作为外部数据进入工具结果，保留服务和原始能力名称。模型工具名使用兼容供应商约束的稳定哈希命名空间。
 
-本地 MCP 配置 `transport: stdio`、容器内绝对路径 `command` 和独立 `execution` 策略，镜像需要预装 MCP 服务。它复用 CLI 的资源和挂载规则，但容器随连接连续运行；同租户、同会话、同服务版本复用进程。宿主需要 Docker CLI，仅启动可信的 Docker 客户端；配置的服务程序运行在容器内。平台环境变量不继承，连接关闭/失败会按所属标签清理容器。连接数上限 128，满时回收未使用的最旧连接。普通 MCP 结果若因超时、取消或进程退出无法核对，会进入 `needs_attention`，不隐式重发；取消不表示对端业务已经回滚。
+stdio MCP 配置 `transport: stdio`、绝对路径 `command` 和独立 `execution` 策略。`execution.driver: local` 在主机运行该程序，不需要 Docker CLI；默认 Docker 模式的路径指容器内路径，镜像需要预装 MCP 服务。以下容器规则适用于 Docker 模式。它复用 CLI 的资源和挂载规则，但容器随连接连续运行；同租户、同会话、同服务版本复用进程。宿主需要 Docker CLI，仅启动可信的 Docker 客户端；配置的服务程序运行在容器内。平台环境变量不继承，连接关闭/失败会按所属标签清理容器。连接数上限 128，满时回收未使用的最旧连接。普通 MCP 结果若因超时、取消或进程退出无法核对，会进入 `needs_attention`，不隐式重发；取消不表示对端业务已经回滚。
 
 知识检索通过 `core.RetrievalProvider` 扩展，内置只读 HTTP POST 适配器。配置 `knowledge_sources` 的端点、专用凭证引用、允许 `source_ids`、最大 `top_k` 和超时。模型只提供 query、top_k、filters、cursor；tenant_scope 与 source_ids 由宿主注入。对方必须以这些范围实施权限，不能用过滤条件覆盖它们。检索约定为只读，因此崩溃后未提交结果的检索可以重新执行。
 

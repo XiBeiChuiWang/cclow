@@ -44,6 +44,7 @@ function JsonField({
 const options: Record<string, string[]> = {
   protocol: ["openai_chat", "openai_responses"],
   transport: ["http", "stdio"],
+  driver:["docker","local"],
   kind: ["api", "feishu", "webhook"],
   network: ["none", "bridge"],
   group_policy: ["mentions", "all"],
@@ -51,12 +52,13 @@ const options: Record<string, string[]> = {
 const hints: Record<string, string> = {
   api_key_env: "填写 secret:密钥ID，或启动配置中已允许的环境变量名。",
   path: "填写 Agent 服务所在机器上的 Skill 目录，目录中须包含 SKILL.md。",
+  driver:"由部署管理员启用可用模式；项目选择环境，Agent 绑定环境。",
   image: "使用包含 sha256 digest 的镜像地址，例如 python@sha256:…",
   skill_names: "JSON 数组。留空使用租户默认集合，[] 表示不开放。",
   mcp_server_ids: "JSON 数组。留空使用租户默认集合，[] 表示不开放。",
   knowledge_source_ids: "JSON 数组。留空使用租户默认集合，[] 表示不开放。",
   allowed_tools: "JSON 数组。留空允许发现的工具，[] 表示禁止。",
-  command: 'JSON 参数数组，例如 ["lark-cli", "search"]。',
+  command: 'JSON 参数数组，例如 ["/usr/local/bin/lark-cli", "search"]。',
   input_template: '例如 {"content":[{"type":"text","text":"请整理今日工作"}]}',
   trigger: "Cron 使用五段表达式；interval 使用 interval_seconds。",
 };
@@ -75,19 +77,27 @@ export function SchemaFields({
   depth?: number;
   hide?: string[];
 }) {
-  const entries = Object.entries(schema.properties || {}).sort(([a], [b]) =>
-    a === "id" ? -1 : b === "id" ? 1 : 0,
-  );
+  const execution=!!schema.properties?.image && !!schema.properties?.driver;
+  const local=execution && value.driver === "local";
+  const containerFields=["image","network","uid","gid","memory_mib","cpu_millis","pids","cli_mounts"];
+  const entries = Object.entries(schema.properties || {}).sort(([a], [b]) => {
+   const rank=(key:string)=>key==="id"?0:key==="driver"?1:2;return rank(a)-rank(b);
+  });
   return (
     <>
+      {local && <p className="wide section-note">本机执行不提供系统级租户隔离，也不限制 CPU、内存或网络。CLI 和脚本依赖须预先安装。</p>}
       {entries
-        .filter(([name]) => !hide.includes(name))
+        .filter(([name]) => !hide.includes(name) && !(local && containerFields.includes(name)))
         .map(([name, property]) => {
           const type = Array.isArray(property.type)
             ? property.type[0]
             : property.type;
           const update = (next: unknown) => {
-            if (name === "type" && schema.properties?.interval_seconds) {
+            if(name === "driver" && execution) {
+              const updated:Record<string,unknown>={...value, driver:next};
+              if(next==="local") for(const key of containerFields) updated[key]=undefined;
+              onChange(updated);
+            } else if (name === "type" && schema.properties?.interval_seconds) {
               onChange({
                 ...value,
                 type: next,
@@ -105,7 +115,7 @@ export function SchemaFields({
           };
           const required =
             (schema.required?.includes(name) && !editing) ||
-            (name === "id" && !editing);
+            (name === "id" && !editing) || (execution && !local && name === "image");
           const label = (labels[name] || name) + (required ? " *" : "");
           if (
             type === "object" &&
@@ -152,13 +162,13 @@ export function SchemaFields({
               ) : choices ? (
                 <select
                   required={required}
-                  value={String(value[name] ?? "")}
+                  value={String(value[name] ?? (name==="driver" ? "docker" : ""))}
                   onChange={(e) => update(e.target.value || undefined)}
                 >
                   <option value="">使用默认值</option>
                   {choices.map((choice) => (
                     <option key={choice} value={choice}>
-                      {choice}
+                      {name==="driver" ? choice==="local" ? "local · 本机执行" : "docker · 容器执行" : choice}
                     </option>
                   ))}
                 </select>
