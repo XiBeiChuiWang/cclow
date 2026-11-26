@@ -130,7 +130,7 @@ func (s *Store) ClaimManagementJob(ctx context.Context, owner string, ttl time.D
 		if active >= s.RuntimeLimits().MaxActiveChecks {
 			return nil
 		}
-		j, e := scanManagement(tx.QueryRowContext(ctx, "SELECT "+managementColumns+" FROM management_jobs WHERE status='queued' ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED"))
+		j, e := scanManagement(tx.QueryRowContext(ctx, "SELECT "+managementColumns+" FROM management_jobs candidate WHERE status='queued' AND (SELECT COUNT(*) FROM management_jobs active WHERE active.tenant_id=candidate.tenant_id AND active.status IN ('running','canceling'))<LEAST(?,COALESCE(NULLIF(CAST(JSON_UNQUOTE(JSON_EXTRACT((SELECT data FROM control_resources c WHERE c.tenant_id=candidate.tenant_id AND c.kind='tenant' AND c.id=candidate.tenant_id),'$.configuration.limits.max_active_checks')) AS UNSIGNED),0),?)) ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED", s.RuntimeLimits().MaxActiveChecks, s.RuntimeLimits().MaxActiveChecks))
 		if core.AsError(e).HTTPStatus == 404 {
 			return nil
 		}
@@ -196,8 +196,12 @@ func (s *Store) AppendManagementLog(ctx context.Context, j core.ManagementJob, l
 	})
 }
 func (s *Store) CompleteManagementJob(ctx context.Context, j core.ManagementJob, result map[string]any, problem *core.Error) error {
-	if len(jsonData(result)) > 256<<10 {
-		return core.Invalid("MANAGEMENT_RESULT_TOO_LARGE", "management result exceeds 256 KiB")
+	// Large multi-Skill previews are valid public results. If the bounded
+	// envelope is exceeded, finalize the job with an explicit error rather than
+	// leaving a running lease whose outcome is actually known.
+	if len(jsonData(result)) > 8<<20 {
+		result = nil
+		problem = core.Invalid("MANAGEMENT_RESULT_TOO_LARGE", "management result exceeds 8 MiB; narrow the imported repository directory")
 	}
 	return s.transaction(ctx, func(tx *sql.Tx) error {
 		current, e := managementFence(ctx, tx, j)

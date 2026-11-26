@@ -155,3 +155,72 @@ func expireManagementLease(t *testing.T, dsn, tenant, id string) {
 		t.Fatal(e)
 	}
 }
+
+func TestManagementClaimsRespectTenantActiveLimitAcrossOwners(t *testing.T) {
+	s, dsn := setup(t)
+	limits := core.DefaultRuntimeLimits()
+	limits.MaxActiveChecks = 2
+	s.SetRuntimeLimits(limits)
+	if _, _, e := s.MutateResource(ctx, principal("a"), core.ResourceMutation{Kind: "tenant", ID: "a", Body: json.RawMessage(`{"id":"a","limits":{"max_active_checks":1}}`), Key: "tenant-limit"}); e != nil {
+		t.Fatal(e)
+	}
+	for _, tenant := range []string{"a", "a", "b"} {
+		if _, _, e := s.CreateManagementJob(ctx, principal(tenant), "cli_install", "cli", json.RawMessage(`{}`), core.NewID("job")); e != nil {
+			t.Fatal(e)
+		}
+	}
+	first, e := s.ClaimManagementJob(ctx, "one", time.Minute)
+	if e != nil || first == nil || first.TenantID != "a" {
+		t.Fatal(first, e)
+	}
+	reopened, e := storemysql.Open(ctx, dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reopened.Close()
+	reopened.SetRuntimeLimits(limits)
+	second, e := reopened.ClaimManagementJob(ctx, "two", time.Minute)
+	if e != nil || second == nil || second.TenantID != "b" {
+		t.Fatalf("tenant quota bypass: %#v %v", second, e)
+	}
+	if third, e := s.ClaimManagementJob(ctx, "three", time.Minute); e != nil || third != nil {
+		t.Fatal(third, e)
+	}
+	if e := s.CompleteManagementJob(ctx, *first, nil, nil); e != nil {
+		t.Fatal(e)
+	}
+	third, e := reopened.ClaimManagementJob(ctx, "three", time.Minute)
+	if e != nil || third == nil || third.TenantID != "a" {
+		t.Fatal(third, e)
+	}
+}
+
+func TestManagementResultBoundsCompleteDurablyInsteadOfStrandingLease(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		size   int
+		status string
+	}{{"large-preview", 400 << 10, "succeeded"}, {"oversized-result", (8 << 20) + 1, "failed"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := setup(t)
+			job, _, e := s.CreateManagementJob(ctx, principal("a"), "skill_import", "preview", json.RawMessage(`{}`), tc.name)
+			if e != nil {
+				t.Fatal(e)
+			}
+			lease, e := s.ClaimManagementJob(ctx, "worker", time.Minute)
+			if e != nil || lease == nil {
+				t.Fatal(lease, e)
+			}
+			if e = s.CompleteManagementJob(ctx, *lease, map[string]any{"preview": strings.Repeat("x", tc.size)}, nil); e != nil {
+				t.Fatal(e)
+			}
+			saved, e := s.GetManagementJob(ctx, "a", job.ID)
+			if e != nil || saved.Status != tc.status {
+				t.Fatal(saved.Status, e)
+			}
+			if tc.status == "failed" && (saved.Result != nil || saved.Error == nil || saved.Error.Code != "MANAGEMENT_RESULT_TOO_LARGE") {
+				t.Fatal(saved.Error)
+			}
+		})
+	}
+}
