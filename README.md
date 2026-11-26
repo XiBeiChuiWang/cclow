@@ -39,7 +39,7 @@ SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conv
 
 对外标准接入采用 **HTTP API + SSE**，暂不开放应用 WebSocket。上游接入流程、curl 示例、事件格式、续传与错误处理见 [HTTP/SSE 接入指南](docs/http-sse-integration.md)。
 
-需要评审完整对外契约时，阅读 [标准接口完整说明（评审版）](docs/api-reference-review.md)：逐项覆盖 131 个 HTTP 操作、76 个命名类型、渠道/扩展协议，并单列当前实现与 OpenAPI 的待统一差异。
+需要评审完整对外契约时，阅读 [标准接口完整说明（评审版）](docs/api-reference-review.md) 或 [飞书评审文档](https://insi-way.feishu.cn/docx/EwEJdW0R5oa2jmxk8OIcDZZsnog)：逐项覆盖 131 个 HTTP 操作、76 个命名类型、渠道/扩展协议，并单列当前实现与 OpenAPI 的待统一差异。已确认的评审结论记录在第 20.2 节。
 
 ## Web 聊天与配置中心
 
