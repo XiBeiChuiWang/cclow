@@ -153,6 +153,16 @@ func (r *Registry) snapshot(source core.SkillSource) (core.SkillPackage, error) 
 	for path, data := range contents {
 		p.Files[path] = checksum(data)
 	}
+	// Imported content identity is independent of the resource's display alias.
+	// Detect filesystem drift before new Runs can snapshot a changed package.
+	if source.Provenance != nil && source.Provenance.ContentVersion != "" {
+		canonical := p
+		canonical.Name = meta.Name
+		raw, _ := json.Marshal(canonical)
+		if checksum(raw) != source.Provenance.ContentVersion {
+			return p, fmt.Errorf("immutable imported Skill package content changed")
+		}
+	}
 	manifest, _ := json.Marshal(p)
 	p.Version = checksum(manifest)
 	destination := filepath.Join(r.root, p.Version)
