@@ -75,7 +75,7 @@
 - [ ] Write `TestBoundaryCredentialMatrix`, `TestRetiredManagementPathsGone`, `TestAdminObjectProjectMismatch`, `TestRuntimeCatalogOnlyAPIBindings` and contract-domain independence assertions.
 - [ ] Run `go test ./internal/httpapi -run 'Boundary|Retired|ProjectMismatch|CatalogOnly|Domain' -count=1`; observe old mixed routing fail.
 - [ ] Replace `purposeAllows` with explicit registration/auth. Migrate management operations to project paths. Add B observation/cancel services and views, retain C 30 operations; no generic B create/submit/file-write mirrors. Return 410 for known retired management routes. Remove static hosting from core.
-- [ ] Run `go test ./internal/httpapi ./internal/application/...` to PASS with migrated tests and independent schemas; verify read/download auth occurs before ETag/304.
+- [ ] Run `go test ./internal/httpapi ./internal/application/... -skip TestApprovedHTTPContractMatchesRoutesAndOpenAPI` to PASS with migrated functional tests and independent views; the obsolete 131-route oracle is replaced and run in Task 6 after model/debug routes exist; verify read/download auth occurs before ETag/304.
 - [ ] Commit separate application and transport boundaries.
 
 ### Task 4: Platform/project models and pinned secrets

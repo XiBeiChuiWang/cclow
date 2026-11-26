@@ -11,7 +11,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/common/ut"
 )
 
-func TestWebConsoleStaticFilesAndAPI404(t *testing.T) {
+func TestCoreNeverServesManagementAssets(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "assets"), 0700); err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestWebConsoleStaticFilesAndAPI404(t *testing.T) {
 		path    string
 		status  int
 		content string
-	}{{"/", 200, "cclow console"}, {"/assets/app.js", 200, "console.log"}, {"/favicon.svg", 200, "<svg"}, {"/assets/missing.js", 404, "NOT_FOUND"}, {"/v1/missing", 404, "NOT_FOUND"}} {
+	}{{"/", 404, "NOT_FOUND"}, {"/assets/app.js", 404, "NOT_FOUND"}, {"/favicon.svg", 404, "NOT_FOUND"}, {"/assets/missing.js", 404, "NOT_FOUND"}, {"/v1/missing", 404, "NOT_FOUND"}} {
 		r := ut.PerformRequest(h.Engine, "GET", tc.path, nil).Result()
 		if r.StatusCode() != tc.status || !strings.Contains(string(r.Body()), tc.content) {
 			t.Errorf("%s: %d %s", tc.path, r.StatusCode(), r.Body())

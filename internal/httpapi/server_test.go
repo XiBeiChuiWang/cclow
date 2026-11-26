@@ -58,11 +58,14 @@ func setupConfigured(t *testing.T, p core.ModelProvider, mutate func(*config.Con
 	t.Setenv("TEST_API_B", "key-b")
 	t.Setenv("TEST_API_NARROW", "narrow")
 	t.Setenv("TEST_API_DENIED", "denied")
-	cfg := &config.Config{Listen: "127.0.0.1:0", MaxActive: 20, PollMillis: 10}
+	t.Setenv("TEST_API_ADMIN", "admin-key")
+	t.Setenv("TEST_API_ISOLATED", "isolated")
+	cfg := &config.Config{PlatformKeyEnv: "TEST_API_ADMIN", Listen: "127.0.0.1:0", MaxActive: 20, PollMillis: 10}
 	for _, id := range []string{"a", "b"} {
 		cfg.Tenants = append(cfg.Tenants, config.Tenant{ID: id, Models: []core.ModelConfig{{ID: "m", Protocol: "openai_chat", ModelID: "test", Endpoint: "http://localhost", APIKeyEnv: "TEST_MODEL", TimeoutSeconds: 5}}, Agents: []config.Agent{{ID: "agent", ModelProfileID: "m", MaxSteps: 10, MaxAttempts: 2, MaxRunSeconds: 30}, {ID: "other", ModelProfileID: "m", MaxSteps: 10, MaxAttempts: 2, MaxRunSeconds: 30}}, Bindings: []config.Binding{{ID: "binding", Kind: "api", AgentID: "agent", AllowedAgentIDs: []string{"other"}}, {ID: "private", Kind: "api", AgentID: "other"}}})
 	}
-	cfg.AccessKeys = []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "TEST_API_A"}, {TenantID: "b", SubjectID: "app", KeyEnv: "TEST_API_B"}, {TenantID: "a", SubjectID: "narrow", KeyEnv: "TEST_API_NARROW", AllowedAgentIDs: []string{"agent"}, AllowedBindingIDs: []string{"binding"}}, {TenantID: "a", SubjectID: "denied", KeyEnv: "TEST_API_DENIED", AllowedAgentIDs: []string{}}}
+	cfg.AccessKeys = []config.AccessKey{{TenantID: "a", SubjectID: "app", KeyEnv: "TEST_API_A"}, {TenantID: "b", SubjectID: "app", KeyEnv: "TEST_API_B"}, {TenantID: "a", SubjectID: "app", KeyEnv: "TEST_API_NARROW", AllowedAgentIDs: []string{"agent"}}, {TenantID: "a", SubjectID: "denied", KeyEnv: "TEST_API_DENIED", AllowedAgentIDs: []string{}}}
+	cfg.AccessKeys = append(cfg.AccessKeys, config.AccessKey{TenantID: "a", SubjectID: "other-app", KeyEnv: "TEST_API_ISOLATED", AllowedAgentIDs: []string{"agent"}})
 	if mutate != nil {
 		mutate(cfg)
 	}
@@ -351,5 +354,21 @@ func TestSSEDisconnectAndReplay(t *testing.T) {
 	snapshot := decode[core.Snapshot](t, b)
 	if len(snapshot.Messages) != 2 || snapshot.Messages[1].Content[0].Text != "answer" {
 		t.Fatalf("bad snapshot %s", b)
+	}
+}
+
+func (f *fixture) adminTerminal(t *testing.T, id string) core.Run {
+	t.Helper()
+	for until := time.Now().Add(5 * time.Second); ; {
+		res, b := f.request(t, "GET", "/admin/v1/tenants/a/runs/"+id, "admin-key", "", nil)
+		expect(t, res, b, 200)
+		v := decode[core.Run](t, b)
+		if v.Terminal() || v.Status == "needs_attention" {
+			return v
+		}
+		if time.Now().After(until) {
+			t.Fatalf("admin task did not finish: %+v", v)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

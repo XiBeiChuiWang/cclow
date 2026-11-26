@@ -70,8 +70,8 @@ func TestConversationPatchCASAndSafeExecutionViews(t *testing.T) {
 	if done := f.terminal(t, run.ID); done.Status != "succeeded" {
 		t.Fatal(done)
 	}
-	for _, path := range []string{"/v1/runs/" + run.ID + "/model-attempts", "/v1/runs/" + run.ID + "/tool-invocations"} {
-		res, b = f.request(t, "GET", path, "key-a", "", nil)
+	for _, path := range []string{"/admin/v1/tenants/a/runs/" + run.ID + "/model-attempts", "/admin/v1/tenants/a/runs/" + run.ID + "/tool-invocations"} {
+		res, b = f.request(t, "GET", path, "admin-key", "", nil)
 		expect(t, res, b, 200)
 		if strings.Contains(string(b), "private-") {
 			t.Fatal("private execution data leaked", string(b))
@@ -102,8 +102,8 @@ func TestConversationPatchCASAndSafeExecutionViews(t *testing.T) {
 		t.Fatal(string(b))
 	}
 	id := list.Items[0].ID
-	for _, path := range []string{"/v1/tool-invocations/" + id, "/v1/tool-invocations/" + id + "/logs"} {
-		res, b = f.request(t, "GET", path, "key-a", "", nil)
+	for _, path := range []string{"/admin/v1/tenants/a/tool-invocations/" + id, "/admin/v1/tenants/a/tool-invocations/" + id + "/logs"} {
+		res, b = f.request(t, "GET", path, "admin-key", "", nil)
 		expect(t, res, b, 200)
 		if strings.Contains(string(b), "private-") {
 			t.Fatal(string(b))
@@ -111,7 +111,7 @@ func TestConversationPatchCASAndSafeExecutionViews(t *testing.T) {
 	}
 	res, b = f.request(t, "GET", "/v1/tool-invocations/"+id, "key-b", "", nil)
 	expect(t, res, b, 404)
-	res, b = f.request(t, "GET", "/v1/workspaces", "key-a", "", nil)
+	res, b = f.request(t, "GET", "/admin/v1/tenants/a/workspaces", "admin-key", "", nil)
 	expect(t, res, b, 200)
 	res, b = f.request(t, "GET", "/v1/conversations/"+conv.ID, "key-a", "", nil)
 	tag = res.Header.Get("ETag")

@@ -6,7 +6,7 @@ import (
 	"net/http"
 )
 
-func (a *api) webhookIngress(ctx context.Context, c *app.RequestContext) {
+func (a *ingressAPI) webhookIngress(ctx context.Context, c *app.RequestContext) {
 	headers := http.Header{}
 	for _, name := range []string{"X-Cclow-Event-Id", "X-Cclow-Timestamp", "X-Cclow-Key-Id", "X-Cclow-Signature"} {
 		headers.Set(name, string(c.Request.Header.Peek(name)))
@@ -21,7 +21,7 @@ func (a *api) webhookIngress(ctx context.Context, c *app.RequestContext) {
 	writeJSON(c, 202, run)
 }
 
-func (a *api) feishuIngress(ctx context.Context, c *app.RequestContext) {
+func (a *ingressAPI) feishuIngress(ctx context.Context, c *app.RequestContext) {
 	headers := http.Header{}
 	for _, name := range []string{"X-Lark-Request-Timestamp", "X-Lark-Request-Nonce", "X-Lark-Signature"} {
 		headers.Set(name, string(c.Request.Header.Peek(name)))

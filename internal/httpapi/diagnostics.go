@@ -7,22 +7,12 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/environment"
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/cloudwego/hertz/pkg/app/server"
 	"strconv"
 	"strings"
 	"time"
 )
 
-func (a *api) registerDiagnostics(h *server.Hertz) {
-	h.PATCH("/v1/conversations/:conversation_id", a.wrap(a.patchConversation))
-	h.GET("/v1/runs/:run_id/model-attempts", a.wrap(a.modelAttempts))
-	h.GET("/v1/runs/:run_id/tool-invocations", a.wrap(a.toolInvocations))
-	h.GET("/v1/tool-invocations/:invocation_id", a.wrap(a.toolInvocation))
-	h.GET("/v1/tool-invocations/:invocation_id/logs", a.wrap(a.toolLogs))
-	h.GET("/v1/workspaces", a.wrap(a.workspaces))
-	h.GET("/v1/workspaces/:workspace_id", a.wrap(a.workspace))
-}
-func (a *api) patchConversation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) patchConversation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -68,10 +58,10 @@ func (a *api) patchConversation(ctx context.Context, c *app.RequestContext, p co
 	}
 	replay(c, replayed)
 	etag(c, result)
-	writeJSON(c, 200, result)
+	writeJSON(c, 200, runtimeConversation(result))
 	return nil
 }
-func (a *api) modelAttempts(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) modelAttempts(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -89,7 +79,7 @@ func (a *api) modelAttempts(ctx context.Context, c *app.RequestContext, p core.P
 	}
 	return e
 }
-func (a *api) toolInvocations(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) toolInvocations(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -107,7 +97,7 @@ func (a *api) toolInvocations(ctx context.Context, c *app.RequestContext, p core
 	}
 	return e
 }
-func (a *api) scopedTool(ctx context.Context, p core.Principal, id string) (core.ToolInvocation, core.Run, error) {
+func (a *runtimeAPI) scopedTool(ctx context.Context, p core.Principal, id string) (core.ToolInvocation, core.Run, error) {
 	if e := a.management(); e != nil {
 		return core.ToolInvocation{}, core.Run{}, e
 	}
@@ -118,7 +108,7 @@ func (a *api) scopedTool(ctx context.Context, p core.Principal, id string) (core
 	run, e := a.run(ctx, p, v.RunID)
 	return v, run, e
 }
-func (a *api) toolInvocation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) toolInvocation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	tool, run, e := a.scopedTool(ctx, p, c.Param("invocation_id"))
 	if e != nil {
 		return e
@@ -133,7 +123,7 @@ func (a *api) toolInvocation(ctx context.Context, c *app.RequestContext, p core.
 	writeJSON(c, 200, view)
 	return nil
 }
-func (a *api) toolLogs(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) toolLogs(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	tool, _, e := a.scopedTool(ctx, p, c.Param("invocation_id"))
 	if e != nil {
 		return e
@@ -155,11 +145,11 @@ func (a *api) toolLogs(ctx context.Context, c *app.RequestContext, p core.Princi
 	}
 	return e
 }
-func (a *api) workspaceStats(ctx context.Context, w *core.Workspace) {
+func (a *adminAPI) workspaceStats(ctx context.Context, w *core.Workspace) {
 	stats := environment.WorkspaceStatistics(ctx, a.cfg.Environment.DataRoot, w.TenantID, w.ConversationID)
 	w.Storage = &stats
 }
-func (a *api) workspaces(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) workspaces(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -179,7 +169,7 @@ func (a *api) workspaces(ctx context.Context, c *app.RequestContext, p core.Prin
 	writeJSON(c, 200, page)
 	return nil
 }
-func (a *api) workspace(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) workspace(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}

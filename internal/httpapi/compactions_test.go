@@ -93,10 +93,7 @@ func TestManualCompactionQueuesAndPreservesMessages(t *testing.T) {
 	res, b = f.request(t, "GET", path+"/"+id, "key-b", "", nil)
 	expect(t, res, b, 404)
 	res, b = f.request(t, "GET", "/v1/operations", "denied", "", nil)
-	expect(t, res, b, 200)
-	if len(decode[core.Page[core.Operation]](t, b).Items) != 0 {
-		t.Fatal("maintenance list leaked")
-	}
+	expect(t, res, b, 410)
 }
 
 func TestCancelRunningManualSummaryLeavesNoCheckpoint(t *testing.T) {

@@ -6,14 +6,14 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 )
 
-func (a *api) delivery(ctx context.Context, p core.Principal, id string) (core.Delivery, error) {
+func (a *adminAPI) delivery(ctx context.Context, p core.Principal, id string) (core.Delivery, error) {
 	v, e := a.store.GetDelivery(ctx, p.TenantID, id)
 	if e == nil && !p.Allows(v.AgentID, v.BindingID) {
 		e = core.NotFound()
 	}
 	return v, e
 }
-func (a *api) listDeliveries(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) listDeliveries(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	o, e := listOptions(c, p)
 	if e != nil {
 		return e
@@ -26,7 +26,7 @@ func (a *api) listDeliveries(ctx context.Context, c *app.RequestContext, p core.
 	}
 	return e
 }
-func (a *api) getDelivery(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) getDelivery(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	v, e := a.delivery(ctx, p, c.Param("delivery_id"))
 	if e != nil {
 		return e
@@ -36,7 +36,7 @@ func (a *api) getDelivery(ctx context.Context, c *app.RequestContext, p core.Pri
 	}
 	return nil
 }
-func (a *api) deliveryAttempts(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) deliveryAttempts(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	v, e := a.delivery(ctx, p, c.Param("delivery_id"))
 	if e != nil {
 		return e
@@ -51,7 +51,7 @@ func (a *api) deliveryAttempts(ctx context.Context, c *app.RequestContext, p cor
 	}
 	return e
 }
-func (a *api) redeliver(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) redeliver(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	key, e := commandKey(c)
 	if e != nil {
 		return e
@@ -70,7 +70,7 @@ func (a *api) redeliver(ctx context.Context, c *app.RequestContext, p core.Princ
 		return e
 	}
 	replay(c, dup)
-	c.Response.Header.Set("Location", "/v1/operations/"+op.ID)
+	c.Response.Header.Set("Location", adminPath(p, "/operations/"+op.ID))
 	writeJSON(c, 202, op)
 	return nil
 }

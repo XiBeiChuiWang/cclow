@@ -2,12 +2,11 @@ package httpapi
 
 import (
 	"context"
-
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
 )
 
-func (a *api) submitCompaction(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) submitCompaction(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	key, e := commandKey(c)
 	if e != nil {
 		return e
@@ -36,7 +35,7 @@ func (a *api) submitCompaction(ctx context.Context, c *app.RequestContext, p cor
 	writeJSON(c, 202, v)
 	return nil
 }
-func (a *api) listCompactions(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) listCompactions(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	id := c.Param("conversation_id")
 	if _, e := a.conversation(ctx, p, id); e != nil {
 		return e
@@ -51,7 +50,7 @@ func (a *api) listCompactions(ctx context.Context, c *app.RequestContext, p core
 	}
 	return e
 }
-func (a *api) getCompaction(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) getCompaction(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	id := c.Param("conversation_id")
 	if _, e := a.conversation(ctx, p, id); e != nil {
 		return e
@@ -62,14 +61,18 @@ func (a *api) getCompaction(ctx context.Context, c *app.RequestContext, p core.P
 	}
 	return e
 }
-func (a *api) operation(ctx context.Context, p core.Principal, id string) (core.Operation, error) {
+func (a *runtimeAPI) operation(ctx context.Context, p core.Principal, id string) (core.Operation, error) {
 	v, e := a.store.GetOperation(ctx, p.TenantID, id)
-	if e == nil && !p.Allows(v.AgentID, v.BindingID) {
-		e = core.NotFound()
+	if e != nil {
+		return v, e
 	}
+	if v.Kind != "compaction" {
+		return v, core.NotFound()
+	}
+	_, e = a.conversation(ctx, p, v.ConversationID)
 	return v, e
 }
-func (a *api) getOperation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) getOperation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	v, e := a.operation(ctx, p, c.Param("operation_id"))
 	if e == nil && (v.Kind == "resource_check" || v.Kind == "skill_refresh") && !configurationOperationAllowed(c, p) {
 		return core.NotFound()
@@ -82,7 +85,7 @@ func (a *api) getOperation(ctx context.Context, c *app.RequestContext, p core.Pr
 	}
 	return nil
 }
-func (a *api) listOperations(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) listOperations(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	o, e := listOptions(c, p)
 	if e != nil {
 		return e
@@ -103,7 +106,7 @@ func (a *api) listOperations(ctx context.Context, c *app.RequestContext, p core.
 	}
 	return e
 }
-func (a *api) cancelOperation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) cancelOperation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	key, e := commandKey(c)
 	if e != nil {
 		return e
@@ -148,7 +151,4 @@ func (a *api) cancelOperation(ctx context.Context, c *app.RequestContext, p core
 	return e
 }
 
-func configurationOperationAllowed(c *app.RequestContext, p core.Principal) bool {
-	purpose, _ := c.Get("credential_purpose")
-	return purpose == core.PurposeTenantConfig && p.AllowedAgentIDs == nil && p.AllowedBindingIDs == nil
-}
+func configurationOperationAllowed(_ *app.RequestContext, p core.Principal) bool { return p.IsAdmin() }

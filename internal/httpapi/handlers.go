@@ -2,32 +2,23 @@ package httpapi
 
 import (
 	"context"
-	"strconv"
-
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
+	"strconv"
 )
 
-func (a *api) conversation(ctx context.Context, p core.Principal, id string) (core.Conversation, error) {
-	v, e := a.store.GetConversation(ctx, p.TenantID, id)
-	if e == nil && !p.Allows(v.AgentID, v.BindingID) {
-		e = core.NotFound()
-	}
-	return v, e
+func (a *runtimeAPI) conversation(ctx context.Context, p core.Principal, id string) (core.Conversation, error) {
+	return a.usecases.Conversation(ctx, p, id)
 }
-func (a *api) run(ctx context.Context, p core.Principal, id string) (core.Run, error) {
-	v, e := a.store.GetRun(ctx, p.TenantID, id)
-	if e == nil && !p.Allows(v.AgentID, v.BindingID) {
-		e = core.NotFound()
-	}
-	return v, e
+func (a *runtimeAPI) run(ctx context.Context, p core.Principal, id string) (core.Run, error) {
+	return a.usecases.Run(ctx, p, id)
 }
 func replay(c *app.RequestContext, yes bool) {
 	if yes {
 		c.Response.Header.Set("Idempotency-Replayed", "true")
 	}
 }
-func (a *api) createConversation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) createConversation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	key, e := commandKey(c)
 	if e != nil {
 		return e
@@ -36,54 +27,40 @@ func (a *api) createConversation(ctx context.Context, c *app.RequestContext, p c
 	if e = body(c, &in); e != nil {
 		return e
 	}
-	if len(in.Title) > 512 || len(in.ExternalContextKey) > 512 {
-		return core.Invalid("INVALID_INPUT", "title or external context key exceeds 512 bytes")
-	}
 	if e = metadata(in.Metadata); e != nil {
 		return e
 	}
-	cfg, e := a.cfg.Resolve(p.TenantID, in.BindingID, in.AgentID)
-	if e != nil {
-		return e
-	}
-	if cfg.BindingKind != "" && cfg.BindingKind != "api" {
-		return core.Invalid("INVALID_BINDING_KIND", "API conversations require an API binding")
-	}
-	in.AgentID = cfg.AgentID
-	if !p.Allows(in.AgentID, in.BindingID) {
-		return core.NotFound()
-	}
-	v, dup, e := a.store.CreateConversation(ctx, p, in, key)
+	v, dup, e := a.usecases.CreateConversation(ctx, p, in, key)
 	if e != nil {
 		return e
 	}
 	replay(c, dup)
 	c.Response.Header.Set("Location", "/v1/conversations/"+v.ID)
-	writeJSON(c, 201, v)
+	writeJSON(c, 201, runtimeConversation(v))
 	return nil
 }
-func (a *api) getConversation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) getConversation(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	v, e := a.conversation(ctx, p, c.Param("conversation_id"))
 	if e != nil {
 		return e
 	}
 	if !etag(c, v) {
-		writeJSON(c, 200, v)
+		writeJSON(c, 200, runtimeConversation(v))
 	}
 	return nil
 }
-func (a *api) listConversations(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) listConversations(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	o, e := listOptions(c, p)
 	if e != nil {
 		return e
 	}
 	v, e := a.store.ListConversations(ctx, p.TenantID, o)
 	if e == nil {
-		writeJSON(c, 200, v)
+		writeJSON(c, 200, mapPage(v, runtimeConversation))
 	}
 	return e
 }
-func (a *api) submitRun(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) submitRun(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	key, e := commandKey(c)
 	if e != nil {
 		return e
@@ -92,45 +69,30 @@ func (a *api) submitRun(ctx context.Context, c *app.RequestContext, p core.Princ
 	if e = body(c, &in); e != nil {
 		return e
 	}
-	if len(in.SourceRequestID) == 0 || len(in.SourceRequestID) > 256 {
-		return core.Invalid("INVALID_INPUT", "source_request_id (1-256 bytes) is required")
-	}
-	if e = in.Input.Validate(); e != nil {
-		return e
-	}
 	if e = metadata(in.Metadata); e != nil {
 		return e
 	}
-	conv, e := a.conversation(ctx, p, c.Param("conversation_id"))
-	if e != nil {
-		return e
-	}
-	cfg, e := a.cfg.Resolve(p.TenantID, conv.BindingID, conv.AgentID)
-	if e != nil {
-		return e
-	}
-	in.AllowTenantFiles = tenantFileAccess(c, p)
-	v, dup, e := a.store.SubmitRun(ctx, p, conv.ID, in, key, cfg)
+	v, dup, e := a.usecases.Submit(ctx, p, c.Param("conversation_id"), in, key)
 	if e != nil {
 		return e
 	}
 	replay(c, dup)
 	a.runtime.Wake()
 	c.Response.Header.Set("Location", "/v1/runs/"+v.ID)
-	writeJSON(c, 202, v)
+	writeJSON(c, 202, RuntimeRunView(v))
 	return nil
 }
-func (a *api) getRun(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) getRun(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	v, e := a.run(ctx, p, c.Param("run_id"))
 	if e != nil {
 		return e
 	}
 	if !etag(c, v) {
-		writeJSON(c, 200, v)
+		writeJSON(c, 200, RuntimeRunView(v))
 	}
 	return nil
 }
-func (a *api) listRuns(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) listRuns(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	o, e := listOptions(c, p)
 	if e != nil {
 		return e
@@ -142,11 +104,11 @@ func (a *api) listRuns(ctx context.Context, c *app.RequestContext, p core.Princi
 	}
 	v, e := a.store.ListRuns(ctx, p.TenantID, o)
 	if e == nil {
-		writeJSON(c, 200, v)
+		writeJSON(c, 200, mapPage(v, func(r core.Run) RuntimeRunView { return RuntimeRunView(r) }))
 	}
 	return e
 }
-func (a *api) cancelRun(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) cancelRun(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	key, e := commandKey(c)
 	if e != nil {
 		return e
@@ -159,16 +121,16 @@ func (a *api) cancelRun(ctx context.Context, c *app.RequestContext, p core.Princ
 	if _, e = a.run(ctx, p, c.Param("run_id")); e != nil {
 		return e
 	}
-	v, dup, e := a.store.RequestCancel(ctx, p, c.Param("run_id"), key)
+	v, dup, e := a.usecases.Cancel(ctx, p, c.Param("run_id"), key)
 	if e != nil {
 		return e
 	}
 	replay(c, dup)
 	a.runtime.Wake()
-	writeJSON(c, 202, v)
+	writeJSON(c, 202, RuntimeRunView(v))
 	return nil
 }
-func (a *api) messages(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) messages(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	id := c.Param("conversation_id")
 	if _, e := a.conversation(ctx, p, id); e != nil {
 		return e
@@ -177,7 +139,7 @@ func (a *api) messages(ctx context.Context, c *app.RequestContext, p core.Princi
 	if e != nil {
 		return e
 	}
-	after, e := parseMessageCursor(c.Query("cursor"), p.TenantID, id)
+	after, e := parseMessageCursor(c.Query("cursor"), p, id)
 	if e != nil {
 		return e
 	}
@@ -190,12 +152,12 @@ func (a *api) messages(ctx context.Context, c *app.RequestContext, p core.Princi
 		out.Items = items[:n]
 		out.HasMore = true
 		seq, _ := strconv.ParseInt(out.Items[n-1].Seq, 10, 64)
-		out.NextCursor = encodeMessageCursor(p.TenantID, id, seq)
+		out.NextCursor = encodeMessageCursor(p, id, seq)
 	}
 	writeJSON(c, 200, out)
 	return nil
 }
-func (a *api) snapshot(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) snapshot(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	id := c.Param("conversation_id")
 	if _, e := a.conversation(ctx, p, id); e != nil {
 		return e
@@ -206,11 +168,11 @@ func (a *api) snapshot(ctx context.Context, c *app.RequestContext, p core.Princi
 	}
 	v, e := a.store.Snapshot(ctx, p.TenantID, id, n)
 	if e == nil {
-		writeJSON(c, 200, v)
+		writeJSON(c, 200, runtimeSnapshot(v))
 	}
 	return e
 }
-func (a *api) catalog(_ context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) catalog(_ context.Context, c *app.RequestContext, p core.Principal) error {
 	items := []map[string]any{}
 	live, e := a.cfg.Current()
 	if e != nil {
@@ -223,6 +185,9 @@ func (a *api) catalog(_ context.Context, c *app.RequestContext, p core.Principal
 		for _, ag := range t.Agents {
 			bindings := []string{}
 			for _, b := range t.Bindings {
+				if b.Kind != "api" || b.Disabled || b.ID == "_debug" {
+					continue
+				}
 				if !p.Allows(ag.ID, b.ID) {
 					continue
 				}
@@ -247,7 +212,7 @@ func (a *api) catalog(_ context.Context, c *app.RequestContext, p core.Principal
 	writeJSON(c, 200, core.Page[map[string]any]{Items: items})
 	return nil
 }
-func (a *api) info(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) info(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	features := []string{"conversations", "async_runs", "cancellation", "durable_events", "sse", "snapshot", "automatic_compaction", "manual_compaction", "operations"}
 	if a.artifacts != nil {
 		features = append(features, "artifacts", "input_files")
@@ -255,12 +220,6 @@ func (a *api) info(ctx context.Context, c *app.RequestContext, p core.Principal)
 	live, e := a.cfg.Current()
 	if e != nil {
 		return e
-	}
-	if a.control != nil && a.controlErr == nil {
-		features = append(features, "configuration", "execution_diagnostics", "schedules", "explicit_resolutions", "resource_checks")
-		if a.control.Vault != nil {
-			features = append(features, "managed_secrets")
-		}
 	}
 	for _, t := range live.Tenants {
 		if t.ID == p.TenantID && len(t.SkillPackages) > 0 {

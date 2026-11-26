@@ -17,7 +17,7 @@ import (
 
 func TestCheckHTTPPurposeIdempotencyCancellationAndCache(t *testing.T) {
 	f := controlFixture(t)
-	_, raw := f.request(t, "GET", "/v1/config/model-profiles", "key-a", "", "")
+	_, raw := f.request(t, "GET", "/admin/v1/tenants/a/model-profiles", "admin-key", "", "")
 	var page struct {
 		Items []struct {
 			ID string `json:"id"`
@@ -28,22 +28,22 @@ func TestCheckHTTPPurposeIdempotencyCancellationAndCache(t *testing.T) {
 		t.Fatal(string(raw))
 	}
 	id := page.Items[0].ID
-	res, raw := f.request(t, "POST", "/v1/config/model-profiles/"+id+"/checks", "key-a", "check", `{}`)
+	res, raw := f.request(t, "POST", "/admin/v1/tenants/a/model-profiles/"+id+"/checks", "admin-key", "check", `{}`)
 	expect(t, res, raw, 202)
 	var op struct {
 		ID string `json:"id"`
 	}
 	json.Unmarshal(raw, &op)
-	res, raw = f.request(t, "POST", "/v1/config/model-profiles/"+id+"/checks", "key-a", "check", `{}`)
+	res, raw = f.request(t, "POST", "/admin/v1/tenants/a/model-profiles/"+id+"/checks", "admin-key", "check", `{}`)
 	expect(t, res, raw, 202)
 	if res.Header.Get("Idempotency-Replayed") != "true" {
 		t.Fatal("missing replay")
 	}
-	res, raw = f.request(t, "GET", "/v1/operations/"+op.ID, "narrow", "", "")
+	res, raw = f.request(t, "GET", "/admin/v1/tenants/a/operations/"+op.ID, "narrow", "", "")
+	expect(t, res, raw, 403)
+	res, raw = f.request(t, "GET", "/admin/v1/tenants/b/operations/"+op.ID, "admin-key", "", "")
 	expect(t, res, raw, 404)
-	res, raw = f.request(t, "GET", "/v1/operations/"+op.ID, "key-b", "", "")
-	expect(t, res, raw, 404)
-	res, raw = f.request(t, "POST", "/v1/operations/"+op.ID+"/cancellations", "key-a", "cancel", `{}`)
+	res, raw = f.request(t, "POST", "/admin/v1/tenants/a/operations/"+op.ID+"/cancellations", "admin-key", "cancel", `{}`)
 	expect(t, res, raw, 202)
 	if !strings.Contains(string(raw), `"status":"canceled"`) {
 		t.Fatal(string(raw))
@@ -107,7 +107,7 @@ func TestSkillCatalogReportsContentManifestWithoutHostPath(t *testing.T) {
 		c.Environment.DataRoot = root
 		c.Tenants[0].Skills = []core.SkillSource{{Path: skill, Alias: "example"}}
 	})
-	res, raw := f.request(t, "GET", "/v1/config/skills/example", "key-a", "", "")
+	res, raw := f.request(t, "GET", "/admin/v1/tenants/a/skills/example", "admin-key", "", "")
 	expect(t, res, raw, 200)
 	if !strings.Contains(string(raw), `"content_version"`) || !strings.Contains(string(raw), "SKILL.md") || strings.Contains(string(raw), root) {
 		t.Fatal(string(raw))
@@ -117,7 +117,7 @@ func TestSkillCatalogReportsContentManifestWithoutHostPath(t *testing.T) {
 type runtimeIdentity struct{}
 
 func (runtimeIdentity) Resolve(context.Context, string) (core.Principal, error) {
-	return core.Principal{TenantID: "a", SubjectType: "service", SubjectID: "custom"}, nil
+	return core.Principal{TenantID: "a", SubjectType: "application", SubjectID: "custom"}, nil
 }
 func TestIdentityExtensionDefaultsToRuntimePurpose(t *testing.T) {
 	f := setup(t, provider(answer))
@@ -126,7 +126,7 @@ func TestIdentityExtensionDefaultsToRuntimePurpose(t *testing.T) {
 	json.Unmarshal(raw, &cfg)
 	h := httpapi.New(f.store, f.runtime, runtimeIdentity{}, &cfg)
 	defer h.Engine.Close()
-	r := ut.PerformRequest(h.Engine, "GET", "/v1/config/model-profiles", nil, ut.Header{Key: "Authorization", Value: "Bearer custom"})
+	r := ut.PerformRequest(h.Engine, "GET", "/admin/v1/tenants/a/model-profiles", nil, ut.Header{Key: "Authorization", Value: "Bearer custom"})
 	if r.Code != 403 {
 		t.Fatal(r.Code, r.Body.String())
 	}

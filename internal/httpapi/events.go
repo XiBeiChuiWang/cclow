@@ -3,12 +3,11 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"strconv"
-	"time"
-
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol/sse"
+	"strconv"
+	"time"
 )
 
 func eventCursor(c *app.RequestContext) (int64, error) {
@@ -21,7 +20,7 @@ func eventCursor(c *app.RequestContext) (int64, error) {
 	}
 	return core.ParseEventID(c.Param("conversation_id"), q)
 }
-func (a *api) events(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) events(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	id := c.Param("conversation_id")
 	if _, e := a.conversation(ctx, p, id); e != nil {
 		return e
@@ -40,7 +39,7 @@ func (a *api) events(ctx context.Context, c *app.RequestContext, p core.Principa
 	}
 	return e
 }
-func (a *api) stream(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) stream(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	id := c.Param("conversation_id")
 	if _, e := a.conversation(ctx, p, id); e != nil {
 		return e

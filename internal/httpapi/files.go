@@ -3,27 +3,26 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/cloudwego/hertz/pkg/app"
 	"io"
 	"mime"
 	"strconv"
 	"strings"
-
-	"github.com/XiBeiChuiWang/cclow/internal/core"
-	"github.com/cloudwego/hertz/pkg/app"
 )
 
-func (a *api) getArtifact(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) getArtifact(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	v, e := a.store.GetArtifact(ctx, p.TenantID, c.Param("artifact_id"))
 	if e != nil {
 		return e
 	}
-	if !p.Allows(v.AgentID, v.BindingID) {
-		return core.NotFound()
+	if _, e = a.conversation(ctx, p, v.ConversationID); e != nil {
+		return e
 	}
-	writeJSON(c, 200, v)
+	writeJSON(c, 200, RuntimeArtifactView(v))
 	return nil
 }
-func (a *api) listArtifacts(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) listArtifacts(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	o, e := listOptions(c, p)
 	if e != nil {
 		return e
@@ -42,7 +41,7 @@ func (a *api) listArtifacts(ctx context.Context, c *app.RequestContext, p core.P
 	}
 	v, e := a.store.ListArtifacts(ctx, p.TenantID, o)
 	if e == nil {
-		writeJSON(c, 200, v)
+		writeJSON(c, 200, mapPage(v, func(a core.Artifact) RuntimeArtifactView { return RuntimeArtifactView(a) }))
 	}
 	return e
 }
@@ -52,13 +51,13 @@ type limitedBody struct {
 	io.Closer
 }
 
-func (a *api) artifactContent(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) artifactContent(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	v, e := a.store.GetArtifact(ctx, p.TenantID, c.Param("artifact_id"))
 	if e != nil {
 		return e
 	}
-	if !p.Allows(v.AgentID, v.BindingID) {
-		return core.NotFound()
+	if _, e = a.conversation(ctx, p, v.ConversationID); e != nil {
+		return e
 	}
 	if a.artifacts == nil {
 		return &core.Error{Code: "ARTIFACT_STORAGE_UNAVAILABLE", Message: "artifact storage is not available", HTTPStatus: 503}

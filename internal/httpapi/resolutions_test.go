@@ -55,7 +55,7 @@ func attention(t *testing.T, f *fixture, id string) core.Run {
 func resolutionRequest(t *testing.T, f *fixture, key, run, tag, id string, cmd core.ResolutionCommand) (*http.Response, []byte) {
 	t.Helper()
 	raw, _ := json.Marshal(cmd)
-	req, _ := http.NewRequest("POST", f.url+"/v1/runs/"+run+"/resolutions", bytes.NewReader(raw))
+	req, _ := http.NewRequest("POST", f.url+"/admin/v1/tenants/a/runs/"+run+"/resolutions", bytes.NewReader(raw))
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", id)
@@ -105,9 +105,9 @@ func TestExplicitResolutionHTTPDoesNotAutomaticallyReplay(t *testing.T) {
 			}
 			res, b = resolutionRequest(t, f, "narrow", run.ID, tag, "forbidden", cmd)
 			expect(t, res, b, 403)
-			res, b = resolutionRequest(t, f, "key-a", run.ID, "", "missing-tag", cmd)
+			res, b = resolutionRequest(t, f, "admin-key", run.ID, "", "missing-tag", cmd)
 			expect(t, res, b, 428)
-			res, b = resolutionRequest(t, f, "key-a", run.ID, tag, "resolve", cmd)
+			res, b = resolutionRequest(t, f, "admin-key", run.ID, tag, "resolve", cmd)
 			expect(t, res, b, 202)
 			op := decode[core.Operation](t, b)
 			if op.Status != "succeeded" {
@@ -133,7 +133,7 @@ func TestExplicitResolutionHTTPDoesNotAutomaticallyReplay(t *testing.T) {
 					t.Fatal("explicit retry reused old execution identity")
 				}
 			}
-			res, b = f.request(t, "GET", "/v1/runs/"+run.ID+"/resolutions", "key-a", "", nil)
+			res, b = f.request(t, "GET", "/admin/v1/tenants/a/runs/"+run.ID+"/resolutions", "admin-key", "", nil)
 			expect(t, res, b, 200)
 			if len(decode[core.Page[core.Resolution]](t, b).Items) != 1 {
 				t.Fatal(string(b))

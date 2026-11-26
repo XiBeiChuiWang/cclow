@@ -6,25 +6,14 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/artifact"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/cloudwego/hertz/pkg/app/server"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
 )
 
-func (a *api) registerFiles(h *server.Hertz) {
-	h.POST("/v1/files", a.wrap(a.uploadInput))
-	h.GET("/v1/files", a.wrap(a.listInputs))
-	h.GET("/v1/files/:file_id", a.wrap(a.getInput))
-	h.GET("/v1/files/:file_id/content", a.wrap(a.inputContent))
-	h.DELETE("/v1/files/:file_id", a.wrap(a.deleteInput))
-}
-func tenantFileAccess(c *app.RequestContext, p core.Principal) bool {
-	purpose, _ := c.Get("credential_purpose")
-	return purpose == core.PurposeTenantConfig && p.AllowedAgentIDs == nil && p.AllowedBindingIDs == nil
-}
-func (a *api) uploadInput(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func tenantFileAccess(_ *app.RequestContext, p core.Principal) bool { return p.IsAdmin() }
+func (a *runtimeAPI) uploadInput(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -101,7 +90,7 @@ func (a *api) uploadInput(ctx context.Context, c *app.RequestContext, p core.Pri
 	} else if agent != "" {
 		return core.Invalid("BINDING_REQUIRED", "agent_id requires binding_id")
 	}
-	id := "file_" + hash([]byte(p.TenantID + "\x00" + p.SubjectType + "\x00" + p.SubjectID + "\x00" + key))[:32]
+	id := "file_" + hash([]byte(p.TenantID + "\x00" + p.SubjectKey() + "\x00" + key))[:32]
 
 	file, replayed, e := a.control.Store.ReserveInputFile(ctx, p, core.InputFile{ID: id, Filename: artifact.CleanFilename(name), MediaType: http.DetectContentType(content), Size: int64(len(content)), SHA256: hash(content), BindingID: binding, AgentID: agent}, key)
 	if e != nil {
@@ -119,10 +108,10 @@ func (a *api) uploadInput(ctx context.Context, c *app.RequestContext, p core.Pri
 
 	replay(c, replayed)
 	c.Response.Header.Set("Location", "/v1/files/"+file.ID)
-	writeJSON(c, 201, file)
+	writeJSON(c, 201, runtimeFile(file))
 	return nil
 }
-func (a *api) getInput(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) getInput(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -131,11 +120,11 @@ func (a *api) getInput(ctx context.Context, c *app.RequestContext, p core.Princi
 		return e
 	}
 	if !etag(c, file) {
-		writeJSON(c, 200, file)
+		writeJSON(c, 200, runtimeFile(file))
 	}
 	return nil
 }
-func (a *api) listInputs(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) listInputs(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -147,10 +136,10 @@ func (a *api) listInputs(ctx context.Context, c *app.RequestContext, p core.Prin
 	if e != nil {
 		return e
 	}
-	writeJSON(c, 200, files)
+	writeJSON(c, 200, mapPage(files, runtimeFile))
 	return nil
 }
-func (a *api) deleteInput(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) deleteInput(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -164,7 +153,7 @@ func (a *api) deleteInput(ctx context.Context, c *app.RequestContext, p core.Pri
 	c.SetStatusCode(204)
 	return nil
 }
-func (a *api) inputContent(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *runtimeAPI) inputContent(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}

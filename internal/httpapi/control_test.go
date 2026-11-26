@@ -17,7 +17,7 @@ import (
 )
 
 func controlFixture(t *testing.T) *fixture {
-	t.Setenv("CONTROL_PLATFORM_KEY", "platform-key")
+	t.Setenv("CONTROL_PLATFORM_KEY", "admin-key")
 	t.Setenv("CONTROL_MASTER_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{42}, 32)))
 	return setupConfigured(t, provider(answer), func(c *config.Config) {
 		c.PlatformKeyEnv = "CONTROL_PLATFORM_KEY"
@@ -28,24 +28,24 @@ func controlFixture(t *testing.T) *fixture {
 }
 func TestControlPurposeSecretsCASAndLiveConfig(t *testing.T) {
 	f := controlFixture(t)
-	res, b := f.request(t, "GET", "/admin/v1/tenants", "platform-key", "", "")
+	res, b := f.request(t, "GET", "/admin/v1/tenants", "admin-key", "", "")
 	expect(t, res, b, 200)
 	res, b = f.request(t, "GET", "/admin/v1/tenants", "key-a", "", "")
 	expect(t, res, b, 403)
-	res, b = f.request(t, "GET", "/v1/config/model-profiles", "narrow", "", "")
+	res, b = f.request(t, "GET", "/admin/v1/tenants/a/model-profiles", "narrow", "", "")
 	expect(t, res, b, 403)
-	res, b = f.request(t, "POST", "/v1/config/secrets", "key-a", "create-secret", `{"id":"custom-key","purpose":"model","value":"never-return-this"}`)
+	res, b = f.request(t, "POST", "/admin/v1/tenants/a/secrets", "admin-key", "create-secret", `{"id":"custom-key","purpose":"model","value":"never-return-this"}`)
 	expect(t, res, b, 201)
 	if strings.Contains(string(b), "never-return-this") {
 		t.Fatal("secret value leaked")
 	}
-	res, b = f.request(t, "GET", "/v1/config/secrets/custom-key", "key-b", "", "")
+	res, b = f.request(t, "GET", "/admin/v1/tenants/b/secrets/custom-key", "admin-key", "", "")
 	expect(t, res, b, 404)
-	res, b = f.request(t, "POST", "/v1/config/model-profiles", "key-a", "create-model", `{"id":"custom","protocol":"openai_chat","model_id":"custom-model","endpoint":"http://example.local","api_key_env":"secret:custom-key"}`)
+	res, b = f.request(t, "POST", "/admin/v1/tenants/a/model-profiles", "admin-key", "create-model", `{"id":"custom","protocol":"openai_chat","model_id":"custom-model","endpoint":"http://example.local","api_key_env":"secret:custom-key"}`)
 	expect(t, res, b, 201)
-	res, b = f.request(t, "POST", "/v1/config/model-profiles", "key-a", "unsafe-env", `{"id":"unsafe","model_id":"bad","endpoint":"http://example.local","api_key_env":"CONTROL_MASTER_KEY"}`)
+	res, b = f.request(t, "POST", "/admin/v1/tenants/a/model-profiles", "admin-key", "unsafe-env", `{"id":"unsafe","model_id":"bad","endpoint":"http://example.local","api_key_env":"CONTROL_MASTER_KEY"}`)
 	expect(t, res, b, 400)
-	res, b = f.request(t, "GET", "/v1/config/model-profiles/custom", "key-a", "", "")
+	res, b = f.request(t, "GET", "/admin/v1/tenants/a/model-profiles/custom", "admin-key", "", "")
 	expect(t, res, b, 200)
 	tag := res.Header.Get("ETag")
 	if tag == "" {
@@ -53,8 +53,8 @@ func TestControlPurposeSecretsCASAndLiveConfig(t *testing.T) {
 	}
 	reqBody := []byte(`{"model_id":"updated"}`)
 	request := func(match string) (int, []byte) {
-		req, _ := http.NewRequest("PATCH", f.url+"/v1/config/model-profiles/custom", bytes.NewReader(reqBody))
-		req.Header.Set("Authorization", "Bearer key-a")
+		req, _ := http.NewRequest("PATCH", f.url+"/admin/v1/tenants/a/model-profiles/custom", bytes.NewReader(reqBody))
+		req.Header.Set("Authorization", "Bearer admin-key")
 		req.Header.Set("Content-Type", "application/merge-patch+json")
 		req.Header.Set("Idempotency-Key", "patch-model")
 		if match != "" {
@@ -77,7 +77,7 @@ func TestControlPurposeSecretsCASAndLiveConfig(t *testing.T) {
 	if status, b := request(tag); status != 200 {
 		t.Fatal("idempotent stale retry", status, string(b))
 	}
-	res, b = f.request(t, "POST", "/admin/v1/tenants/a/access-keys", "platform-key", "issue-runtime", `{"subject_id":"client","purpose":"app_runtime","allowed_agent_ids":["agent"],"allowed_binding_ids":["binding"]}`)
+	res, b = f.request(t, "POST", "/admin/v1/tenants/a/access-keys", "admin-key", "issue-runtime", `{"subject_id":"client","purpose":"app_runtime","allowed_agent_ids":["agent"]}`)
 	expect(t, res, b, 201)
 	var issued struct {
 		Key string `json:"key"`
@@ -88,13 +88,13 @@ func TestControlPurposeSecretsCASAndLiveConfig(t *testing.T) {
 	}
 	res, b = f.request(t, "GET", "/v1/catalog/agents", issued.Key, "", "")
 	expect(t, res, b, 200)
-	res, b = f.request(t, "GET", "/v1/config/model-profiles", issued.Key, "", "")
+	res, b = f.request(t, "GET", "/admin/v1/tenants/a/model-profiles", issued.Key, "", "")
 	expect(t, res, b, 403)
 }
 
 func TestControlSecretRotationAndKeyRevocation(t *testing.T) {
 	f := controlFixture(t)
-	res, b := f.request(t, "POST", "/admin/v1/tenants/a/access-keys", "platform-key", "issue", `{"subject_id":"stable-client","purpose":"app_runtime"}`)
+	res, b := f.request(t, "POST", "/admin/v1/tenants/a/access-keys", "admin-key", "issue", `{"subject_id":"stable-client","purpose":"app_runtime"}`)
 	expect(t, res, b, 201)
 	var first struct {
 		Key        string `json:"key"`
@@ -104,7 +104,7 @@ func TestControlSecretRotationAndKeyRevocation(t *testing.T) {
 		} `json:"credential"`
 	}
 	json.Unmarshal(b, &first)
-	res, b = f.request(t, "POST", "/admin/v1/tenants/a/access-keys/"+first.Credential.ID+"/rotations", "platform-key", "rotate", `{"grace_seconds":0}`)
+	res, b = f.request(t, "POST", "/admin/v1/tenants/a/access-keys/"+first.Credential.ID+"/rotations", "admin-key", "rotate", `{"grace_seconds":0}`)
 	expect(t, res, b, 201)
 	var second struct {
 		Key        string `json:"key"`
@@ -121,11 +121,11 @@ func TestControlSecretRotationAndKeyRevocation(t *testing.T) {
 	expect(t, res, b, 401)
 	res, b = f.request(t, "GET", "/v1/info", second.Key, "", "")
 	expect(t, res, b, 200)
-	res, b = f.request(t, "POST", "/admin/v1/tenants/a/access-keys/"+second.Credential.ID+"/revocations", "platform-key", "revoke", `{}`)
+	res, b = f.request(t, "POST", "/admin/v1/tenants/a/access-keys/"+second.Credential.ID+"/revocations", "admin-key", "revoke", `{}`)
 	expect(t, res, b, 200)
 	res, b = f.request(t, "GET", "/v1/info", second.Key, "", "")
 	expect(t, res, b, 401)
-	res, b = f.request(t, "POST", "/v1/config/skills", "key-a", "escape-skill", `{"id":"escape","path":"/etc"}`)
+	res, b = f.request(t, "POST", "/admin/v1/tenants/a/skills", "admin-key", "escape-skill", `{"id":"escape","path":"/etc"}`)
 	expect(t, res, b, 400)
 }
 
@@ -150,11 +150,11 @@ func TestSkillPatchReplaySurvivesLaterPathChanges(t *testing.T) {
 		c.Environment.DataRoot = root
 		c.Tenants[0].Skills = []core.SkillSource{{Alias: "example", Path: filepath.Join(root, "original")}}
 	})
-	res, b := f.request(t, "GET", "/v1/config/skills/example", "key-a", "", "")
+	res, b := f.request(t, "GET", "/admin/v1/tenants/a/skills/example", "admin-key", "", "")
 	expect(t, res, b, 200)
 	patch := func(path, key, tag string) (*http.Response, []byte) {
-		req, _ := http.NewRequest("PATCH", f.url+"/v1/config/skills/example", strings.NewReader(`{"path":"`+path+`"}`))
-		req.Header.Set("Authorization", "Bearer key-a")
+		req, _ := http.NewRequest("PATCH", f.url+"/admin/v1/tenants/a/skills/example", strings.NewReader(`{"path":"`+path+`"}`))
+		req.Header.Set("Authorization", "Bearer admin-key")
 		req.Header.Set("Idempotency-Key", key)
 		req.Header.Set("If-Match", tag)
 		req.Header.Set("Content-Type", "application/merge-patch+json")

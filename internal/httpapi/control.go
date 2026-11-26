@@ -10,7 +10,6 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/control"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/cloudwego/hertz/pkg/app/server"
 	"strconv"
 	"strings"
 	"time"
@@ -18,42 +17,7 @@ import (
 
 var configCollections = []string{"model-profiles", "secrets", "environments", "cli-bindings", "skills", "mcp-servers", "knowledge-sources", "process-tools", "agents", "channel-bindings", "webhook-endpoints"}
 
-func (a *api) registerControl(h *server.Hertz) {
-	for _, path := range []string{"/admin/v1/tenants", "/admin/v1/tenants/:tenant_id"} {
-		h.GET(path, a.wrap(a.tenantControl))
-	}
-	h.POST("/admin/v1/tenants", a.wrap(a.tenantControl))
-	h.PATCH("/admin/v1/tenants/:tenant_id", a.wrap(a.tenantControl))
-	h.GET("/admin/v1/openapi.json", a.wrap(func(_ context.Context, c *app.RequestContext, _ core.Principal) error {
-		c.Response.Header.SetContentType("application/json")
-		c.Response.SetBody(apicontractBytes())
-		return nil
-	}))
-	for _, path := range []string{"/admin/v1/tenants/:tenant_id/access-keys", "/admin/v1/tenants/:tenant_id/access-keys/:key_id"} {
-		h.GET(path, a.wrap(a.accessKeys))
-	}
-	h.POST("/admin/v1/tenants/:tenant_id/access-keys", a.wrap(a.accessKeys))
-	h.POST("/admin/v1/tenants/:tenant_id/access-keys/:key_id/rotations", a.wrap(a.accessKeys))
-	h.POST("/admin/v1/tenants/:tenant_id/access-keys/:key_id/revocations", a.wrap(a.accessKeys))
-	h.GET("/v1/config/tenant", a.wrap(a.tenantControl))
-	h.PATCH("/v1/config/tenant", a.wrap(a.tenantControl))
-	h.GET("/v1/config/revisions", a.wrap(a.revisions))
-	h.GET("/v1/config/revisions/:revision_id", a.wrap(a.revisions))
-	h.POST("/v1/config/validations", a.wrap(a.validateConfig))
-	for _, kind := range configCollections {
-		kind := kind
-		fn := a.wrap(func(ctx context.Context, c *app.RequestContext, p core.Principal) error {
-			return a.configResource(ctx, c, p, kind)
-		})
-		base := "/v1/config/" + kind
-		h.GET(base, fn)
-		h.POST(base, fn)
-		h.GET(base+"/:resource_id", fn)
-		h.PATCH(base+"/:resource_id", fn)
-		h.DELETE(base+"/:resource_id", fn)
-	}
-}
-func (a *api) management() error {
+func (a *dependencies) management() error {
 	if a.controlErr != nil {
 		return &core.Error{Code: "MANAGEMENT_UNAVAILABLE", Message: "management initialization failed", HTTPStatus: 503}
 	}
@@ -129,7 +93,7 @@ func rawObject(c *app.RequestContext) ([]byte, error) {
 	}
 	return append([]byte{}, c.Request.Body()...), nil
 }
-func (a *api) configResource(ctx context.Context, c *app.RequestContext, p core.Principal, kind string) error {
+func (a *adminAPI) configResource(ctx context.Context, c *app.RequestContext, p core.Principal, kind string) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -225,7 +189,7 @@ func (a *api) configResource(ctx context.Context, c *app.RequestContext, p core.
 		status := 200
 		if method == "POST" {
 			status = 201
-			c.Response.Header.Set("Location", "/v1/config/"+kind+"/"+id)
+			c.Response.Header.Set("Location", adminPath(p, "/"+kind+"/"+id))
 		}
 		writeJSON(c, status, resourceView(result))
 	}
@@ -271,16 +235,12 @@ func controlPage(c *app.RequestContext, all []core.ControlResource, views ...fun
 	writeJSON(c, 200, core.Page[map[string]any]{Items: out, NextCursor: next, HasMore: next != ""})
 	return nil
 }
-func (a *api) tenantControl(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) tenantControl(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
 	id := c.Param("tenant_id")
-	admin := strings.HasPrefix(string(c.Path()), "/admin/")
 	method := string(c.Method())
-	if !admin {
-		id = p.TenantID
-	}
 	if method == "GET" {
 		if id != "" {
 			r, e := a.control.Get(ctx, id, "tenant", id)
@@ -341,15 +301,6 @@ func (a *api) tenantControl(ctx context.Context, c *app.RequestContext, p core.P
 			return e
 		}
 	}
-	if !admin {
-		var patch map[string]json.RawMessage
-		json.Unmarshal(c.Request.Body(), &patch)
-		for _, field := range []string{"id", "enabled", "limits"} {
-			if _, ok := patch[field]; ok {
-				return core.Forbidden()
-			}
-		}
-	}
 	p.TenantID = id
 	requestHash := sha256.Sum256(append([]byte(method+string(c.Request.Header.Peek("If-Match"))), c.Request.Body()...))
 	result, replay, e := a.control.Mutate(ctx, p, "tenant", id, raw, expected, false, key, requestHash[:])
@@ -367,7 +318,7 @@ func (a *api) tenantControl(ctx context.Context, c *app.RequestContext, p core.P
 	writeJSON(c, status, resourceView(result))
 	return nil
 }
-func (a *api) revisions(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) revisions(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -389,7 +340,7 @@ func (a *api) revisions(ctx context.Context, c *app.RequestContext, p core.Princ
 	}
 	return controlPage(c, all)
 }
-func (a *api) validateConfig(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) validateConfig(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -403,7 +354,7 @@ func (a *api) validateConfig(ctx context.Context, c *app.RequestContext, p core.
 	writeJSON(c, 200, map[string]any{"valid": true, "tenant_id": p.TenantID, "checks": []string{"schema", "references", "limits", "managed_paths"}})
 	return nil
 }
-func (a *api) accessKeys(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) accessKeys(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -447,15 +398,17 @@ func (a *api) accessKeys(ctx context.Context, c *app.RequestContext, p core.Prin
 		return core.Invalid("VAULT_NOT_CONFIGURED", "deployment master key is required to issue credentials")
 	}
 	var in struct {
-		SubjectID         string     `json:"subject_id"`
-		Purpose           string     `json:"purpose"`
-		AllowedAgentIDs   []string   `json:"allowed_agent_ids,omitempty"`
-		AllowedBindingIDs []string   `json:"allowed_binding_ids,omitempty"`
-		ExpiresAt         *time.Time `json:"expires_at,omitempty"`
-		GraceSeconds      int        `json:"grace_seconds,omitempty"`
+		SubjectID       string     `json:"subject_id"`
+		Purpose         string     `json:"purpose"`
+		AllowedAgentIDs []string   `json:"allowed_agent_ids,omitempty"`
+		ExpiresAt       *time.Time `json:"expires_at,omitempty"`
+		GraceSeconds    int        `json:"grace_seconds,omitempty"`
 	}
 	if e = body(c, &in); e != nil {
 		return e
+	}
+	if in.Purpose == "" {
+		in.Purpose = core.PurposeAppRuntime
 	}
 	var previous core.AccessCredential
 	if id != "" {
@@ -463,19 +416,18 @@ func (a *api) accessKeys(ctx context.Context, c *app.RequestContext, p core.Prin
 		if e != nil {
 			return e
 		}
+		if previous.Purpose != core.PurposeAppRuntime || previous.AllowedBindingIDs != nil {
+			return core.Invalid("CREDENTIAL_MIGRATION_REQUIRED", "legacy credential must be reissued explicitly")
+		}
 		if in.SubjectID != "" && in.SubjectID != previous.SubjectID || in.Purpose != "" && in.Purpose != previous.Purpose {
 			return core.Invalid("IMMUTABLE_IDENTITY", "rotation cannot change identity or purpose")
 		}
 		in.SubjectID = previous.SubjectID
 		in.Purpose = previous.Purpose
 		in.AllowedAgentIDs = previous.AllowedAgentIDs
-		in.AllowedBindingIDs = previous.AllowedBindingIDs
 	}
-	if !config.ValidID(in.SubjectID) || in.Purpose != core.PurposeAppRuntime && in.Purpose != core.PurposeTenantConfig || in.GraceSeconds < 0 || in.GraceSeconds > 86400 || in.ExpiresAt != nil && !in.ExpiresAt.After(time.Now()) {
+	if !config.ValidID(in.SubjectID) || in.Purpose != core.PurposeAppRuntime || in.GraceSeconds < 0 || in.GraceSeconds > 86400 || in.ExpiresAt != nil && !in.ExpiresAt.After(time.Now()) {
 		return core.Invalid("INVALID_CREDENTIAL", "invalid credential fields")
-	}
-	if in.Purpose == core.PurposeTenantConfig && (in.AllowedAgentIDs != nil || in.AllowedBindingIDs != nil) {
-		return core.Invalid("INVALID_CREDENTIAL_SCOPE", "tenant_config credentials cannot be constrained to runtime resources")
 	}
 	live, e := a.control.Snapshot(ctx)
 	if e != nil {
@@ -496,17 +448,6 @@ func (a *api) accessKeys(ctx context.Context, c *app.RequestContext, p core.Prin
 				return core.Invalid("INVALID_CREDENTIAL_SCOPE", "unknown allowed Agent")
 			}
 		}
-		for _, wanted := range in.AllowedBindingIDs {
-			found := false
-			for _, v := range t.Bindings {
-				if v.ID == wanted {
-					found = true
-				}
-			}
-			if !found {
-				return core.Invalid("INVALID_CREDENTIAL_SCOPE", "unknown allowed binding")
-			}
-		}
 	}
 	bytes := make([]byte, 32)
 	if _, e = rand.Read(bytes); e != nil {
@@ -514,7 +455,7 @@ func (a *api) accessKeys(ctx context.Context, c *app.RequestContext, p core.Prin
 	}
 	clear := "ck_" + base64.RawURLEncoding.EncodeToString(bytes)
 	digest := sha256.Sum256([]byte(clear))
-	credential := core.AccessCredential{ID: core.NewID("key"), TenantID: tenant, SubjectID: in.SubjectID, Purpose: in.Purpose, AllowedAgentIDs: in.AllowedAgentIDs, AllowedBindingIDs: in.AllowedBindingIDs, ExpiresAt: in.ExpiresAt, Digest: digest[:]}
+	credential := core.AccessCredential{ID: core.NewID("key"), TenantID: tenant, SubjectID: in.SubjectID, Purpose: in.Purpose, AllowedAgentIDs: in.AllowedAgentIDs, ExpiresAt: in.ExpiresAt, Digest: digest[:]}
 	credential.Cipher, e = a.control.Vault.Seal(tenant, credential.ID, 1, "access-key", []byte(clear))
 	if e != nil {
 		return e
@@ -535,21 +476,8 @@ func (a *api) accessKeys(ctx context.Context, c *app.RequestContext, p core.Prin
 	writeJSON(c, 201, map[string]any{"credential": out, "key": string(clearBytes)})
 	return nil
 }
-func purposeAllows(purpose, path, method string, p core.Principal) bool {
-	if strings.HasPrefix(path, "/admin/") || path == "/metrics" {
-		return purpose == core.PurposePlatform
-	}
-	if purpose == core.PurposePlatform {
-		return false
-	}
-	management := strings.HasPrefix(path, "/v1/config/") || strings.HasPrefix(path, "/v1/schedules") || strings.HasPrefix(path, "/v1/deliveries") || strings.HasPrefix(path, "/v1/workspaces") || path == "/v1/operations" || strings.HasSuffix(path, "/model-attempts") || strings.HasSuffix(path, "/logs") || strings.HasSuffix(path, "/resolutions")
-	if management {
-		return purpose == core.PurposeTenantConfig && (!strings.HasPrefix(path, "/v1/config/") || p.AllowedAgentIDs == nil && p.AllowedBindingIDs == nil)
-	}
-	return purpose == core.PurposeTenantConfig || purpose == core.PurposeAppRuntime
-}
 
-func (a *api) replayControl(ctx context.Context, c *app.RequestContext, p core.Principal, kind, id, key string, hash []byte) (bool, error) {
+func (a *adminAPI) replayControl(ctx context.Context, c *app.RequestContext, p core.Principal, kind, id, key string, hash []byte) (bool, error) {
 	raw, found, e := a.control.Store.LookupRequest(ctx, p, "control:"+kind+":"+id, key, hash)
 	if e != nil || !found {
 		return false, e

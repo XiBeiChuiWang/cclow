@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-func (a *api) cors(ctx context.Context, c *app.RequestContext) {
+func (a *dependencies) cors(ctx context.Context, c *app.RequestContext) {
 	origin := string(c.Request.Header.Peek("Origin"))
 	if origin == "" {
 		c.Next(ctx)
@@ -61,7 +61,7 @@ func sameOrigin(c *app.RequestContext, origin string) bool {
 		u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == "" &&
 		strings.EqualFold(u.Host, string(c.Host())) && u.Scheme == string(c.Request.URI().Scheme())
 }
-func (a *api) metrics(ctx context.Context, c *app.RequestContext, _ core.Principal) error {
+func (a *adminAPI) metrics(ctx context.Context, c *app.RequestContext, _ core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}

@@ -9,25 +9,15 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/scheduler"
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/cloudwego/hertz/pkg/app/server"
 	"strconv"
 	"strings"
 	"time"
 )
 
-func (a *api) registerSchedules(h *server.Hertz) {
-	h.POST("/v1/schedules", a.wrap(a.createSchedule))
-	h.GET("/v1/schedules", a.wrap(a.listSchedules))
-	h.GET("/v1/schedules/:schedule_id", a.wrap(a.getSchedule))
-	h.PATCH("/v1/schedules/:schedule_id", a.wrap(a.updateSchedule))
-	h.DELETE("/v1/schedules/:schedule_id", a.wrap(a.updateSchedule))
-	h.POST("/v1/schedules/:schedule_id/triggers", a.wrap(a.triggerSchedule))
-	h.GET("/v1/schedules/:schedule_id/firings", a.wrap(a.scheduleFirings))
-}
-func (a *api) scheduleConfig(ctx context.Context, v core.Schedule) (core.AgentConfig, error) {
+func (a *adminAPI) scheduleConfig(ctx context.Context, v core.Schedule) (core.AgentConfig, error) {
 	return a.cfg.Resolve(v.TenantID, v.BindingID, v.AgentID)
 }
-func (a *api) normalizeSchedule(p core.Principal, d core.ScheduleDefinition) (core.ScheduleDefinition, core.AgentConfig, error) {
+func (a *adminAPI) normalizeSchedule(p core.Principal, d core.ScheduleDefinition) (core.ScheduleDefinition, core.AgentConfig, error) {
 	cfg, e := a.cfg.Resolve(p.TenantID, d.BindingID, d.AgentID)
 	if e != nil {
 		return d, cfg, e
@@ -39,7 +29,7 @@ func (a *api) normalizeSchedule(p core.Principal, d core.ScheduleDefinition) (co
 	d, e = scheduler.Normalize(d, time.Now().UTC(), 1)
 	return d, cfg, e
 }
-func (a *api) createSchedule(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) createSchedule(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -72,11 +62,11 @@ func (a *api) createSchedule(ctx context.Context, c *app.RequestContext, p core.
 	}
 	replay(c, replayed)
 	c.Response.Header.Set("ETag", result.ETag())
-	c.Response.Header.Set("Location", "/v1/schedules/"+result.ID)
+	c.Response.Header.Set("Location", adminPath(p, "/schedules/"+result.ID))
 	writeJSON(c, 201, result)
 	return nil
 }
-func (a *api) getSchedule(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) getSchedule(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -92,7 +82,7 @@ func (a *api) getSchedule(ctx context.Context, c *app.RequestContext, p core.Pri
 	writeJSON(c, 200, v)
 	return nil
 }
-func (a *api) listSchedules(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) listSchedules(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -115,7 +105,7 @@ func (a *api) listSchedules(ctx context.Context, c *app.RequestContext, p core.P
 	}
 	return e
 }
-func (a *api) updateSchedule(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) updateSchedule(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -168,7 +158,7 @@ func (a *api) updateSchedule(ctx context.Context, c *app.RequestContext, p core.
 	return nil
 }
 func jsonDataHTTP(v any) []byte { b, _ := json.Marshal(v); return b }
-func (a *api) triggerSchedule(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) triggerSchedule(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -186,11 +176,11 @@ func (a *api) triggerSchedule(ctx context.Context, c *app.RequestContext, p core
 	}
 	replay(c, replayed)
 	a.runtime.Wake()
-	c.Response.Header.Set("Location", "/v1/runs/"+run.ID)
+	c.Response.Header.Set("Location", adminPath(p, "/runs/"+run.ID))
 	writeJSON(c, 202, run)
 	return nil
 }
-func (a *api) scheduleFirings(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) scheduleFirings(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}

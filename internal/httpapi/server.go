@@ -4,12 +4,9 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"strings"
-	"time"
-
 	apicontract "github.com/XiBeiChuiWang/cclow/docs/api"
 	"github.com/XiBeiChuiWang/cclow/internal/agent"
+	"github.com/XiBeiChuiWang/cclow/internal/application"
 	"github.com/XiBeiChuiWang/cclow/internal/auth"
 	"github.com/XiBeiChuiWang/cclow/internal/channel"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
@@ -20,10 +17,13 @@ import (
 	"github.com/cloudwego/hertz/pkg/app/server"
 	hzconfig "github.com/cloudwego/hertz/pkg/common/config"
 	"github.com/cloudwego/hertz/pkg/network/standard"
+	"net/http"
 	"os"
+	"strings"
+	"time"
 )
 
-type api struct {
+type dependencies struct {
 	control    *control.Manager
 	controlErr error
 	channels   *channel.Service
@@ -34,6 +34,24 @@ type api struct {
 	cfg        *config.Config
 }
 type endpoint func(context.Context, *app.RequestContext, core.Principal) error
+
+type ingressAPI struct{ *dependencies }
+
+type runtimeAPI struct {
+	*dependencies
+	usecases *application.Runtime
+}
+type adminAPI struct {
+	*dependencies
+	usecases *application.Management
+}
+
+func (a *adminAPI) conversation(ctx context.Context, p core.Principal, id string) (core.Conversation, error) {
+	return a.usecases.Conversation(ctx, p, id)
+}
+func (a *adminAPI) run(ctx context.Context, p core.Principal, id string) (core.Run, error) {
+	return a.usecases.Run(ctx, p, id)
+}
 
 // Options let the host supply a listener without changing transport-independent core types.
 func New(store core.Store, runtime *agent.Runtime, resolver core.IdentityResolver, cfg *config.Config, opts ...hzconfig.Option) *server.Hertz {
@@ -47,7 +65,7 @@ func NewWithArtifacts(store core.Store, runtime *agent.Runtime, resolver core.Id
 func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.IdentityResolver, cfg *config.Config, artifacts core.ArtifactStore, manager *control.Manager, opts ...hzconfig.Option) *server.Hertz {
 	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize((20 << 20) + (64 << 10)), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
 	h := server.New(append(options, opts...)...)
-	a := &api{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts, channels: channel.New(store, cfg)}
+	a := &dependencies{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts, channels: channel.New(store, cfg)}
 	if sqlStore, ok := store.(*storemysql.Store); ok {
 		sqlStore.SetRuntimeLimits(cfg.Limits)
 		a.control = manager
@@ -65,8 +83,11 @@ func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.Identity
 					}
 				}
 				bootstrap.UseRepository(sqlStore)
-				if cfg.PlatformKeyEnv != "" {
-					if e := bootstrap.SetPlatformKey(os.Getenv(cfg.PlatformKeyEnv)); e != nil {
+				ref, e := cfg.AdminKeyReference()
+				if e != nil {
+					a.controlErr = e
+				} else if ref != "" {
+					if e = bootstrap.SetAdminKey(os.Getenv(ref)); e != nil {
 						a.controlErr = e
 					}
 				}
@@ -84,14 +105,12 @@ func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.Identity
 		c.Next(ctx)
 	})
 	h.Use(a.cors)
-	registerWeb(h)
-	a.registerChecks(h)
-	a.registerControl(h)
-	a.registerFiles(h)
-	a.registerDiagnostics(h)
-	a.registerSchedules(h)
-	a.registerResolutions(h)
-	h.GET("/metrics", a.wrap(a.metrics))
+	runtimeHTTP := &runtimeAPI{dependencies: a, usecases: &application.Runtime{Store: store, Config: cfg}}
+	adminHTTP := &adminAPI{dependencies: a, usecases: &application.Management{Store: store, Config: cfg}}
+	runtimeHTTP.register(h)
+	adminHTTP.register(h)
+	registerRetired(h)
+	h.GET("/metrics", adminHTTP.wrap(adminHTTP.metrics))
 	h.GET("/healthz", func(_ context.Context, c *app.RequestContext) { writeJSON(c, 200, map[string]string{"status": "ok"}) })
 	h.GET("/readyz", func(ctx context.Context, c *app.RequestContext) {
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -106,35 +125,8 @@ func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.Identity
 		c.Response.Header.SetContentType("application/json")
 		c.Response.SetBody(apicontract.OpenAPI)
 	})
-	h.POST("/ingress/v1/webhooks/:binding_id/events", a.webhookIngress)
-	h.POST("/ingress/v1/feishu/:binding_id/events", a.feishuIngress)
-	h.GET("/v1/artifacts", a.wrap(a.listArtifacts))
-	h.GET("/v1/artifacts/:artifact_id", a.wrap(a.getArtifact))
-	h.GET("/v1/artifacts/:artifact_id/content", a.wrap(a.artifactContent))
-	h.GET("/v1/deliveries", a.wrap(a.listDeliveries))
-	h.GET("/v1/deliveries/:delivery_id", a.wrap(a.getDelivery))
-	h.GET("/v1/deliveries/:delivery_id/attempts", a.wrap(a.deliveryAttempts))
-	h.POST("/v1/deliveries/:delivery_id/redeliveries", a.wrap(a.redeliver))
-	h.GET("/v1/info", a.wrap(a.info))
-	h.GET("/v1/catalog/agents", a.wrap(a.catalog))
-	h.GET("/v1/catalog/agents/:agent_id", a.wrap(a.catalog))
-	h.POST("/v1/conversations", a.wrap(a.createConversation))
-	h.GET("/v1/conversations", a.wrap(a.listConversations))
-	h.GET("/v1/conversations/:conversation_id", a.wrap(a.getConversation))
-	h.GET("/v1/conversations/:conversation_id/messages", a.wrap(a.messages))
-	h.GET("/v1/conversations/:conversation_id/snapshot", a.wrap(a.snapshot))
-	h.GET("/v1/conversations/:conversation_id/events", a.wrap(a.events))
-	h.GET("/v1/conversations/:conversation_id/events/stream", a.wrap(a.stream))
-	h.POST("/v1/conversations/:conversation_id/runs", a.wrap(a.submitRun))
-	h.POST("/v1/conversations/:conversation_id/compactions", a.wrap(a.submitCompaction))
-	h.GET("/v1/conversations/:conversation_id/compactions", a.wrap(a.listCompactions))
-	h.GET("/v1/conversations/:conversation_id/compactions/:compaction_id", a.wrap(a.getCompaction))
-	h.GET("/v1/operations", a.wrap(a.listOperations))
-	h.GET("/v1/operations/:operation_id", a.wrap(a.getOperation))
-	h.POST("/v1/operations/:operation_id/cancellations", a.wrap(a.cancelOperation))
-	h.GET("/v1/runs", a.wrap(a.listRuns))
-	h.GET("/v1/runs/:run_id", a.wrap(a.getRun))
-	h.POST("/v1/runs/:run_id/cancellations", a.wrap(a.cancelRun))
+	h.POST("/ingress/v1/webhooks/:binding_id/events", (&ingressAPI{a}).webhookIngress)
+	h.POST("/ingress/v1/feishu/:binding_id/events", (&ingressAPI{a}).feishuIngress)
 	h.NoRoute(func(_ context.Context, c *app.RequestContext) {
 		if string(c.Method()) == "OPTIONS" {
 			c.SetStatusCode(204)
@@ -150,34 +142,6 @@ func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.Identity
 		problem(c, &core.Error{Code: "METHOD_NOT_ALLOWED", Message: "method not allowed", HTTPStatus: 405})
 	})
 	return h
-}
-func (a *api) wrap(fn endpoint) app.HandlerFunc {
-	return func(ctx context.Context, c *app.RequestContext) {
-		scheme, key, ok := strings.Cut(string(c.Request.Header.Peek("Authorization")), " ")
-		if !ok || !strings.EqualFold(scheme, "Bearer") || key == "" {
-			problem(c, core.Unauthorized())
-			return
-		}
-
-		var p core.Principal
-		var e error
-		purpose := core.PurposeAppRuntime
-		if resolver, ok := a.resolver.(core.PurposeIdentityResolver); ok {
-			p, purpose, e = resolver.ResolveCredential(ctx, key)
-		} else {
-			p, e = a.resolver.Resolve(ctx, key)
-		}
-		if e == nil && !purposeAllows(purpose, string(c.Path()), string(c.Method()), p) {
-			e = core.Forbidden()
-		}
-		if e == nil {
-			c.Set("credential_purpose", purpose)
-			e = fn(ctx, c, p)
-		}
-		if e != nil {
-			problem(c, e)
-		}
-	}
 }
 func writeJSON(c *app.RequestContext, status int, v any) {
 	raw, e := json.Marshal(v)

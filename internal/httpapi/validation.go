@@ -6,12 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/cloudwego/hertz/pkg/app"
 	"io"
 	"strconv"
 	"strings"
-
-	"github.com/XiBeiChuiWang/cclow/internal/core"
-	"github.com/cloudwego/hertz/pkg/app"
 )
 
 func hash(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
@@ -67,7 +66,7 @@ func limit(c *app.RequestContext) (int, error) {
 }
 func listOptions(c *app.RequestContext, p core.Principal) (core.ListOptions, error) {
 	n, e := limit(c)
-	return core.ListOptions{Limit: n, Cursor: c.Query("cursor"), ConversationID: c.Query("conversation_id"), Status: c.Query("status"), BindingID: c.Query("binding_id"), AgentID: c.Query("agent_id"), ExternalContextKey: c.Query("external_context_key"), AllowedAgentIDs: p.AllowedAgentIDs, AllowedBindingIDs: p.AllowedBindingIDs}, e
+	return core.ListOptions{Principal: &p, Purpose: c.Query("purpose"), Limit: n, Cursor: c.Query("cursor"), ConversationID: c.Query("conversation_id"), Status: c.Query("status"), BindingID: c.Query("binding_id"), AgentID: c.Query("agent_id"), ExternalContextKey: c.Query("external_context_key"), AllowedAgentIDs: p.AllowedAgentIDs, AllowedBindingIDs: p.AllowedBindingIDs}, e
 }
 func metadata(v any) error {
 	raw, _ := json.Marshal(v)
@@ -81,20 +80,26 @@ type messageCursor struct {
 	Tenant       string `json:"t"`
 	Conversation string `json:"c"`
 	After        int64  `json:"s"`
+	Identity     string `json:"i"`
 }
 
-func parseMessageCursor(raw, tenant, conv string) (int64, error) {
+func parseMessageCursor(raw string, p core.Principal, conv string) (int64, error) {
 	if raw == "" {
 		return 0, nil
 	}
 	b, e := base64.RawURLEncoding.DecodeString(raw)
 	var v messageCursor
-	if e != nil || json.Unmarshal(b, &v) != nil || v.Tenant != tenant || v.Conversation != conv || v.After < 1 {
+	if e != nil || json.Unmarshal(b, &v) != nil || v.Tenant != p.TenantID || v.Identity != messageCursorIdentity(p) || v.Conversation != conv || v.After < 1 {
 		return 0, core.Invalid("INVALID_CURSOR", "cursor does not match this conversation")
 	}
 	return v.After, nil
 }
-func encodeMessageCursor(tenant, conv string, after int64) string {
-	raw, _ := json.Marshal(messageCursor{tenant, conv, after})
+func encodeMessageCursor(p core.Principal, conv string, after int64) string {
+	raw, _ := json.Marshal(messageCursor{Tenant: p.TenantID, Conversation: conv, After: after, Identity: messageCursorIdentity(p)})
 	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func messageCursorIdentity(p core.Principal) string {
+	raw, _ := json.Marshal([]any{p.SubjectKey(), p.Scope()})
+	return hash(raw)
 }

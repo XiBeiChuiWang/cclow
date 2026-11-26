@@ -6,43 +6,11 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/skills"
 	"github.com/cloudwego/hertz/pkg/app"
-	"github.com/cloudwego/hertz/pkg/app/server"
 	"strconv"
 	"strings"
 )
 
-func (a *api) registerChecks(h *server.Hertz) {
-	for _, kind := range []string{"model-profiles", "environments", "mcp-servers", "knowledge-sources", "channel-bindings", "skills"} {
-		kind := kind
-		suffix := "checks"
-		if kind == "skills" {
-			suffix = "refreshes"
-		}
-		h.POST("/v1/config/"+kind+"/:resource_id/"+suffix, a.wrap(func(ctx context.Context, c *app.RequestContext, p core.Principal) error {
-			if e := a.management(); e != nil {
-				return e
-			}
-			key, e := commandKey(c)
-			if e != nil {
-				return e
-			}
-			var cmd core.CheckCommand
-			if e = body(c, &cmd); e != nil {
-				return e
-			}
-			op, dup, e := a.control.CreateCheck(ctx, p, kind, c.Param("resource_id"), cmd, key)
-			if e != nil {
-				return e
-			}
-			replay(c, dup)
-			c.Response.Header.Set("Location", "/v1/operations/"+op.ID)
-			writeJSON(c, 202, op)
-			return nil
-		}))
-	}
-	h.GET("/v1/config/mcp-servers/:resource_id/tools", a.wrap(a.cachedTools))
-}
-func (a *api) cachedTools(ctx context.Context, c *app.RequestContext, p core.Principal) error {
+func (a *adminAPI) cachedTools(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
 		return e
 	}
@@ -82,7 +50,7 @@ func (a *api) cachedTools(ctx context.Context, c *app.RequestContext, p core.Pri
 	return nil
 }
 
-func (a *api) managedResourceView(ctx context.Context, r core.ControlResource) (map[string]any, error) {
+func (a *adminAPI) managedResourceView(ctx context.Context, r core.ControlResource) (map[string]any, error) {
 	out := resourceView(r)
 	if r.Kind != "skills" {
 		return out, nil
