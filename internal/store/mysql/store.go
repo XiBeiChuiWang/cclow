@@ -78,6 +78,9 @@ func (s *Store) Migrate(ctx context.Context) error {
 			return fmt.Errorf("apply schema: %w", err)
 		}
 	}
+	if err = migrateCLIAuth(ctx, conn); err != nil {
+		return err
+	}
 	if err = migrateOwnership(ctx, conn); err != nil {
 		return err
 	}

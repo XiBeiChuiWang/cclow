@@ -171,7 +171,7 @@ func (s *Store) submitRunInTx(ctx context.Context, tx *sql.Tx, p core.Principal,
 		if trigger == "" {
 			trigger = "api"
 		}
-		result = core.Run{Metadata: cmd.Metadata, ID: core.NewID("run"), TenantID: p.TenantID, ConversationID: conversationID, BindingID: cfg.BindingID, AgentID: cfg.AgentID, Status: "queued", Trigger: trigger, SourceRequestID: cmd.SourceRequestID, ConfigRevision: cfg.Version, InitiatedBy: p, Input: cmd.Input, CreatedAt: now(), FinalMessageIDs: []string{}, ArtifactIDs: []string{}}
+		result = core.Run{CredentialContext: cmd.CredentialContext, Metadata: cmd.Metadata, ID: core.NewID("run"), TenantID: p.TenantID, ConversationID: conversationID, BindingID: cfg.BindingID, AgentID: cfg.AgentID, Status: "queued", Trigger: trigger, SourceRequestID: cmd.SourceRequestID, ConfigRevision: cfg.Version, InitiatedBy: p, Input: cmd.Input, CreatedAt: now(), FinalMessageIDs: []string{}, ArtifactIDs: []string{}}
 		if err = attachInputFiles(ctx, tx, p, conversationID, result.ID, cmd, &cfg); err != nil {
 			return err
 		}

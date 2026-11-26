@@ -71,6 +71,24 @@ func (m *Manager) validateResource(ctx context.Context, tenant, kind string, raw
 		return e
 	}
 	if cli, ok := target.(*config.CLIBinding); ok {
+		if cli.Auth != nil {
+			if e := cli.Auth.Validate(); e != nil {
+				return e
+			}
+			provider, e := m.Store.GetCLIAuthProvider(ctx, tenant, cli.Auth.ProviderID)
+			if e != nil {
+				return core.Invalid("INVALID_CLI_AUTH", "authorization provider must exist in this project")
+			}
+			if provider.Kind == "cli_profile" && provider.EnvironmentID != "" && provider.EnvironmentID != cli.EnvironmentID {
+				return core.Invalid("INVALID_CLI_AUTH", "profile authorization environment must match CLI binding")
+			}
+			if cli.Auth.Mode == "project" {
+				connection, _, e := m.Store.GetCLIConnection(ctx, tenant, cli.Auth.ConnectionID)
+				if e != nil || connection.Mode != "project" || connection.ProviderID != cli.Auth.ProviderID {
+					return core.Invalid("INVALID_CLI_AUTH", "project connection must belong to this project and provider")
+				}
+			}
+		}
 		if len(cli.Command) == 0 || len(cli.Command) > 64 || !strings.HasPrefix(cli.Command[0], "/") {
 			return core.Invalid("INVALID_CLI_BINDING", "absolute container command is required")
 		}

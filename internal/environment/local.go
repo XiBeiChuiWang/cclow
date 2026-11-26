@@ -55,7 +55,7 @@ func NewLocal(o Options) (*Local, error) {
 	if e != nil {
 		return nil, e
 	}
-	return &Local{storage: &Docker{root: root, secrets: o.Secrets, artifacts: o.Artifacts}, path: os.Getenv("PATH"), jobs: map[string]*localJob{}}, nil
+	return &Local{storage: &Docker{cliAuth: o.CLIAuthResolver, root: root, secrets: o.Secrets, artifacts: o.Artifacts}, path: os.Getenv("PATH"), jobs: map[string]*localJob{}}, nil
 }
 func (l *Local) Definitions(cfg core.AgentConfig) []core.ToolDefinition {
 	return l.storage.Definitions(cfg)
@@ -193,10 +193,13 @@ func (l *Local) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Age
 		l.mu.Unlock()
 		return core.ToolResult{}, e
 	}
+	scope := core.CurrentCallScope(ctx)
+	scope.RunID = v.RunID
+	ctx = core.WithCallScope(ctx, scope)
 	env, values, e := l.processEnv(ctx, v.TenantID, cfg.Execution)
 	if e != nil {
 		l.mu.Unlock()
-		return core.ToolResult{ExitCode: 1, Error: core.AsError(e), Stderr: "CLI credential unavailable; task did not start"}, nil
+		return core.ToolResult{ExitCode: 1, Error: core.AsError(e), Stderr: core.AsError(e).Message}, nil
 	}
 	if e = localCreate(filepath.Join(output, "local-started"), []byte(fingerprint)); e != nil {
 		l.mu.Unlock()
@@ -208,6 +211,18 @@ func (l *Local) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Age
 	l.mu.Unlock()
 	result := l.run(runCtx, v, cfg, env, values)
 	cancel()
+	if len(cfg.Execution.CLIAuth) > 0 {
+		for _, item := range env {
+			if strings.HasPrefix(item, "HOME=") {
+				if profileValues, pe := profileCredentialValues(strings.TrimPrefix(item, "HOME=")); pe == nil {
+					values = append(values, profileValues...)
+				} else {
+					result = core.ToolResult{ExitCode: 1, Error: core.AsError(pe), Stderr: "CLI profile could not be inspected; private output withheld"}
+				}
+			}
+		}
+	}
+
 	redactLocalResult(&result, values)
 
 	if job.err == nil {
@@ -288,6 +303,19 @@ func (l *Local) processEnv(ctx context.Context, tenant string, x *core.Execution
 		if value.Value != "" {
 			values = append(values, value.Value)
 		}
+	}
+	material, e := l.storage.cliAuthMaterial(ctx, tenant, core.CurrentCallScope(ctx).RunID, x)
+	if e != nil {
+		return nil, nil, e
+	}
+	env, authValues := authEnvironment(env, material, material.Profile)
+	values = append(values, authValues...)
+	if material.Profile != "" {
+		profileValues, e := profileCredentialValues(material.Profile)
+		if e != nil {
+			return nil, nil, e
+		}
+		values = append(values, profileValues...)
 	}
 	return env, values, nil
 }

@@ -26,12 +26,14 @@ import (
 )
 
 type Options struct {
+	CLIAuthResolver                         core.CLIAuthResolver
 	Secrets                                 core.SecretResolver
 	Artifacts                               core.ArtifactStore
 	DataRoot, Socket, BaseURL, DockerBinary string
 	Client                                  *http.Client
 }
 type Docker struct {
+	cliAuth        core.CLIAuthResolver
 	secrets        core.SecretResolver
 	artifacts      core.ArtifactStore
 	root, base     string
@@ -75,7 +77,7 @@ func NewDocker(o Options) (*Docker, error) {
 	if c == nil {
 		c = &http.Client{Timeout: 15 * time.Second}
 	}
-	return &Docker{secrets: o.Secrets, root: root, base: strings.TrimRight(base, "/"), client: c, artifacts: o.Artifacts, socket: o.Socket, binary: o.DockerBinary}, nil
+	return &Docker{cliAuth: o.CLIAuthResolver, secrets: o.Secrets, root: root, base: strings.TrimRight(base, "/"), client: c, artifacts: o.Artifacts, socket: o.Socket, binary: o.DockerBinary}, nil
 }
 func scoped(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
@@ -99,9 +101,16 @@ func unavailable() error {
 }
 
 type containerInfo struct {
+	Mounts []struct {
+		Source      string
+		Destination string
+	}
 	ID     string `json:"Id"`
-	Config struct{ Labels map[string]string }
-	State  struct {
+	Config struct {
+		Labels map[string]string
+		Env    []string
+	}
+	State struct {
 		Status    string
 		Running   bool
 		ExitCode  int
@@ -292,6 +301,14 @@ func (d *Docker) containerDefinition(ctx context.Context, v core.ToolInvocation,
 		}
 		env = append(env, key+"="+credential.Value)
 	}
+	material, authErr := d.cliAuthMaterial(ctx, v.TenantID, v.RunID, x)
+	if authErr != nil {
+		return nil, authErr
+	}
+	if material.Profile != "" {
+		mounts = append(mounts, map[string]any{"Type": "bind", "Source": material.Profile, "Target": "/cli-auth-profile", "ReadOnly": false})
+	}
+	env, _ = authEnvironment(env, material, "/cli-auth-profile")
 	var args map[string]any
 	decoder := json.NewDecoder(strings.NewReader(v.ToolCall.Arguments))
 	decoder.UseNumber()
@@ -329,6 +346,9 @@ func (d *Docker) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 			return result, unknown()
 		}
 		if cfg.Execution != nil {
+			if _, authErr := d.cliAuthMaterial(ctx, v.TenantID, v.RunID, cfg.Execution); authErr != nil {
+				return core.ToolResult{ExitCode: 1, Error: core.AsError(authErr), Stderr: core.AsError(authErr).Message}, nil
+			}
 			for _, ref := range cfg.Execution.CLIEnv {
 				if _, e := secret.Resolve(ctx, d.secrets, v.TenantID, "cli", ref); e != nil {
 					return core.ToolResult{ExitCode: 1, Error: core.Invalid("CLI_SECRET_UNAVAILABLE", "CLI credential was revoked before task start"), Stderr: "CLI credential unavailable; task did not start"}, nil
@@ -384,6 +404,23 @@ func (d *Docker) collect(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 					result.Stderr = "execution exceeded memory limit"
 				}
 			}
+			values := []string{}
+			for _, item := range c.Config.Env {
+				k, value, _ := strings.Cut(item, "=")
+				if k != "HOME" && k != "PATH" && !strings.HasPrefix(k, "XDG_") && k != "PYTHONDONTWRITEBYTECODE" && k != "PYTHONUNBUFFERED" && value != "" {
+					values = append(values, value)
+				}
+			}
+			for _, mount := range c.Mounts {
+				if mount.Destination == "/cli-auth-profile" {
+					profileValues, pe := profileCredentialValues(mount.Source)
+					if pe != nil {
+						return core.ToolResult{ExitCode: 1, Error: core.AsError(pe), Stderr: "CLI profile could not be inspected; private output withheld"}, nil
+					}
+					values = append(values, profileValues...)
+				}
+			}
+			redactLocalResult(&result, values)
 			if e = d.importArtifacts(ctx, v, cfg, &result); e != nil {
 				return core.ToolResult{}, e
 			}

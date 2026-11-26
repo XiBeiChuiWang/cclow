@@ -52,6 +52,7 @@ type ToolExecutor interface {
 }
 
 type ExecutionConfig struct {
+	CLIAuth        []CLIAuthBinding  `json:"cli_auth,omitempty"`
 	Driver         string            `json:"driver,omitempty"`
 	Image          string            `json:"image,omitempty"`
 	Network        string            `json:"network,omitempty"`

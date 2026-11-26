@@ -80,6 +80,7 @@ type Tenant struct {
 	Bindings              []Binding              `json:"bindings"`
 }
 type Config struct {
+	PublicURL                      string                  `json:"public_url,omitempty"`
 	PlatformModels                 []core.ModelConfig      `json:"platform_models,omitempty"`
 	RequireModelCredentialVersions bool                    `json:"-"`
 	ModelRevisions                 map[string]string       `json:"-"`
@@ -152,6 +153,9 @@ func Parse(raw []byte) (*Config, error) {
 		}
 	}
 
+	if err := validatePublicURL(c.PublicURL); err != nil {
+		return nil, err
+	}
 	adminRef, err := c.AdminKeyReference()
 	if err != nil {
 		return nil, err
@@ -487,6 +491,11 @@ func (c *Config) validateExecution() error {
 			}
 		}
 		for _, cli := range c.Tenants[i].CLIBindings {
+			if cli.Auth != nil {
+				if e := cli.Auth.Validate(); e != nil {
+					return e
+				}
+			}
 			environment, e := environmentProfile(c.Tenants[i], cli.EnvironmentID)
 			if e != nil {
 				return e

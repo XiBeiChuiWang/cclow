@@ -13,13 +13,17 @@ import (
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
 type Manager struct {
+	CLIAuthHTTP *http.Client
+	authInputs  sync.Map
 	// OnStop retires idle adapter sessions after the durable stop has committed. Set before serving.
 	OnStop  func(string)
 	Store   *storemysql.Store

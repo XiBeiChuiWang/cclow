@@ -106,6 +106,7 @@ type CreateConversation struct {
 	Metadata           map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 type CreateRun struct {
+	CredentialContext  string                     `json:"-"`
 	AllowTenantFiles   bool                       `json:"-"`
 	ProtocolEventID    string                     `json:"-"`
 	DeliveryEndpointID string                     `json:"delivery_endpoint_id,omitempty"`
@@ -133,6 +134,7 @@ type Conversation struct {
 	UpdatedAt          time.Time                  `json:"updated_at"`
 }
 type Run struct {
+	CredentialContext         string                     `json:"credential_context,omitempty"`
 	AttentionSince            *time.Time                 `json:"attention_since,omitempty"`
 	PausedMilliseconds        int64                      `json:"paused_milliseconds,omitempty"`
 	Metadata                  map[string]json.RawMessage `json:"metadata,omitempty"`

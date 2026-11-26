@@ -11,11 +11,13 @@ type EnvironmentProfile struct {
 	core.ExecutionConfig
 }
 type CLIBinding struct {
-	ID            string            `json:"id"`
-	EnvironmentID string            `json:"environment_id"`
-	Command       []string          `json:"command"`
-	EnvRefs       map[string]string `json:"env_refs,omitempty"`
-	Mounts        map[string]string `json:"mounts,omitempty"`
+	Auth           *core.CLIAuthBinding `json:"auth,omitempty"`
+	InstallationID string               `json:"installation_id,omitempty"`
+	ID             string               `json:"id"`
+	EnvironmentID  string               `json:"environment_id"`
+	Command        []string             `json:"command"`
+	EnvRefs        map[string]string    `json:"env_refs,omitempty"`
+	Mounts         map[string]string    `json:"mounts,omitempty"`
 }
 
 func (c *Config) resolveExecution(t Tenant, a Agent) (*core.ExecutionConfig, error) {
@@ -55,6 +57,12 @@ func (c *Config) resolveExecution(t Tenant, a Agent) (*core.ExecutionConfig, err
 				continue
 			}
 			found = true
+			if cli.Auth != nil {
+				if e := cli.Auth.Validate(); e != nil {
+					return nil, e
+				}
+				copy.CLIAuth = append(copy.CLIAuth, *cli.Auth)
+			}
 			expectedEnvironment := a.EnvironmentID
 			if expectedEnvironment == "" {
 				expectedEnvironment = "default"

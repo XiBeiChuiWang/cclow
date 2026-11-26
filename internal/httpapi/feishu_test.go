@@ -136,6 +136,9 @@ func TestFeishuChallengeAuthenticationAndContextMapping(t *testing.T) {
 	}
 	topic := bySource["feishu:m3"]
 	private := bySource["feishu:m4"]
+	if one.PersonalCredentialsAllowed() || two.PersonalCredentialsAllowed() || topic.PersonalCredentialsAllowed() || !private.PersonalCredentialsAllowed() {
+		t.Fatal("verified group/private credential boundary lost")
+	}
 	if one.ConversationID == "" || one.ConversationID != two.ConversationID || one.ConversationID == topic.ConversationID || one.ConversationID == private.ConversationID {
 		t.Fatal("group/topic/private context mismatch", page)
 	}

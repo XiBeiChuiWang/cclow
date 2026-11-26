@@ -12,11 +12,12 @@ import (
 )
 
 type Envelope struct {
-	ActorUserID     string                     `json:"-"` // assigned only after verified ingress
-	SourceRequestID string                     `json:"source_request_id"`
-	ConversationKey string                     `json:"conversation_key"`
-	Input           core.Input                 `json:"input"`
-	Metadata        map[string]json.RawMessage `json:"metadata,omitempty"`
+	CredentialContext string                     `json:"-"`
+	ActorUserID       string                     `json:"-"` // assigned only after verified ingress
+	SourceRequestID   string                     `json:"source_request_id"`
+	ConversationKey   string                     `json:"conversation_key"`
+	Input             core.Input                 `json:"input"`
+	Metadata          map[string]json.RawMessage `json:"metadata,omitempty"`
 }
 type Service struct {
 	secrets core.SecretResolver
@@ -53,7 +54,7 @@ func (s *Service) accept(ctx context.Context, tenant config.Tenant, binding conf
 	if e != nil {
 		return core.Run{}, false, e
 	}
-	return s.store.SubmitRun(ctx, p, conversation.ID, core.CreateRun{ProtocolEventID: protocolEventID, SourceRequestID: in.SourceRequestID, Input: in.Input, Metadata: in.Metadata, Reply: reply, TriggerType: binding.Kind}, key("channel-event", binding.ID, in.SourceRequestID), cfg)
+	return s.store.SubmitRun(ctx, p, conversation.ID, core.CreateRun{CredentialContext: in.CredentialContext, ProtocolEventID: protocolEventID, SourceRequestID: in.SourceRequestID, Input: in.Input, Metadata: in.Metadata, Reply: reply, TriggerType: binding.Kind}, key("channel-event", binding.ID, in.SourceRequestID), cfg)
 }
 func authError() *core.Error {
 	return &core.Error{Code: "CHANNEL_AUTH_FAILED", Message: "channel authentication failed", HTTPStatus: 403, Stage: "ingress"}
