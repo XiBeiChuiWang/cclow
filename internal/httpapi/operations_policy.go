@@ -24,7 +24,7 @@ func (a *dependencies) cors(ctx context.Context, c *app.RequestContext) {
 		return
 	}
 	c.Response.Header.Set("Access-Control-Allow-Origin", origin)
-	c.Response.Header.Set("Access-Control-Expose-Headers", "ETag,Location,X-Request-ID,Retry-After,Idempotency-Replayed")
+	c.Response.Header.Set("Access-Control-Expose-Headers", "ETag,Location,X-Request-ID,Retry-After,Idempotency-Replayed,Content-Range,Accept-Ranges,Content-Disposition")
 	if string(c.Method()) == "OPTIONS" {
 		method := string(c.Request.Header.Peek("Access-Control-Request-Method"))
 		if !slices.Contains([]string{"GET", "POST", "PATCH", "DELETE", "OPTIONS"}, method) {
@@ -39,14 +39,14 @@ func (a *dependencies) cors(ctx context.Context, c *app.RequestContext) {
 			return
 		}
 		for _, h := range strings.Split(headers, ",") {
-			if h != "" && !slices.Contains([]string{"authorization", "content-type", "idempotency-key", "if-match", "if-none-match", "last-event-id", "x-request-id", "ngrok-skip-browser-warning"}, strings.ToLower(strings.TrimSpace(h))) {
+			if h != "" && !slices.Contains([]string{"authorization", "content-type", "idempotency-key", "if-match", "if-none-match", "last-event-id", "range", "if-range", "x-request-id", "ngrok-skip-browser-warning"}, strings.ToLower(strings.TrimSpace(h))) {
 				problem(c, core.Forbidden())
 				c.Abort()
 				return
 			}
 		}
 		c.Response.Header.Set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS")
-		c.Response.Header.Set("Access-Control-Allow-Headers", "Authorization,Content-Type,Idempotency-Key,If-Match,If-None-Match,Last-Event-ID,X-Request-ID,ngrok-skip-browser-warning")
+		c.Response.Header.Set("Access-Control-Allow-Headers", "Authorization,Content-Type,Idempotency-Key,If-Match,If-None-Match,Range,If-Range,Last-Event-ID,X-Request-ID,ngrok-skip-browser-warning")
 		c.Response.Header.Set("Access-Control-Max-Age", "600")
 		c.SetStatusCode(204)
 		c.Abort()

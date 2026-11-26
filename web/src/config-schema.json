@@ -29,14 +29,87 @@
       },
       "timeout_seconds": {
         "type": "integer"
+      },
+      "credential_ref": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "enum": [
+              "platform",
+              "project"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "scope",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "disabled": {
+        "type": "boolean"
+      },
+      "description": {
+        "type": "string"
       }
     },
     "required": [
       "endpoint",
-      "api_key_env",
       "model_id"
     ],
-    "type": "object"
+    "type": "object",
+    "anyOf": [
+      {
+        "required": [
+          "credential_ref"
+        ]
+      },
+      {
+        "required": [
+          "api_key_env"
+        ]
+      }
+    ]
+  },
+  "secrets": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "model",
+          "cli",
+          "mcp",
+          "retrieval",
+          "channel",
+          "webhook"
+        ]
+      },
+      "value": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 65536,
+        "writeOnly": true
+      },
+      "description": {
+        "type": "string"
+      },
+      "disabled": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "purpose",
+      "value"
+    ],
+    "additionalProperties": false
   },
   "agents": {
     "additionalProperties": false,
@@ -81,7 +154,11 @@
         "items": {
           "type": "string"
         },
-        "type": "array"
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
       },
       "max_attempts": {
         "type": "integer"
@@ -96,123 +173,78 @@
         "items": {
           "type": "string"
         },
-        "type": "array"
-      },
-      "model_profile_id": {
-        "type": "string"
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
       },
       "process_tool_ids": {
         "items": {
           "type": "string"
         },
-        "type": "array",
-        "description": "Absent: all tenant process tools; []: none. New Run snapshots pin definitions."
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
       },
       "skill_names": {
         "items": {
           "type": "string"
         },
-        "type": "array"
-      },
-      "summary_model_profile_id": {
-        "type": "string"
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部，[] 为禁用，列表为指定 Skill。"
       },
       "system_prompt": {
         "type": "string"
-      }
-    },
-    "required": [
-      "system_prompt"
-    ],
-    "type": "object"
-  },
-  "channel-bindings": {
-    "additionalProperties": false,
-    "properties": {
-      "agent_id": {
-        "type": "string"
       },
-      "allowed_agent_ids": {
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "allowed_output_ids": {
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "default_output_id": {
-        "type": "string"
-      },
-      "disabled": {
-        "type": "boolean"
-      },
-      "feishu": {
-        "additionalProperties": false,
+      "model_ref": {
+        "type": "object",
         "properties": {
-          "api_base": {
-            "type": "string"
+          "scope": {
+            "enum": [
+              "platform",
+              "project"
+            ]
           },
-          "app_id": {
-            "type": "string"
-          },
-          "app_secret_env": {
-            "type": "string"
-          },
-          "bot_open_id": {
-            "type": "string"
-          },
-          "default_chat_id": {
-            "type": "string"
-          },
-          "encrypt_key_env": {
-            "type": "string"
-          },
-          "group_policy": {
-            "type": "string"
-          },
-          "tenant_key": {
-            "type": "string"
-          },
-          "verification_token_env": {
-            "type": "string"
+          "id": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
-          "app_id",
-          "app_secret_env",
-          "verification_token_env"
+          "scope",
+          "id"
         ],
-        "type": "object"
+        "additionalProperties": false
       },
-      "id": {
-        "type": "string"
-      },
-      "kind": {
-        "type": "string"
-      },
-      "webhook": {
-        "additionalProperties": false,
+      "summary_model_ref": {
+        "type": "object",
         "properties": {
-          "keys": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object"
+          "scope": {
+            "enum": [
+              "platform",
+              "project"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
-          "keys"
+          "scope",
+          "id"
         ],
-        "type": "object"
+        "additionalProperties": false
       }
     },
     "required": [
-      "kind",
-      "agent_id"
+      "model_ref"
     ],
     "type": "object"
   },
@@ -332,7 +364,11 @@
         "items": {
           "type": "string"
         },
-        "type": "array"
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部，[] 为禁用，列表为允许工具。"
       },
       "bearer_token_env": {
         "type": "string"
@@ -489,6 +525,96 @@
     "type": "object",
     "description": "Pinned container argv with object JSON stdin and one JSON stdout value (max 64 KiB), local schema references only. Execution/secret policy comes from same-tenant environment_id."
   },
+  "channel-bindings": {
+    "additionalProperties": false,
+    "properties": {
+      "agent_id": {
+        "type": "string"
+      },
+      "allowed_agent_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "allowed_output_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "default_output_id": {
+        "type": "string"
+      },
+      "disabled": {
+        "type": "boolean"
+      },
+      "feishu": {
+        "additionalProperties": false,
+        "properties": {
+          "api_base": {
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string"
+          },
+          "app_secret_env": {
+            "type": "string"
+          },
+          "bot_open_id": {
+            "type": "string"
+          },
+          "default_chat_id": {
+            "type": "string"
+          },
+          "encrypt_key_env": {
+            "type": "string"
+          },
+          "group_policy": {
+            "type": "string"
+          },
+          "tenant_key": {
+            "type": "string"
+          },
+          "verification_token_env": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "app_secret_env",
+          "verification_token_env"
+        ],
+        "type": "object"
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "webhook": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "kind",
+      "agent_id"
+    ],
+    "type": "object"
+  },
   "webhook-endpoints": {
     "additionalProperties": false,
     "properties": {
@@ -515,285 +641,6 @@
       "url",
       "signing_key_id",
       "signing_key_env"
-    ],
-    "type": "object"
-  },
-  "secrets": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string"
-      },
-      "purpose": {
-        "type": "string",
-        "enum": [
-          "model",
-          "cli",
-          "mcp",
-          "retrieval",
-          "channel",
-          "webhook"
-        ]
-      },
-      "value": {
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 65536,
-        "writeOnly": true
-      },
-      "description": {
-        "type": "string"
-      },
-      "disabled": {
-        "type": "boolean"
-      }
-    },
-    "required": [
-      "purpose",
-      "value"
-    ],
-    "additionalProperties": false
-  },
-  "tenant": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string"
-      },
-      "name": {
-        "type": "string"
-      },
-      "description": {
-        "type": "string"
-      },
-      "enabled": {
-        "type": "boolean"
-      },
-      "default_model_profile_id": {
-        "type": "string"
-      },
-      "default_max_steps": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 1000
-      },
-      "default_max_attempts": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 10
-      },
-      "default_max_run_seconds": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 86400
-      },
-      "default_context": {
-        "additionalProperties": false,
-        "properties": {
-          "keep_recent_tokens": {
-            "type": "integer"
-          },
-          "max_compactions": {
-            "type": "integer"
-          },
-          "max_summary_attempts": {
-            "type": "integer"
-          },
-          "safety_tokens": {
-            "type": "integer"
-          },
-          "summary_tokens": {
-            "type": "integer"
-          },
-          "trigger_ratio": {
-            "type": "number"
-          }
-        },
-        "type": "object"
-      },
-      "limits": {
-        "additionalProperties": false,
-        "properties": {
-          "max_active_checks": {
-            "type": "integer"
-          },
-          "max_active_runs": {
-            "type": "integer"
-          },
-          "max_check_jobs": {
-            "type": "integer"
-          },
-          "max_environment_cpu_millis": {
-            "type": "integer"
-          },
-          "max_environment_memory_mib": {
-            "type": "integer"
-          },
-          "max_environment_pids": {
-            "type": "integer"
-          },
-          "max_environment_seconds": {
-            "type": "integer"
-          },
-          "max_queued_runs": {
-            "type": "integer"
-          },
-          "max_ready_files": {
-            "type": "integer"
-          },
-          "max_schedules": {
-            "type": "integer"
-          },
-          "min_interval_seconds": {
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      }
-    },
-    "additionalProperties": false
-  },
-  "schedules": {
-    "additionalProperties": false,
-    "properties": {
-      "agent_id": {
-        "type": "string"
-      },
-      "binding_id": {
-        "type": "string"
-      },
-      "conversation_policy": {
-        "additionalProperties": false,
-        "properties": {
-          "conversation_id": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "independent",
-              "existing"
-            ],
-            "default": "independent"
-          }
-        },
-        "type": "object"
-      },
-      "delivery_endpoint_id": {
-        "type": "string"
-      },
-      "enabled": {
-        "type": "boolean",
-        "default": true
-      },
-      "id": {
-        "type": "string"
-      },
-      "input_template": {
-        "additionalProperties": false,
-        "properties": {
-          "content": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "file_id": {
-                  "type": "string"
-                },
-                "text": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "type"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "content"
-        ],
-        "type": "object"
-      },
-      "metadata": {
-        "additionalProperties": {},
-        "type": "object"
-      },
-      "misfire_policy": {
-        "type": "string",
-        "enum": [
-          "coalesce",
-          "skip"
-        ],
-        "default": "coalesce"
-      },
-      "name": {
-        "type": "string"
-      },
-      "overlap_policy": {
-        "type": "string",
-        "enum": [
-          "skip"
-        ],
-        "default": "skip"
-      },
-      "timezone": {
-        "type": "string",
-        "default": "Asia/Shanghai"
-      },
-      "trigger": {
-        "additionalProperties": false,
-        "properties": {
-          "expression": {
-            "type": "string"
-          },
-          "interval_seconds": {
-            "type": "integer"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "cron",
-              "interval"
-            ]
-          }
-        },
-        "required": [
-          "type"
-        ],
-        "type": "object",
-        "oneOf": [
-          {
-            "properties": {
-              "type": {
-                "const": "cron"
-              }
-            },
-            "required": [
-              "expression"
-            ]
-          },
-          {
-            "properties": {
-              "type": {
-                "const": "interval"
-              }
-            },
-            "required": [
-              "interval_seconds"
-            ]
-          }
-        ]
-      }
-    },
-    "required": [
-      "trigger",
-      "binding_id",
-      "input_template"
     ],
     "type": "object"
   }

@@ -164,18 +164,5 @@ func (a *runtimeAPI) inputContent(ctx context.Context, c *app.RequestContext, p 
 	if file.State != "ready" {
 		return core.Conflict("FILE_NOT_READY", "upload has not finished; retry the original upload")
 	}
-	if a.artifacts == nil {
-		return &core.Error{Code: "FILE_STORAGE_UNAVAILABLE", Message: "file storage unavailable", HTTPStatus: 503}
-	}
-	stream, e := a.artifacts.Open(ctx, file.ContentID)
-	if e != nil {
-		return &core.Error{Code: "FILE_STORAGE_UNAVAILABLE", Message: "file bytes unavailable", HTTPStatus: 503}
-	}
-	c.Response.Header.SetContentType(file.MediaType)
-	c.Response.Header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Filename}))
-	c.Response.Header.Set("X-Content-Type-Options", "nosniff")
-	c.Response.Header.Set("ETag", `"`+file.SHA256+`"`)
-	c.SetStatusCode(200)
-	c.Response.SetBodyStream(&limitedBody{io.LimitReader(stream, file.Size), stream}, int(file.Size))
-	return nil
+	return a.download(ctx, c, file.ContentID, file.Size, file.SHA256, file.MediaType, file.Filename)
 }

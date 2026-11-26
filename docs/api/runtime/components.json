@@ -1,0 +1,1485 @@
+{
+  "securitySchemes": {
+    "applicationKey": {
+      "type": "http",
+      "scheme": "bearer"
+    }
+  },
+  "schemas": {
+    "Principal": {
+      "type": "object",
+      "properties": {
+        "tenant_id": {
+          "type": "string"
+        },
+        "subject_type": {
+          "const": "application"
+        },
+        "subject_id": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "subject_type",
+        "subject_id"
+      ],
+      "additionalProperties": false
+    },
+    "Conversation": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "external_context_key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "created_by": {
+          "$ref": "#/components/schemas/Principal"
+        },
+        "metadata": {
+          "type": "object"
+        },
+        "purpose": {
+          "const": "business"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "binding_id",
+        "agent_id",
+        "status",
+        "seq",
+        "created_by",
+        "created_at",
+        "updated_at",
+        "blocked"
+      ],
+      "additionalProperties": false
+    },
+    "Run": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "artifact_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "attempt_count": {
+          "type": "integer"
+        },
+        "attention_since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "compaction_count": {
+          "type": "integer"
+        },
+        "config_revision": {
+          "type": "string"
+        },
+        "context_overflow_recoveries": {
+          "type": "integer"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "error": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "stage": {
+              "type": "string"
+            },
+            "status": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "status",
+            "retryable"
+          ],
+          "type": "object"
+        },
+        "final_message_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "finished_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "initiated_by": {
+          "additionalProperties": false,
+          "properties": {
+            "subject_id": {
+              "type": "string"
+            },
+            "subject_type": {
+              "type": "string"
+            },
+            "tenant_id": {
+              "type": "string"
+            },
+            "user_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "subject_type",
+            "subject_id"
+          ],
+          "type": "object"
+        },
+        "input": {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "file_id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "type": "object"
+        },
+        "metadata": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "model_step_count": {
+          "type": "integer"
+        },
+        "paused_milliseconds": {
+          "type": "integer"
+        },
+        "source_request_id": {
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step_attempt_count": {
+          "type": "integer"
+        },
+        "summary_attempt_count": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "trigger_type": {
+          "type": "string"
+        },
+        "usage": {
+          "additionalProperties": false,
+          "properties": {
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "compaction_count",
+        "summary_attempt_count",
+        "context_overflow_recoveries",
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "binding_id",
+        "agent_id",
+        "status",
+        "trigger_type",
+        "source_request_id",
+        "config_revision",
+        "initiated_by",
+        "input",
+        "created_at",
+        "model_step_count",
+        "step_attempt_count",
+        "attempt_count",
+        "cancel_requested",
+        "final_message_ids",
+        "artifact_ids",
+        "usage"
+      ],
+      "type": "object"
+    },
+    "Message": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "content": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ContentBlock"
+          }
+        },
+        "tool_calls": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "conversation_id",
+        "run_id",
+        "role",
+        "seq",
+        "content",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "Event": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Monotonic conversation sequence encoded as a decimal string; do not convert to a JavaScript Number."
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "schema_version": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "schema_version",
+        "id",
+        "type",
+        "conversation_id",
+        "seq",
+        "occurred_at",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Durable conversation event. SSE event name equals type; SSE id equals id. data is the type-specific payload, not an additional event envelope. Unknown event types may be added compatibly."
+    },
+    "ContentBlock": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "file_ref"
+            },
+            "file_id": {
+              "type": "string",
+              "pattern": "^file_[A-Za-z0-9_-]+$"
+            }
+          },
+          "required": [
+            "type",
+            "file_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Usage": {
+      "type": "object",
+      "properties": {
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "total_tokens"
+      ],
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "status",
+        "retryable"
+      ],
+      "additionalProperties": false
+    },
+    "Problem": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "title",
+        "status",
+        "detail",
+        "code",
+        "request_id",
+        "retryable"
+      ],
+      "additionalProperties": false
+    },
+    "Input": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ContentBlock"
+          }
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "additionalProperties": false
+    },
+    "CreateConversation": {
+      "type": "object",
+      "properties": {
+        "binding_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "external_context_key": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "binding_id"
+      ],
+      "additionalProperties": false
+    },
+    "CreateRun": {
+      "type": "object",
+      "properties": {
+        "source_request_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "input": {
+          "$ref": "#/components/schemas/Input"
+        },
+        "metadata": {
+          "type": "object"
+        },
+        "delivery_endpoint_id": {
+          "type": "string",
+          "description": "Only a preconfigured endpoint allowed by this binding. Default output applies when omitted."
+        }
+      },
+      "required": [
+        "source_request_id",
+        "input"
+      ],
+      "additionalProperties": false
+    },
+    "ConversationPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Conversation"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "RunPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Run"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "MessagePage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Message"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "EventPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Event"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_after_event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more",
+        "next_after_event_id"
+      ],
+      "additionalProperties": false
+    },
+    "Snapshot": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "$ref": "#/components/schemas/Conversation"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Message"
+          }
+        },
+        "pending_runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Run"
+          }
+        },
+        "up_to_seq": {
+          "type": "string"
+        },
+        "last_event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation",
+        "messages",
+        "pending_runs",
+        "up_to_seq",
+        "last_event_id"
+      ],
+      "additionalProperties": false
+    },
+    "Agent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "binding_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "input_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_steps": {
+          "type": "integer"
+        },
+        "max_run_seconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "binding_ids",
+        "input_types",
+        "max_steps",
+        "max_run_seconds"
+      ],
+      "additionalProperties": false
+    },
+    "Info": {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "type": "string",
+          "enum": [
+            "v1"
+          ]
+        },
+        "event_schema_version": {
+          "type": "integer",
+          "enum": [
+            1
+          ]
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "subject_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pagination": {
+          "type": "object",
+          "properties": {
+            "default_limit": {
+              "type": "integer"
+            },
+            "max_limit": {
+              "type": "integer"
+            }
+          }
+        },
+        "idempotency_retention": {
+          "type": "string"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "runtime_limits": {
+          "$ref": "#/components/schemas/RuntimeLimits"
+        }
+      },
+      "required": [
+        "api_version",
+        "event_schema_version",
+        "features",
+        "subject_types",
+        "pagination",
+        "idempotency_retention",
+        "limits",
+        "runtime_limits"
+      ],
+      "additionalProperties": false
+    },
+    "Artifact": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "execution_attempt_id": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "invocation_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "media_type": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "run_id",
+        "invocation_id",
+        "agent_id",
+        "binding_id",
+        "filename",
+        "media_type",
+        "size",
+        "sha256",
+        "kind",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "ArtifactPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Artifact"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "Compaction": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "covered_until_seq": {
+          "type": "string"
+        },
+        "first_kept_seq": {
+          "type": "string"
+        },
+        "base_compaction_id": {
+          "type": "string"
+        },
+        "source_config_version": {
+          "type": "string"
+        },
+        "model_attempt_id": {
+          "type": "string"
+        },
+        "strategy_version": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/components/schemas/Usage"
+        },
+        "estimated_input_tokens": {
+          "type": "integer"
+        },
+        "estimated_summary_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "run_id",
+        "summary",
+        "covered_until_seq",
+        "first_kept_seq",
+        "source_config_version",
+        "model_attempt_id",
+        "strategy_version",
+        "usage",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "Operation": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "target_ref": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "focus": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "initiated_by": {
+          "$ref": "#/components/schemas/Principal"
+        },
+        "error": {
+          "$ref": "#/components/schemas/Error"
+        },
+        "result": {
+          "type": "object",
+          "description": "Committed compaction boundary or redelivery event/delivery IDs; successful maintenance may report no_op=true."
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "agent_id",
+        "binding_id",
+        "run_id",
+        "kind",
+        "target_ref",
+        "status",
+        "initiated_by",
+        "created_at"
+      ],
+      "additionalProperties": false,
+      "description": "Compaction, delivery redelivery, explicit reconciliation or durable resource check/Skill refresh. Check/refresh results require unrestricted tenant_config access, even for direct GET by ID."
+    },
+    "CompactionPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Compaction"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "CreateCompaction": {
+      "type": "object",
+      "properties": {
+        "focus": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "additionalProperties": false
+    },
+    "WebhookEnvelope": {
+      "type": "object",
+      "properties": {
+        "source_request_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "conversation_key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "input": {
+          "$ref": "#/components/schemas/Input"
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "source_request_id",
+        "conversation_key",
+        "input"
+      ],
+      "additionalProperties": false
+    },
+    "InputFile": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "media_type": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "uploading",
+            "ready",
+            "deleted"
+          ]
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "uploaded_by": {
+          "additionalProperties": false,
+          "properties": {
+            "subject_id": {
+              "type": "string"
+            },
+            "subject_type": {
+              "type": "string"
+            },
+            "tenant_id": {
+              "type": "string"
+            },
+            "user_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "subject_type",
+            "subject_id"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "filename",
+        "media_type",
+        "size",
+        "sha256",
+        "state",
+        "uploaded_by",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "ConversationPatch": {
+      "additionalProperties": false,
+      "properties": {
+        "metadata": {
+          "additionalProperties": {},
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "status": {
+          "enum": [
+            "active",
+            "archived"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ToolInvocationView": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_history_limited": {
+          "type": "boolean"
+        },
+        "attempt_id": {
+          "type": "string"
+        },
+        "confirmation": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "execution_attempt_id": {
+          "type": "string"
+        },
+        "execution_attempts": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "authorization_resolution_id": {
+                "type": "string"
+              },
+              "confirmation": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "invocation_id": {
+                "type": "string"
+              },
+              "result": {
+                "additionalProperties": false,
+                "properties": {
+                  "artifact_refs": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "canceled": {
+                    "type": "boolean"
+                  },
+                  "error_code": {
+                    "type": "string"
+                  },
+                  "exit_code": {
+                    "type": "integer"
+                  },
+                  "timed_out": {
+                    "type": "boolean"
+                  },
+                  "total_bytes": {
+                    "type": "integer"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "exit_code",
+                  "canceled",
+                  "timed_out",
+                  "truncated",
+                  "total_bytes",
+                  "artifact_refs"
+                ],
+                "type": "object"
+              },
+              "run_id": {
+                "type": "string"
+              },
+              "start_authorized": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "invocation_id",
+              "run_id",
+              "state",
+              "confirmation",
+              "start_authorized",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "result": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_refs": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "canceled": {
+              "type": "boolean"
+            },
+            "error_code": {
+              "type": "string"
+            },
+            "exit_code": {
+              "type": "integer"
+            },
+            "timed_out": {
+              "type": "boolean"
+            },
+            "total_bytes": {
+              "type": "integer"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "exit_code",
+            "canceled",
+            "timed_out",
+            "truncated",
+            "total_bytes",
+            "artifact_refs"
+          ],
+          "type": "object"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "start_authorized": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "tool_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "execution_attempt_id",
+        "id",
+        "tenant_id",
+        "run_id",
+        "conversation_id",
+        "attempt_id",
+        "tool_call_id",
+        "tool_name",
+        "state",
+        "confirmation",
+        "start_authorized",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "RuntimeLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_active_checks": {
+          "type": "integer"
+        },
+        "max_active_runs": {
+          "type": "integer"
+        },
+        "max_check_jobs": {
+          "type": "integer"
+        },
+        "max_environment_cpu_millis": {
+          "type": "integer"
+        },
+        "max_environment_memory_mib": {
+          "type": "integer"
+        },
+        "max_environment_pids": {
+          "type": "integer"
+        },
+        "max_environment_seconds": {
+          "type": "integer"
+        },
+        "max_queued_runs": {
+          "type": "integer"
+        },
+        "max_ready_files": {
+          "type": "integer"
+        },
+        "max_schedules": {
+          "type": "integer"
+        },
+        "min_interval_seconds": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "AssistantDelta": {
+      "type": "object",
+      "description": "Best-effort transient text, without a durable SSE id. Deduplicate by message_id + attempt_id + delta_index. A new attempt replaces previous attempt text; gaps require final committed message/snapshot reconciliation.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "assistant.delta"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "attempt_id": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "delta_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "conversation_id",
+        "run_id",
+        "attempt_id",
+        "message_id",
+        "delta_index"
+      ],
+      "additionalProperties": false
+    },
+    "StreamReady": {
+      "type": "object",
+      "description": "Connection opened; after_event_id echoes the starting durable replay boundary. This control does not advance a consumer checkpoint.",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "after_event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "after_event_id"
+      ],
+      "additionalProperties": false
+    },
+    "StreamError": {
+      "type": "object",
+      "description": "Connection-level recovery signal after SSE headers were sent. It does not mean the Run failed; reconnect with the last durable cursor.",
+      "properties": {
+        "code": {
+          "type": "string",
+          "const": "RECONNECT_REQUIRED"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

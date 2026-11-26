@@ -170,11 +170,9 @@ func etag(c *app.RequestContext, v any) bool {
 	sum := hash(raw)
 	tag := `"` + sum + `"`
 	c.Response.Header.Set("ETag", tag)
-	if string(c.Request.Header.Peek("If-None-Match")) == tag {
+	if matchesETag(string(c.Request.Header.Peek("If-None-Match")), tag) {
 		c.SetStatusCode(304)
 		return true
 	}
 	return false
 }
-
-func apicontractBytes() []byte { return apicontract.OpenAPI }

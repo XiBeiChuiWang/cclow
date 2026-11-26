@@ -31,6 +31,21 @@ func (m *Manager) validateResource(ctx context.Context, tenant, kind string, raw
 	case "cli-bindings":
 		target = &config.CLIBinding{}
 	case "agents":
+		var fields map[string]json.RawMessage
+		json.Unmarshal(raw, &fields)
+		if _, ok := fields["model_profile_id"]; ok {
+			return core.Invalid("MODEL_REF_REQUIRED", "use explicit model_ref scope and id")
+		}
+		if _, ok := fields["summary_model_profile_id"]; ok {
+			return core.Invalid("MODEL_REF_REQUIRED", "use explicit summary_model_ref")
+		}
+		var agent config.Agent
+		if e := Decode(raw, &agent); e != nil {
+			return e
+		}
+		if agent.ModelRef == nil {
+			return core.Invalid("MODEL_REF_REQUIRED", "model_ref scope and id required")
+		}
 		target = &config.Agent{}
 	case "channel-bindings":
 		target = &config.Binding{}

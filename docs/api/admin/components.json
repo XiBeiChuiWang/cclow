@@ -1,0 +1,4692 @@
+{
+  "securitySchemes": {
+    "adminKey": {
+      "type": "http",
+      "scheme": "bearer"
+    }
+  },
+  "schemas": {
+    "Principal": {
+      "type": "object",
+      "properties": {
+        "tenant_id": {
+          "type": "string"
+        },
+        "subject_type": {
+          "const": "application"
+        },
+        "subject_id": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tenant_id",
+        "subject_type",
+        "subject_id"
+      ],
+      "additionalProperties": false
+    },
+    "Message": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "content": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ContentBlock"
+          }
+        },
+        "tool_calls": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "conversation_id",
+        "run_id",
+        "role",
+        "seq",
+        "content",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "Event": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "description": "Monotonic conversation sequence encoded as a decimal string; do not convert to a JavaScript Number."
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "schema_version": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "schema_version",
+        "id",
+        "type",
+        "conversation_id",
+        "seq",
+        "occurred_at",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Durable conversation event. SSE event name equals type; SSE id equals id. data is the type-specific payload, not an additional event envelope. Unknown event types may be added compatibly."
+    },
+    "ContentBlock": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "file_ref"
+            },
+            "file_id": {
+              "type": "string",
+              "pattern": "^file_[A-Za-z0-9_-]+$"
+            }
+          },
+          "required": [
+            "type",
+            "file_id"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "Usage": {
+      "type": "object",
+      "properties": {
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "total_tokens"
+      ],
+      "additionalProperties": false
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "status",
+        "retryable"
+      ],
+      "additionalProperties": false
+    },
+    "Problem": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "title",
+        "status",
+        "detail",
+        "code",
+        "request_id",
+        "retryable"
+      ],
+      "additionalProperties": false
+    },
+    "Input": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ContentBlock"
+          }
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "additionalProperties": false
+    },
+    "ConversationPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/AdminConversationView"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "RunPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/AdminRunView"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "MessagePage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Message"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "EventPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Event"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_after_event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more",
+        "next_after_event_id"
+      ],
+      "additionalProperties": false
+    },
+    "Snapshot": {
+      "type": "object",
+      "properties": {
+        "conversation": {
+          "$ref": "#/components/schemas/AdminConversationView"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Message"
+          }
+        },
+        "pending_runs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/AdminRunView"
+          }
+        },
+        "up_to_seq": {
+          "type": "string"
+        },
+        "last_event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation",
+        "messages",
+        "pending_runs",
+        "up_to_seq",
+        "last_event_id"
+      ],
+      "additionalProperties": false
+    },
+    "ArtifactPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/AdminArtifactView"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "Compaction": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "covered_until_seq": {
+          "type": "string"
+        },
+        "first_kept_seq": {
+          "type": "string"
+        },
+        "base_compaction_id": {
+          "type": "string"
+        },
+        "source_config_version": {
+          "type": "string"
+        },
+        "model_attempt_id": {
+          "type": "string"
+        },
+        "strategy_version": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "usage": {
+          "$ref": "#/components/schemas/Usage"
+        },
+        "estimated_input_tokens": {
+          "type": "integer"
+        },
+        "estimated_summary_tokens": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "run_id",
+        "summary",
+        "covered_until_seq",
+        "first_kept_seq",
+        "source_config_version",
+        "model_attempt_id",
+        "strategy_version",
+        "usage",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "Operation": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "target_ref": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "focus": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "initiated_by": {
+          "$ref": "#/components/schemas/Principal"
+        },
+        "error": {
+          "$ref": "#/components/schemas/Error"
+        },
+        "result": {
+          "type": "object",
+          "description": "Committed compaction boundary or redelivery event/delivery IDs; successful maintenance may report no_op=true."
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "agent_id",
+        "binding_id",
+        "run_id",
+        "kind",
+        "target_ref",
+        "status",
+        "initiated_by",
+        "created_at"
+      ],
+      "additionalProperties": false,
+      "description": "Compaction, delivery redelivery, explicit reconciliation or durable resource check/Skill refresh. Check/refresh results require unrestricted tenant_config access, even for direct GET by ID."
+    },
+    "CompactionPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Compaction"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "OperationPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Operation"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "Delivery": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "endpoint_id": {
+          "type": "string"
+        },
+        "target_kind": {
+          "type": "string"
+        },
+        "target_summary": {
+          "type": "string"
+        },
+        "event_id": {
+          "type": "string"
+        },
+        "event_type": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "next_attempt_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "attempts": {
+          "type": "integer"
+        },
+        "consecutive_failures": {
+          "type": "integer"
+        },
+        "next_part": {
+          "type": "integer"
+        },
+        "part_count": {
+          "type": "integer"
+        },
+        "error": {
+          "$ref": "#/components/schemas/Error"
+        },
+        "remote_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "run_id",
+        "binding_id",
+        "agent_id",
+        "target_kind",
+        "target_summary",
+        "event_id",
+        "event_type",
+        "status",
+        "attempts",
+        "consecutive_failures",
+        "next_part",
+        "part_count",
+        "created_at",
+        "updated_at"
+      ],
+      "additionalProperties": false
+    },
+    "DeliveryAttempt": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "delivery_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "remote_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "part": {
+          "type": "integer"
+        },
+        "number": {
+          "type": "integer"
+        },
+        "http_status": {
+          "type": "integer"
+        },
+        "error": {
+          "$ref": "#/components/schemas/Error"
+        }
+      },
+      "required": [
+        "id",
+        "delivery_id",
+        "part",
+        "number",
+        "status",
+        "created_at"
+      ],
+      "additionalProperties": false
+    },
+    "DeliveryPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Delivery"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "DeliveryAttemptPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/DeliveryAttempt"
+          }
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "has_more"
+      ],
+      "additionalProperties": false
+    },
+    "AccessCredential": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_agent_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "app_runtime"
+          ]
+        },
+        "revoked_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "rotated_from": {
+          "type": "string"
+        },
+        "subject_id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "subject_id",
+        "purpose",
+        "allowed_agent_ids",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "AgentDefinitionWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "cli_binding_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "context": {
+          "additionalProperties": false,
+          "properties": {
+            "keep_recent_tokens": {
+              "type": "integer"
+            },
+            "max_compactions": {
+              "type": "integer"
+            },
+            "max_summary_attempts": {
+              "type": "integer"
+            },
+            "safety_tokens": {
+              "type": "integer"
+            },
+            "summary_tokens": {
+              "type": "integer"
+            },
+            "trigger_ratio": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "environment_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "knowledge_source_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
+        },
+        "max_attempts": {
+          "type": "integer"
+        },
+        "max_run_seconds": {
+          "type": "integer"
+        },
+        "max_steps": {
+          "type": "integer"
+        },
+        "mcp_server_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
+        },
+        "process_tool_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
+        },
+        "skill_names": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部，[] 为禁用，列表为指定 Skill。"
+        },
+        "system_prompt": {
+          "type": "string"
+        },
+        "model_ref": {
+          "$ref": "#/components/schemas/ModelRef"
+        },
+        "summary_model_ref": {
+          "$ref": "#/components/schemas/ModelRef"
+        }
+      },
+      "required": [
+        "model_ref"
+      ],
+      "type": "object"
+    },
+    "AgentDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "cli_binding_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "context": {
+          "additionalProperties": false,
+          "properties": {
+            "keep_recent_tokens": {
+              "type": "integer"
+            },
+            "max_compactions": {
+              "type": "integer"
+            },
+            "max_summary_attempts": {
+              "type": "integer"
+            },
+            "safety_tokens": {
+              "type": "integer"
+            },
+            "summary_tokens": {
+              "type": "integer"
+            },
+            "trigger_ratio": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "environment_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "knowledge_source_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
+        },
+        "max_attempts": {
+          "type": "integer"
+        },
+        "max_run_seconds": {
+          "type": "integer"
+        },
+        "max_steps": {
+          "type": "integer"
+        },
+        "mcp_server_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
+        },
+        "process_tool_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
+        },
+        "skill_names": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部，[] 为禁用，列表为指定 Skill。"
+        },
+        "system_prompt": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "model_ref": {
+          "$ref": "#/components/schemas/ModelRef"
+        },
+        "summary_model_ref": {
+          "$ref": "#/components/schemas/ModelRef"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "CLIBindingWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env_refs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "environment_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "mounts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "environment_id",
+        "command"
+      ],
+      "type": "object"
+    },
+    "CLIBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "env_refs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "environment_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "mounts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "ChannelBindingWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "allowed_agent_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "allowed_output_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "default_output_id": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "feishu": {
+          "additionalProperties": false,
+          "properties": {
+            "api_base": {
+              "type": "string"
+            },
+            "app_id": {
+              "type": "string"
+            },
+            "app_secret_env": {
+              "type": "string"
+            },
+            "bot_open_id": {
+              "type": "string"
+            },
+            "default_chat_id": {
+              "type": "string"
+            },
+            "encrypt_key_env": {
+              "type": "string"
+            },
+            "group_policy": {
+              "type": "string"
+            },
+            "tenant_key": {
+              "type": "string"
+            },
+            "verification_token_env": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "app_id",
+            "app_secret_env",
+            "verification_token_env"
+          ],
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "webhook": {
+          "additionalProperties": false,
+          "properties": {
+            "keys": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "keys"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "kind",
+        "agent_id"
+      ],
+      "type": "object"
+    },
+    "ChannelBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "allowed_agent_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "allowed_output_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "default_output_id": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "feishu": {
+          "additionalProperties": false,
+          "properties": {
+            "api_base": {
+              "type": "string"
+            },
+            "app_id": {
+              "type": "string"
+            },
+            "app_secret_env": {
+              "type": "string"
+            },
+            "bot_open_id": {
+              "type": "string"
+            },
+            "default_chat_id": {
+              "type": "string"
+            },
+            "encrypt_key_env": {
+              "type": "string"
+            },
+            "group_policy": {
+              "type": "string"
+            },
+            "tenant_key": {
+              "type": "string"
+            },
+            "verification_token_env": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "app_id",
+            "app_secret_env",
+            "verification_token_env"
+          ],
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "webhook": {
+          "additionalProperties": false,
+          "properties": {
+            "keys": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "keys"
+          ],
+          "type": "object"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "EnvironmentWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "cli_env_refs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "cli_mounts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "cpu_millis": {
+          "type": "integer"
+        },
+        "gid": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "memory_mib": {
+          "type": "integer"
+        },
+        "network": {
+          "type": "string"
+        },
+        "pids": {
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "uid": {
+          "type": "integer"
+        },
+        "driver": {
+          "type": "string",
+          "enum": [
+            "docker",
+            "local"
+          ],
+          "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+        }
+      },
+      "type": "object"
+    },
+    "Environment": {
+      "additionalProperties": false,
+      "properties": {
+        "cli_env_refs": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "cli_mounts": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "cpu_millis": {
+          "type": "integer"
+        },
+        "gid": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "memory_mib": {
+          "type": "integer"
+        },
+        "network": {
+          "type": "string"
+        },
+        "pids": {
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "uid": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "driver": {
+          "type": "string",
+          "enum": [
+            "docker",
+            "local"
+          ],
+          "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "KnowledgeSourceWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "source_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "top_k": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "endpoint",
+        "source_ids"
+      ],
+      "type": "object"
+    },
+    "KnowledgeSource": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "source_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "top_k": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "MCPServerWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_tools": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部，[] 为禁用，列表为允许工具。"
+        },
+        "bearer_token_env": {
+          "type": "string"
+        },
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "execution": {
+          "additionalProperties": false,
+          "properties": {
+            "cli_env_refs": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "cli_mounts": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "cpu_millis": {
+              "type": "integer"
+            },
+            "gid": {
+              "type": "integer"
+            },
+            "image": {
+              "type": "string"
+            },
+            "memory_mib": {
+              "type": "integer"
+            },
+            "network": {
+              "type": "string"
+            },
+            "pids": {
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "type": "integer"
+            },
+            "uid": {
+              "type": "integer"
+            },
+            "driver": {
+              "type": "string",
+              "enum": [
+                "docker",
+                "local"
+              ],
+              "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+            }
+          },
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "prompt_names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "resource_uris": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "transport": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "transport",
+        "allowed_tools"
+      ],
+      "type": "object"
+    },
+    "MCPServer": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_tools": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "省略/null 为全部，[] 为禁用，列表为允许工具。"
+        },
+        "bearer_token_env": {
+          "type": "string"
+        },
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "execution": {
+          "additionalProperties": false,
+          "properties": {
+            "cli_env_refs": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "cli_mounts": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "cpu_millis": {
+              "type": "integer"
+            },
+            "gid": {
+              "type": "integer"
+            },
+            "image": {
+              "type": "string"
+            },
+            "memory_mib": {
+              "type": "integer"
+            },
+            "network": {
+              "type": "string"
+            },
+            "pids": {
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "type": "integer"
+            },
+            "uid": {
+              "type": "integer"
+            },
+            "driver": {
+              "type": "string",
+              "enum": [
+                "docker",
+                "local"
+              ],
+              "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+            }
+          },
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "prompt_names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "resource_uris": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "transport": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "ModelProfileWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env": {
+          "type": "string"
+        },
+        "context_window": {
+          "type": "integer"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_output_tokens": {
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "credential_ref": {
+          "$ref": "#/components/schemas/CredentialRef"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint",
+        "model_id"
+      ],
+      "type": "object",
+      "anyOf": [
+        {
+          "required": [
+            "credential_ref"
+          ]
+        },
+        {
+          "required": [
+            "api_key_env"
+          ]
+        }
+      ]
+    },
+    "ModelProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env": {
+          "type": "string"
+        },
+        "context_window": {
+          "type": "integer"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_output_tokens": {
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "credential_ref": {
+          "$ref": "#/components/schemas/CredentialRef"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "ProcessToolWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "type": "string"
+        },
+        "environment_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "input_schema": {},
+        "name": {
+          "type": "string"
+        },
+        "output_schema": {}
+      },
+      "required": [
+        "name",
+        "description",
+        "input_schema",
+        "command",
+        "environment_id"
+      ],
+      "type": "object",
+      "description": "Pinned container argv with object JSON stdin and one JSON stdout value (max 64 KiB), local schema references only. Execution/secret policy comes from same-tenant environment_id."
+    },
+    "ProcessTool": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "type": "string"
+        },
+        "environment_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "input_schema": {},
+        "name": {
+          "type": "string"
+        },
+        "output_schema": {},
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "SkillWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "override": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string",
+          "description": "Relative existing path inside data_root/tenant-resources/SHA256(tenant_id); symlinks and host paths are rejected."
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "Skill": {
+      "additionalProperties": false,
+      "properties": {
+        "alias": {
+          "type": "string"
+        },
+        "override": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "managed"
+          ]
+        },
+        "content_version": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "WebhookEndpointWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_attempts": {
+          "type": "integer"
+        },
+        "signing_key_env": {
+          "type": "string"
+        },
+        "signing_key_id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "signing_key_id",
+        "signing_key_env"
+      ],
+      "type": "object"
+    },
+    "WebhookEndpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_attempts": {
+          "type": "integer"
+        },
+        "signing_key_env": {
+          "type": "string"
+        },
+        "signing_key_id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "revision_id",
+        "version",
+        "retired"
+      ],
+      "type": "object"
+    },
+    "TenantWrite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "default_model_profile_id": {
+          "type": "string"
+        },
+        "default_max_steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "default_max_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "default_max_run_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400
+        },
+        "default_context": {
+          "additionalProperties": false,
+          "properties": {
+            "keep_recent_tokens": {
+              "type": "integer"
+            },
+            "max_compactions": {
+              "type": "integer"
+            },
+            "max_summary_attempts": {
+              "type": "integer"
+            },
+            "safety_tokens": {
+              "type": "integer"
+            },
+            "summary_tokens": {
+              "type": "integer"
+            },
+            "trigger_ratio": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "limits": {
+          "$ref": "#/components/schemas/RuntimeLimits"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Tenant": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "default_model_profile_id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "default_max_steps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "default_max_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "default_max_run_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400
+        },
+        "default_context": {
+          "additionalProperties": false,
+          "properties": {
+            "keep_recent_tokens": {
+              "type": "integer"
+            },
+            "max_compactions": {
+              "type": "integer"
+            },
+            "max_summary_attempts": {
+              "type": "integer"
+            },
+            "safety_tokens": {
+              "type": "integer"
+            },
+            "summary_tokens": {
+              "type": "integer"
+            },
+            "trigger_ratio": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "limits": {
+          "$ref": "#/components/schemas/RuntimeLimits"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SecretWrite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "model",
+            "cli",
+            "mcp",
+            "retrieval",
+            "channel",
+            "webhook"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "writeOnly": true
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "purpose",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "Secret": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "model",
+            "cli",
+            "mcp",
+            "retrieval",
+            "channel",
+            "webhook"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "mask": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "IssuedAccessKey": {
+      "type": "object",
+      "properties": {
+        "credential": {
+          "$ref": "#/components/schemas/AccessCredential"
+        },
+        "key": {
+          "type": "string",
+          "description": "Only issuance/rotation and their authenticated idempotent replay return plaintext; response is encrypted at rest."
+        }
+      },
+      "required": [
+        "credential",
+        "key"
+      ]
+    },
+    "ModelAttemptView": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_number": {
+          "type": "integer"
+        },
+        "context_boundary": {
+          "additionalProperties": false,
+          "properties": {
+            "base_compaction_id": {
+              "type": "string"
+            },
+            "first_message_seq": {
+              "type": "string"
+            },
+            "last_message_seq": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "finished_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "message_count": {
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "model_profile_id": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "secret_version_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "tool_count": {
+          "type": "integer"
+        },
+        "usage": {
+          "additionalProperties": false,
+          "properties": {
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "run_id",
+        "attempt_number",
+        "status",
+        "purpose",
+        "model_profile_id",
+        "model_id",
+        "message_count",
+        "tool_count",
+        "usage",
+        "secret_version_ids",
+        "started_at"
+      ],
+      "type": "object"
+    },
+    "ToolInvocationView": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_history_limited": {
+          "type": "boolean"
+        },
+        "attempt_id": {
+          "type": "string"
+        },
+        "confirmation": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "execution_attempt_id": {
+          "type": "string"
+        },
+        "execution_attempts": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "authorization_resolution_id": {
+                "type": "string"
+              },
+              "confirmation": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "invocation_id": {
+                "type": "string"
+              },
+              "result": {
+                "additionalProperties": false,
+                "properties": {
+                  "artifact_refs": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "canceled": {
+                    "type": "boolean"
+                  },
+                  "error_code": {
+                    "type": "string"
+                  },
+                  "exit_code": {
+                    "type": "integer"
+                  },
+                  "timed_out": {
+                    "type": "boolean"
+                  },
+                  "total_bytes": {
+                    "type": "integer"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "exit_code",
+                  "canceled",
+                  "timed_out",
+                  "truncated",
+                  "total_bytes",
+                  "artifact_refs"
+                ],
+                "type": "object"
+              },
+              "run_id": {
+                "type": "string"
+              },
+              "start_authorized": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "invocation_id",
+              "run_id",
+              "state",
+              "confirmation",
+              "start_authorized",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "result": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_refs": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "canceled": {
+              "type": "boolean"
+            },
+            "error_code": {
+              "type": "string"
+            },
+            "exit_code": {
+              "type": "integer"
+            },
+            "timed_out": {
+              "type": "boolean"
+            },
+            "total_bytes": {
+              "type": "integer"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "exit_code",
+            "canceled",
+            "timed_out",
+            "truncated",
+            "total_bytes",
+            "artifact_refs"
+          ],
+          "type": "object"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "start_authorized": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "tool_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "execution_attempt_id",
+        "id",
+        "tenant_id",
+        "run_id",
+        "conversation_id",
+        "attempt_id",
+        "tool_call_id",
+        "tool_name",
+        "state",
+        "confirmation",
+        "start_authorized",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "ToolLogPage": {
+      "additionalProperties": false,
+      "properties": {
+        "has_more": {
+          "type": "boolean"
+        },
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "execution_attempt_id": {
+                "type": "string"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "result": {
+                "additionalProperties": false,
+                "properties": {
+                  "artifact_refs": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "canceled": {
+                    "type": "boolean"
+                  },
+                  "error_code": {
+                    "type": "string"
+                  },
+                  "exit_code": {
+                    "type": "integer"
+                  },
+                  "timed_out": {
+                    "type": "boolean"
+                  },
+                  "total_bytes": {
+                    "type": "integer"
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "exit_code",
+                  "canceled",
+                  "timed_out",
+                  "truncated",
+                  "total_bytes",
+                  "artifact_refs"
+                ],
+                "type": "object"
+              },
+              "timestamp": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "offset",
+              "timestamp",
+              "type"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "next_offset": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "items",
+        "next_offset",
+        "has_more"
+      ],
+      "type": "object"
+    },
+    "Workspace": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "config_revision": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "storage": {
+          "additionalProperties": false,
+          "properties": {
+            "file_count": {
+              "type": "integer"
+            },
+            "logical_bytes": {
+              "type": "integer"
+            },
+            "partial": {
+              "type": "boolean"
+            },
+            "state": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "file_count",
+            "logical_bytes",
+            "partial"
+          ],
+          "type": "object"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "agent_id",
+        "binding_id",
+        "config_revision",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "Schedule": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "conversation_policy": {
+          "additionalProperties": false,
+          "properties": {
+            "conversation_id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "independent",
+                "existing"
+              ],
+              "default": "independent"
+            }
+          },
+          "type": "object"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "delivery_endpoint_id": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "initiated_by": {
+          "additionalProperties": false,
+          "properties": {
+            "subject_id": {
+              "type": "string"
+            },
+            "subject_type": {
+              "type": "string"
+            },
+            "tenant_id": {
+              "type": "string"
+            },
+            "user_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "subject_type",
+            "subject_id"
+          ],
+          "type": "object"
+        },
+        "input_template": {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "file_id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "type": "object"
+        },
+        "last_firing_id": {
+          "type": "string"
+        },
+        "metadata": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "misfire_policy": {
+          "type": "string",
+          "enum": [
+            "coalesce",
+            "skip"
+          ],
+          "default": "coalesce"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_run_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "overlap_policy": {
+          "type": "string",
+          "enum": [
+            "skip"
+          ],
+          "default": "skip"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string",
+          "default": "Asia/Shanghai"
+        },
+        "trigger": {
+          "additionalProperties": false,
+          "properties": {
+            "expression": {
+              "type": "string"
+            },
+            "interval_seconds": {
+              "type": "integer"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "cron",
+                "interval"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object",
+          "oneOf": [
+            {
+              "properties": {
+                "type": {
+                  "const": "cron"
+                }
+              },
+              "required": [
+                "expression"
+              ]
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "interval"
+                }
+              },
+              "required": [
+                "interval_seconds"
+              ]
+            }
+          ]
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "trigger",
+        "binding_id",
+        "input_template",
+        "enabled",
+        "tenant_id",
+        "version",
+        "generation",
+        "retired",
+        "next_run_at",
+        "initiated_by",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ScheduleDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "conversation_policy": {
+          "additionalProperties": false,
+          "properties": {
+            "conversation_id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "independent",
+                "existing"
+              ],
+              "default": "independent"
+            }
+          },
+          "type": "object"
+        },
+        "delivery_endpoint_id": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "id": {
+          "type": "string"
+        },
+        "input_template": {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "file_id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "type": "object"
+        },
+        "metadata": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "misfire_policy": {
+          "type": "string",
+          "enum": [
+            "coalesce",
+            "skip"
+          ],
+          "default": "coalesce"
+        },
+        "name": {
+          "type": "string"
+        },
+        "overlap_policy": {
+          "type": "string",
+          "enum": [
+            "skip"
+          ],
+          "default": "skip"
+        },
+        "timezone": {
+          "type": "string",
+          "default": "Asia/Shanghai"
+        },
+        "trigger": {
+          "additionalProperties": false,
+          "properties": {
+            "expression": {
+              "type": "string"
+            },
+            "interval_seconds": {
+              "type": "integer"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "cron",
+                "interval"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object",
+          "oneOf": [
+            {
+              "properties": {
+                "type": {
+                  "const": "cron"
+                }
+              },
+              "required": [
+                "expression"
+              ]
+            },
+            {
+              "properties": {
+                "type": {
+                  "const": "interval"
+                }
+              },
+              "required": [
+                "interval_seconds"
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "trigger",
+        "binding_id",
+        "input_template"
+      ],
+      "type": "object"
+    },
+    "ScheduleFiring": {
+      "additionalProperties": false,
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "error": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "stage": {
+              "type": "string"
+            },
+            "status": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "status",
+            "retryable"
+          ],
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "initiated_by": {
+          "additionalProperties": false,
+          "properties": {
+            "subject_id": {
+              "type": "string"
+            },
+            "subject_type": {
+              "type": "string"
+            },
+            "tenant_id": {
+              "type": "string"
+            },
+            "user_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "subject_type",
+            "subject_id"
+          ],
+          "type": "object"
+        },
+        "misfire": {
+          "type": "boolean"
+        },
+        "occurred_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "schedule_id": {
+          "type": "string"
+        },
+        "schedule_version": {
+          "type": "integer"
+        },
+        "scheduled_for": {
+          "format": "date-time",
+          "type": "string",
+          "description": "Only regular firings reserve this UTC occurrence. Manual firings do not consume a regular point."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "submitted",
+            "skipped",
+            "failed"
+          ]
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "trigger_type": {
+          "type": "string",
+          "enum": [
+            "scheduled",
+            "manual"
+          ]
+        }
+      },
+      "required": [
+        "initiated_by",
+        "id",
+        "tenant_id",
+        "schedule_id",
+        "schedule_version",
+        "trigger_type",
+        "occurred_at",
+        "status",
+        "misfire"
+      ],
+      "type": "object"
+    },
+    "ResolutionCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "confirm_result",
+            "terminate",
+            "authorize_retry"
+          ]
+        },
+        "invocation_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "result": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_refs": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "canceled": {
+              "type": "boolean"
+            },
+            "data": {},
+            "error": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "retryable": {
+                  "type": "boolean"
+                },
+                "stage": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "code",
+                "message",
+                "status",
+                "retryable"
+              ],
+              "type": "object"
+            },
+            "exit_code": {
+              "type": "integer"
+            },
+            "sources": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "document_id": {
+                    "type": "string"
+                  },
+                  "source_id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "stderr": {
+              "type": "string"
+            },
+            "stdout": {
+              "type": "string"
+            },
+            "timed_out": {
+              "type": "boolean"
+            },
+            "total_bytes": {
+              "type": "integer"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "stdout",
+            "stderr",
+            "exit_code",
+            "timed_out",
+            "canceled",
+            "truncated",
+            "total_bytes"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "action",
+        "invocation_id",
+        "reason"
+      ],
+      "type": "object",
+      "description": "Reconcile the earliest uncertain invocation. Confirm supplies a bounded observed result. Terminate preserves unknown external outcomes. Authorize retry grants one fresh execution attempt under the same model tool-call identity; it can duplicate an external effect and does not reset budgets.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "confirm_result"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "result"
+            ]
+          }
+        }
+      ]
+    },
+    "Resolution": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "execution_attempt_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "initiated_by": {
+          "additionalProperties": false,
+          "properties": {
+            "subject_id": {
+              "type": "string"
+            },
+            "subject_type": {
+              "type": "string"
+            },
+            "tenant_id": {
+              "type": "string"
+            },
+            "user_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "subject_type",
+            "subject_id"
+          ],
+          "type": "object"
+        },
+        "invocation_id": {
+          "type": "string"
+        },
+        "new_execution_attempt_id": {
+          "type": "string"
+        },
+        "operation_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "result": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_refs": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "canceled": {
+              "type": "boolean"
+            },
+            "error_code": {
+              "type": "string"
+            },
+            "exit_code": {
+              "type": "integer"
+            },
+            "timed_out": {
+              "type": "boolean"
+            },
+            "total_bytes": {
+              "type": "integer"
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "exit_code",
+            "canceled",
+            "timed_out",
+            "truncated",
+            "total_bytes",
+            "artifact_refs"
+          ],
+          "type": "object"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "run_status": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "run_id",
+        "invocation_id",
+        "execution_attempt_id",
+        "action",
+        "reason",
+        "initiated_by",
+        "operation_id",
+        "run_status",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "CheckCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "probe": {
+          "type": "string",
+          "enum": [
+            "tool_call"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 8192
+        }
+      },
+      "type": "object"
+    },
+    "RuntimeLimits": {
+      "additionalProperties": false,
+      "properties": {
+        "max_active_checks": {
+          "type": "integer"
+        },
+        "max_active_runs": {
+          "type": "integer"
+        },
+        "max_check_jobs": {
+          "type": "integer"
+        },
+        "max_environment_cpu_millis": {
+          "type": "integer"
+        },
+        "max_environment_memory_mib": {
+          "type": "integer"
+        },
+        "max_environment_pids": {
+          "type": "integer"
+        },
+        "max_environment_seconds": {
+          "type": "integer"
+        },
+        "max_queued_runs": {
+          "type": "integer"
+        },
+        "max_ready_files": {
+          "type": "integer"
+        },
+        "max_schedules": {
+          "type": "integer"
+        },
+        "min_interval_seconds": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ToolDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parameters": {},
+        "route": {
+          "additionalProperties": false,
+          "properties": {
+            "adapter": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "server_id": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapter",
+            "server_id",
+            "name",
+            "kind",
+            "version"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "AssistantDelta": {
+      "type": "object",
+      "description": "Best-effort transient text, without a durable SSE id. Deduplicate by message_id + attempt_id + delta_index. A new attempt replaces previous attempt text; gaps require final committed message/snapshot reconciliation.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "assistant.delta"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "attempt_id": {
+          "type": "string"
+        },
+        "message_id": {
+          "type": "string"
+        },
+        "delta_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "conversation_id",
+        "run_id",
+        "attempt_id",
+        "message_id",
+        "delta_index"
+      ],
+      "additionalProperties": false
+    },
+    "StreamReady": {
+      "type": "object",
+      "description": "Connection opened; after_event_id echoes the starting durable replay boundary. This control does not advance a consumer checkpoint.",
+      "properties": {
+        "conversation_id": {
+          "type": "string"
+        },
+        "after_event_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "conversation_id",
+        "after_event_id"
+      ],
+      "additionalProperties": false
+    },
+    "StreamError": {
+      "type": "object",
+      "description": "Connection-level recovery signal after SSE headers were sent. It does not mean the Run failed; reconnect with the last durable cursor.",
+      "properties": {
+        "code": {
+          "type": "string",
+          "const": "RECONNECT_REQUIRED"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false
+    },
+    "ModelRef": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "enum": [
+            "platform",
+            "project"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "scope",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "CredentialRef": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "enum": [
+            "platform",
+            "project"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "scope",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "ResourceAccess": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "user",
+            "application",
+            "channel",
+            "schedule",
+            "admin"
+          ]
+        },
+        "owner": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "business",
+            "debug"
+          ]
+        }
+      },
+      "required": [
+        "mode",
+        "owner",
+        "purpose"
+      ],
+      "additionalProperties": false
+    },
+    "AccessKeyCreate": {
+      "type": "object",
+      "properties": {
+        "subject_id": {
+          "type": "string"
+        },
+        "purpose": {
+          "enum": [
+            "app_runtime"
+          ]
+        },
+        "allowed_agent_ids": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "subject_id"
+      ]
+    },
+    "AccessKeyRotation": {
+      "type": "object",
+      "properties": {
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "grace_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400
+        }
+      },
+      "additionalProperties": false
+    },
+    "SecretUpdate": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "model",
+            "cli",
+            "mcp",
+            "retrieval",
+            "channel",
+            "webhook"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "writeOnly": true
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlatformSecretWrite": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "const": "model"
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "writeOnly": true
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "purpose",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "PlatformSecretUpdate": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "const": "model"
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "writeOnly": true
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlatformModelProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env": {
+          "type": "string"
+        },
+        "context_window": {
+          "type": "integer"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_output_tokens": {
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "credential_ref": {
+          "$ref": "#/components/schemas/CredentialRef"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "scope": {
+          "const": "platform"
+        }
+      },
+      "required": [
+        "id",
+        "revision_id",
+        "version",
+        "retired",
+        "scope"
+      ],
+      "type": "object"
+    },
+    "PlatformSecret": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "model",
+            "cli",
+            "mcp",
+            "retrieval",
+            "channel",
+            "webhook"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "mask": {
+          "type": "string"
+        },
+        "scope": {
+          "const": "platform"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "scope"
+      ]
+    },
+    "PlatformModelProfileWrite": {
+      "additionalProperties": false,
+      "properties": {
+        "context_window": {
+          "type": "integer"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_output_tokens": {
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "credential_ref": {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "const": "platform"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "scope",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint",
+        "model_id",
+        "credential_ref"
+      ],
+      "type": "object"
+    },
+    "AvailableModel": {
+      "additionalProperties": false,
+      "properties": {
+        "api_key_env": {
+          "type": "string"
+        },
+        "context_window": {
+          "type": "integer"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "max_output_tokens": {
+          "type": "integer"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "revision_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "credential_ref": {
+          "$ref": "#/components/schemas/CredentialRef"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "project",
+            "platform"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "scope",
+        "version",
+        "revision_id"
+      ],
+      "type": "object"
+    },
+    "AdminInfo": {
+      "type": "object",
+      "properties": {
+        "api_version": {
+          "type": "string"
+        },
+        "domain": {
+          "const": "admin"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled_execution_drivers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "api_version",
+        "domain",
+        "features",
+        "enabled_execution_drivers"
+      ],
+      "additionalProperties": false
+    },
+    "CreateDebugConversation": {
+      "type": "object",
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "agent_id"
+      ],
+      "additionalProperties": false
+    },
+    "CreateDebugRun": {
+      "type": "object",
+      "properties": {
+        "source_request_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "input": {
+          "$ref": "#/components/schemas/Input"
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "source_request_id",
+        "input"
+      ],
+      "additionalProperties": false
+    },
+    "AdminConversationView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "external_context_key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "blocked": {
+          "type": "boolean"
+        },
+        "created_by": {
+          "$ref": "#/components/schemas/Principal"
+        },
+        "metadata": {
+          "type": "object"
+        },
+        "access": {
+          "$ref": "#/components/schemas/ResourceAccess"
+        },
+        "purpose": {
+          "enum": [
+            "debug",
+            "business"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "binding_id",
+        "agent_id",
+        "status",
+        "seq",
+        "created_by",
+        "created_at",
+        "updated_at",
+        "blocked"
+      ],
+      "additionalProperties": false
+    },
+    "AdminRunView": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "artifact_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "attempt_count": {
+          "type": "integer"
+        },
+        "attention_since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "cancel_requested": {
+          "type": "boolean"
+        },
+        "compaction_count": {
+          "type": "integer"
+        },
+        "config_revision": {
+          "type": "string"
+        },
+        "context_overflow_recoveries": {
+          "type": "integer"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "error": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "stage": {
+              "type": "string"
+            },
+            "status": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "code",
+            "message",
+            "status",
+            "retryable"
+          ],
+          "type": "object"
+        },
+        "final_message_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "finished_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "initiated_by": {
+          "additionalProperties": false,
+          "properties": {
+            "subject_id": {
+              "type": "string"
+            },
+            "subject_type": {
+              "type": "string"
+            },
+            "tenant_id": {
+              "type": "string"
+            },
+            "user_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "subject_type",
+            "subject_id"
+          ],
+          "type": "object"
+        },
+        "input": {
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "file_id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "content"
+          ],
+          "type": "object"
+        },
+        "metadata": {
+          "additionalProperties": {},
+          "type": "object"
+        },
+        "model_step_count": {
+          "type": "integer"
+        },
+        "paused_milliseconds": {
+          "type": "integer"
+        },
+        "source_request_id": {
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "step_attempt_count": {
+          "type": "integer"
+        },
+        "summary_attempt_count": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "trigger_type": {
+          "type": "string"
+        },
+        "usage": {
+          "additionalProperties": false,
+          "properties": {
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            },
+            "total_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "input_tokens",
+            "output_tokens",
+            "total_tokens"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "compaction_count",
+        "summary_attempt_count",
+        "context_overflow_recoveries",
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "binding_id",
+        "agent_id",
+        "status",
+        "trigger_type",
+        "source_request_id",
+        "config_revision",
+        "initiated_by",
+        "input",
+        "created_at",
+        "model_step_count",
+        "step_attempt_count",
+        "attempt_count",
+        "cancel_requested",
+        "final_message_ids",
+        "artifact_ids",
+        "usage"
+      ],
+      "type": "object"
+    },
+    "AdminArtifactView": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "execution_attempt_id": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "invocation_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "media_type": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "tenant_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "conversation_id",
+        "run_id",
+        "invocation_id",
+        "agent_id",
+        "binding_id",
+        "filename",
+        "media_type",
+        "size",
+        "sha256",
+        "kind",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "AdminInputFileView": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "expires_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "media_type": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "uploading",
+            "ready",
+            "deleted"
+          ]
+        },
+        "tenant_id": {
+          "type": "string"
+        },
+        "uploaded_by": {
+          "additionalProperties": false,
+          "properties": {
+            "subject_id": {
+              "type": "string"
+            },
+            "subject_type": {
+              "type": "string"
+            },
+            "tenant_id": {
+              "type": "string"
+            },
+            "user_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "tenant_id",
+            "subject_type",
+            "subject_id"
+          ],
+          "type": "object"
+        },
+        "access": {
+          "$ref": "#/components/schemas/ResourceAccess"
+        },
+        "conversation_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant_id",
+        "filename",
+        "media_type",
+        "size",
+        "sha256",
+        "state",
+        "uploaded_by",
+        "created_at"
+      ],
+      "type": "object"
+    }
+  }
+}

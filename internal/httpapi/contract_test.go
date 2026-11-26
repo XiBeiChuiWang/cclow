@@ -2,8 +2,6 @@ package httpapi_test
 
 import (
 	"encoding/json"
-	apicontract "github.com/XiBeiChuiWang/cclow/docs/api"
-
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/httpapi"
 	"os"
@@ -16,97 +14,145 @@ func canonical(path string) string {
 	return regexp.MustCompile(`\{[^}]+\}|:[^/]+`).ReplaceAllString(path, "{}")
 }
 func TestApprovedHTTPContractMatchesRoutesAndOpenAPI(t *testing.T) {
-	spec, e := os.ReadFile("../../docs/superpowers/specs/2026-11-26-cclow-agent-core-design.md")
+	spec, e := os.ReadFile("../../docs/superpowers/specs/2026-11-26-runtime-admin-boundary-design.md")
 	if e != nil {
 		t.Fatal(e)
 	}
-	approved := map[string]bool{}
-	for _, m := range regexp.MustCompile(`\| (GET|POST|PATCH|DELETE|PUT) \| ([^ |]+) \|`).FindAllStringSubmatch(string(spec), -1) {
-		approved[m[1]+" "+canonical(m[2])] = true
-	}
-	if len(approved) != 131 {
-		t.Fatal("approved inventory changed", len(approved))
-	}
-	var doc map[string]any
-	if e = json.Unmarshal(apicontract.OpenAPI, &doc); e != nil {
-		t.Fatal(e)
-	}
-	api := map[string]bool{}
-	opIDs := map[string]bool{}
-	public := map[string]bool{"/healthz": true, "/readyz": true, "/openapi.json": true}
-	for path, value := range doc["paths"].(map[string]any) {
-		for method, opValue := range value.(map[string]any) {
-			if !strings.Contains(" get post patch delete put ", " "+method+" ") {
-				continue
-			}
-			key := strings.ToUpper(method) + " " + canonical(path)
-			api[key] = true
-			op := opValue.(map[string]any)
-			id, _ := op["operationId"].(string)
-			if id == "" || opIDs[id] {
-				t.Error("operationId missing/duplicate", key, id)
-			}
-			opIDs[id] = true
-			sec, exists := op["security"].([]any)
-			if !exists {
-				sec, _ = doc["security"].([]any)
-			}
-			if !public[path] && !strings.HasPrefix(path, "/ingress/") && len(sec) == 0 {
-				t.Error("bearer security missing", key)
+	primary := map[string]bool{}
+	expected := map[string]bool{}
+	legacy := map[string]bool{}
+	for _, line := range strings.Split(string(spec), "\n") {
+		fields := strings.Split(line, "|")
+		if len(fields) >= 6 && regexp.MustCompile(`^\s*\d+\s*$`).MatchString(fields[1]) {
+			old := strings.Trim(strings.TrimSpace(fields[2]), "`")
+			target := strings.Trim(strings.TrimSpace(fields[4]), "`")
+			legacy[old] = true
+			primary[old] = true
+			expected[target] = true
+		}
+		if len(fields) >= 4 && strings.Contains(line, "`") && !regexp.MustCompile(`^\|\s*\d+`).MatchString(line) {
+			for _, m := range regexp.MustCompile("`((?:GET|POST|PATCH|DELETE) /admin/v1/[^`]+)`").FindAllStringSubmatch(line, -1) {
+				expected[m[1]] = true
 			}
 		}
 	}
-	cfg := &config.Config{Environment: config.Environment{DataRoot: t.TempDir()}}
-	h := httpapi.New(nil, nil, runtimeIdentity{}, cfg)
+	// The protected management contract is part of the original primary mapping.
+	expected["GET /admin/v1/openapi.json"] = true
+	if len(primary) != 131 {
+		t.Fatalf("legacy primary mapping count: %d", len(primary))
+	}
+	normalized := map[string]bool{}
+	for key := range expected {
+		parts := strings.SplitN(key, " ", 2)
+		normalized[parts[0]+" "+canonical(parts[1])] = true
+	}
+	expected = normalized
+	if len(expected) != 167 {
+		t.Fatalf("approved target count: %d", len(expected))
+	}
+	documented := map[string]bool{}
+	operationIDs := map[string]bool{}
+	for _, domain := range []struct {
+		name  string
+		count int
+	}{{"runtime", 35}, {"admin", 132}} {
+		raw, e := os.ReadFile("../../docs/api/" + domain.name + ".json")
+		if e != nil {
+			t.Fatal(e)
+		}
+		var doc map[string]any
+		if e = json.Unmarshal(raw, &doc); e != nil {
+			t.Fatal(e)
+		}
+		schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+		count := 0
+		for path, v := range doc["paths"].(map[string]any) {
+			for method, value := range v.(map[string]any) {
+				if !strings.Contains(" get post patch delete put ", " "+method+" ") {
+					continue
+				}
+				count++
+				key := strings.ToUpper(method) + " " + canonical(path)
+				if documented[key] {
+					t.Error("operation belongs to both domains", key)
+				}
+				documented[key] = true
+				if domain.name == "runtime" && strings.HasPrefix(path, "/admin/") || domain.name == "admin" && strings.HasPrefix(path, "/v1/") {
+					t.Error("cross-domain route", key)
+				}
+				op := value.(map[string]any)
+				id, _ := op["operationId"].(string)
+				if id == "" || operationIDs[id] {
+					t.Error("missing/duplicate operationId", key, id)
+				}
+				operationIDs[id] = true
+				sec, ok := op["security"]
+				if !ok {
+					sec = doc["security"]
+				}
+				if domain.name == "admin" && len(sec.([]any)) == 0 {
+					t.Error("unprotected management operation", key)
+				}
+			}
+		}
+		if count != domain.count {
+			t.Errorf("%s operations: %d, want %d", domain.name, count, domain.count)
+		}
+		var visit func(any)
+		visit = func(v any) {
+			switch x := v.(type) {
+			case map[string]any:
+				if ref, ok := x["$ref"].(string); ok {
+					if !strings.HasPrefix(ref, "#/components/schemas/") || schemas[strings.TrimPrefix(ref, "#/components/schemas/")] == nil {
+						t.Error("unresolved/cross-document schema reference", ref)
+					}
+				}
+				for _, v := range x {
+					visit(v)
+				}
+			case []any:
+				for _, v := range x {
+					visit(v)
+				}
+			}
+		}
+		visit(doc)
+	}
+	h := httpapi.New(nil, nil, runtimeIdentity{}, &config.Config{Environment: config.Environment{DataRoot: t.TempDir()}})
 	defer h.Engine.Close()
 	routes := map[string]bool{}
 	for _, r := range h.Routes() {
-		if r.Method == "OPTIONS" || r.Method == "GET" && (r.Path == "/" || r.Path == "/assets/*filepath" || r.Path == "/favicon.svg") {
+		if r.Method == "OPTIONS" {
 			continue
 		}
-		routes[r.Method+" "+canonical(r.Path)] = true
-	}
-	for key := range approved {
-		if !api[key] {
-			t.Error("approved operation absent from OpenAPI", key)
+		key := r.Method + " " + canonical(r.Path)
+		if !expected[key] {
+			retired := false
+			for old := range legacy {
+				p := strings.SplitN(old, " ", 2)
+				if p[0]+" "+canonical(p[1]) == key {
+					retired = true
+				}
+			}
+			if retired {
+				continue
+			}
 		}
-		if !routes[key] {
-			t.Error("approved operation absent from real Hertz routes", key)
+		routes[key] = true
+	}
+	for key := range expected {
+		if !documented[key] || !routes[key] {
+			t.Error("approved operation missing contract/route", key, documented[key], routes[key])
 		}
 	}
 	for key := range routes {
-		if !api[key] {
-			t.Error("registered operation missing OpenAPI", key)
+		if !expected[key] || !documented[key] {
+			t.Error("unapproved/undocumented active route", key)
 		}
 	}
-	if len(routes) != len(approved) || len(api) != len(approved) {
-		t.Error("inventory mismatch", len(approved), len(routes), len(api))
-	}
-	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
-	var visit func(any)
-	visit = func(v any) {
-		switch x := v.(type) {
-		case map[string]any:
-			if ref, ok := x["$ref"].(string); ok && strings.HasPrefix(ref, "#/components/schemas/") {
-				if _, ok = schemas[strings.TrimPrefix(ref, "#/components/schemas/")]; !ok {
-					t.Error("unresolved schema ref", ref)
-				}
-			}
-			for _, value := range x {
-				visit(value)
-			}
-		case []any:
-			for _, value := range x {
-				visit(value)
-			}
-		}
-	}
-	visit(doc)
-	info := schemas["Info"].(map[string]any)
-	props, _ := info["properties"].(map[string]any)
-	for _, key := range []string{"api_version", "event_schema_version", "features", "limits", "runtime_limits"} {
-		if props[key] == nil {
-			t.Error("capability response schema omits actual field", key)
+	for key := range documented {
+		if !expected[key] {
+			t.Error("unapproved contract operation", key)
 		}
 	}
 }

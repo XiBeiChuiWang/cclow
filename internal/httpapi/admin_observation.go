@@ -2,11 +2,8 @@ package httpapi
 
 import (
 	"context"
-	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
-	"io"
-	"mime"
 	"strconv"
 )
 
@@ -310,47 +307,7 @@ func (a *adminAPI) artifactContent(ctx context.Context, c *app.RequestContext, p
 	if !p.Allows(v.AgentID, v.BindingID) {
 		return core.NotFound()
 	}
-	if a.artifacts == nil {
-		return &core.Error{Code: "ARTIFACT_STORAGE_UNAVAILABLE", Message: "artifact storage is not available", HTTPStatus: 503}
-	}
-	tag := `"` + v.SHA256 + `"`
-	c.Response.Header.Set("ETag", tag)
-	if string(c.Request.Header.Peek("If-None-Match")) == tag {
-		c.SetStatusCode(304)
-		return nil
-	}
-	start, end := int64(0), v.Size-1
-	status := 200
-	rangeHeader := string(c.Request.Header.Peek("Range"))
-	ifRange := string(c.Request.Header.Peek("If-Range"))
-	if ifRange != "" && ifRange != tag {
-		rangeHeader = ""
-	}
-	if rangeHeader != "" {
-		start, end, e = parseRange(rangeHeader, v.Size)
-		if e != nil {
-			c.Response.Header.Set("Content-Range", fmt.Sprintf("bytes */%d", v.Size))
-			return e
-		}
-		status = 206
-		c.Response.Header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, v.Size))
-	}
-	file, e := a.artifacts.Open(ctx, v.ID)
-	if e != nil {
-		return &core.Error{Code: "ARTIFACT_STORAGE_UNAVAILABLE", Message: "artifact bytes are unavailable", HTTPStatus: 503}
-	}
-	if _, e = file.Seek(start, io.SeekStart); e != nil {
-		file.Close()
-		return e
-	}
-	length := end - start + 1
-	c.Response.Header.Set("Accept-Ranges", "bytes")
-	c.Response.Header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": v.Filename}))
-	c.Response.Header.Set("X-Content-Type-Options", "nosniff")
-	c.Response.Header.SetContentType(v.MediaType)
-	c.SetStatusCode(status)
-	c.Response.SetBodyStream(&limitedBody{io.LimitReader(file, length), file}, int(length))
-	return nil
+	return a.download(ctx, c, v.ID, v.Size, v.SHA256, v.MediaType, v.Filename)
 }
 
 func (a *adminAPI) getInput(ctx context.Context, c *app.RequestContext, p core.Principal) error {
@@ -394,20 +351,7 @@ func (a *adminAPI) inputContent(ctx context.Context, c *app.RequestContext, p co
 	if file.State != "ready" {
 		return core.Conflict("FILE_NOT_READY", "upload has not finished; retry the original upload")
 	}
-	if a.artifacts == nil {
-		return &core.Error{Code: "FILE_STORAGE_UNAVAILABLE", Message: "file storage unavailable", HTTPStatus: 503}
-	}
-	stream, e := a.artifacts.Open(ctx, file.ContentID)
-	if e != nil {
-		return &core.Error{Code: "FILE_STORAGE_UNAVAILABLE", Message: "file bytes unavailable", HTTPStatus: 503}
-	}
-	c.Response.Header.SetContentType(file.MediaType)
-	c.Response.Header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Filename}))
-	c.Response.Header.Set("X-Content-Type-Options", "nosniff")
-	c.Response.Header.Set("ETag", `"`+file.SHA256+`"`)
-	c.SetStatusCode(200)
-	c.Response.SetBodyStream(&limitedBody{io.LimitReader(stream, file.Size), stream}, int(file.Size))
-	return nil
+	return a.download(ctx, c, file.ContentID, file.Size, file.SHA256, file.MediaType, file.Filename)
 }
 
 func (a *adminAPI) toolInvocations(ctx context.Context, c *app.RequestContext, p core.Principal) error {

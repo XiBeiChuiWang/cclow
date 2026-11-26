@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	apicontract "github.com/XiBeiChuiWang/cclow/docs/api"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
@@ -10,16 +11,17 @@ import (
 func (a *adminAPI) register(h *server.Hertz) {
 	root := "/admin/v1/tenants"
 	project := root + "/:tenant_id"
+	h.GET("/admin/v1/openapi.json", a.wrap(func(_ context.Context, c *app.RequestContext, _ core.Principal) error {
+		c.Response.Header.SetContentType("application/json")
+		c.Response.SetBody(apicontract.AdminOpenAPI)
+		return nil
+	}))
 	h.GET(root, a.wrap(a.tenantControl))
 	h.POST(root, a.wrap(a.tenantControl))
 	h.GET(project, a.wrap(a.tenantControl))
 	h.PATCH(project, a.wrap(a.tenantControl))
 	h.GET("/admin/v1/info", a.wrap(a.info))
-	h.GET("/admin/v1/openapi.json", a.wrap(func(_ context.Context, c *app.RequestContext, _ core.Principal) error {
-		c.Response.Header.SetContentType("application/json")
-		c.Response.SetBody(apicontractBytes())
-		return nil
-	}))
+
 	for _, path := range []string{project + "/access-keys", project + "/access-keys/:key_id"} {
 		h.GET(path, a.wrap(a.accessKeys))
 	}
@@ -130,6 +132,6 @@ func (a *adminAPI) register(h *server.Hertz) {
 	h.GET(project+"/runs/:run_id/resolutions", a.wrap(a.resolutions))
 }
 func (a *adminAPI) info(_ context.Context, c *app.RequestContext, _ core.Principal) error {
-	writeJSON(c, 200, map[string]any{"api_version": "v1", "domain": "admin", "features": []string{"projects", "configuration", "runtime_observation", "cancellation", "diagnostics", "schedules"}})
+	writeJSON(c, 200, map[string]any{"api_version": "v1", "domain": "admin", "enabled_execution_drivers": a.cfg.Environment.EnabledDrivers, "features": []string{"projects", "configuration", "runtime_observation", "cancellation", "diagnostics", "schedules"}})
 	return nil
 }

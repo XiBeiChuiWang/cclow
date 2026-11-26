@@ -110,7 +110,9 @@ func (a *adminAPI) configResource(ctx context.Context, c *app.RequestContext, p 
 			if e != nil {
 				return e
 			}
-			c.Response.Header.Set("ETag", control.ETag(r))
+			if conditionalRead(c, control.ETag(r)) {
+				return nil
+			}
 			view, e := a.managedResourceView(ctx, r)
 			if e != nil {
 				return e
@@ -252,7 +254,9 @@ func (a *adminAPI) tenantControl(ctx context.Context, c *app.RequestContext, p c
 			if e != nil {
 				return e
 			}
-			c.Response.Header.Set("ETag", control.ETag(r))
+			if conditionalRead(c, control.ETag(r)) {
+				return nil
+			}
 			writeJSON(c, 200, resourceView(r))
 			return nil
 		}
@@ -376,11 +380,15 @@ func (a *adminAPI) accessKeys(ctx context.Context, c *app.RequestContext, p core
 			writeJSON(c, 200, key)
 			return nil
 		}
-		keys, e := a.control.Store.ListCredentials(ctx, tenant)
+		o, e := listOptions(c, p)
 		if e != nil {
 			return e
 		}
-		writeJSON(c, 200, core.Page[core.AccessCredential]{Items: keys})
+		keys, e := a.control.Store.ListCredentialPage(ctx, p, o)
+		if e != nil {
+			return e
+		}
+		writeJSON(c, 200, keys)
 		return nil
 	}
 	key, e := commandKey(c)
@@ -392,10 +400,12 @@ func (a *adminAPI) accessKeys(ctx context.Context, c *app.RequestContext, p core
 		if e = body(c, &in); e != nil {
 			return e
 		}
-		out, e := a.control.Store.RevokeCredential(ctx, tenant, id)
+		fingerprint := sha256.Sum256(c.Request.Body())
+		out, dup, e := a.control.Store.RevokeCredentialCommand(ctx, p, id, key, fingerprint[:])
 		if e != nil {
 			return e
 		}
+		replay(c, dup)
 		writeJSON(c, 200, out)
 		return nil
 	}
@@ -409,9 +419,33 @@ func (a *adminAPI) accessKeys(ctx context.Context, c *app.RequestContext, p core
 		ExpiresAt       *time.Time `json:"expires_at,omitempty"`
 		GraceSeconds    int        `json:"grace_seconds,omitempty"`
 	}
-	if e = body(c, &in); e != nil {
-		return e
+
+	if id != "" {
+		var rotate struct {
+			ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+			GraceSeconds int        `json:"grace_seconds,omitempty"`
+		}
+		if e = body(c, &rotate); e != nil {
+			return e
+		}
+		in.ExpiresAt = rotate.ExpiresAt
+		in.GraceSeconds = rotate.GraceSeconds
+	} else {
+		var create struct {
+			SubjectID       string     `json:"subject_id"`
+			Purpose         string     `json:"purpose,omitempty"`
+			AllowedAgentIDs []string   `json:"allowed_agent_ids"`
+			ExpiresAt       *time.Time `json:"expires_at,omitempty"`
+		}
+		if e = body(c, &create); e != nil {
+			return e
+		}
+		in.SubjectID = create.SubjectID
+		in.Purpose = create.Purpose
+		in.AllowedAgentIDs = create.AllowedAgentIDs
+		in.ExpiresAt = create.ExpiresAt
 	}
+
 	if in.Purpose == "" {
 		in.Purpose = core.PurposeAppRuntime
 	}

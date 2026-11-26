@@ -153,3 +153,76 @@ func (s *Store) EnsureCredential(ctx context.Context, k core.AccessCredential) e
 	_, e := s.db.ExecContext(ctx, "INSERT IGNORE INTO access_credentials(tenant_id,id,digest,data) VALUES(?,?,?,?)", k.TenantID, k.ID, k.Digest, jsonData(k))
 	return e
 }
+
+func (s *Store) ListCredentialPage(ctx context.Context, p core.Principal, o core.ListOptions) (core.Page[core.AccessCredential], error) {
+	out := core.Page[core.AccessCredential]{Items: []core.AccessCredential{}}
+	cur, e := listCursor(p.TenantID, "credentials", o)
+	if e != nil {
+		return out, e
+	}
+	n := o.Limit
+	if n < 1 || n > 100 {
+		n = 20
+	}
+	query := "SELECT data FROM access_credentials WHERE tenant_id=?"
+	args := []any{p.TenantID}
+	if cur.ID != "" {
+		query += " AND id>?"
+		args = append(args, cur.ID)
+	}
+	query += " ORDER BY id LIMIT ?"
+	args = append(args, n+1)
+	rows, e := s.db.QueryContext(ctx, query, args...)
+	if e != nil {
+		return out, e
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw []byte
+		var k core.AccessCredential
+		if e = rows.Scan(&raw); e != nil {
+			return out, e
+		}
+		if e = json.Unmarshal(raw, &k); e != nil {
+			return out, e
+		}
+		out.Items = append(out.Items, k)
+	}
+	if e = rows.Err(); e != nil {
+		return out, e
+	}
+	if len(out.Items) > n {
+		out.HasMore = true
+		out.Items = out.Items[:n]
+		last := out.Items[n-1]
+		out.NextCursor = nextCursor(cur, last.CreatedAt, last.ID)
+	}
+	return out, nil
+}
+func (s *Store) RevokeCredentialCommand(ctx context.Context, p core.Principal, id, key string, hash []byte) (core.AccessCredential, bool, error) {
+	var out core.AccessCredential
+	replayed := false
+	e := s.transaction(ctx, func(tx *sql.Tx) error {
+		cached, e := s.reserveKey(ctx, tx, p, "revoke-credential:"+id, key, hash)
+		if e != nil {
+			return e
+		}
+		if len(cached) > 0 {
+			replayed = true
+			return json.Unmarshal(cached, &out)
+		}
+		out, e = readCredential(ctx, tx, p.TenantID, id, true)
+		if e != nil {
+			return e
+		}
+		if out.RevokedAt == nil {
+			at := now()
+			out.RevokedAt = &at
+			if _, e = tx.ExecContext(ctx, "UPDATE access_credentials SET data=? WHERE tenant_id=? AND id=?", jsonData(out), p.TenantID, id); e != nil {
+				return e
+			}
+		}
+		return saveKey(ctx, tx, p, "revoke-credential:"+id, key, out)
+	})
+	return out, replayed, e
+}

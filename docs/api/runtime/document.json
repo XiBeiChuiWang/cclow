@@ -1,0 +1,18 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "cclow runtime API",
+    "version": "0.8.0-dev",
+    "description": "应用运行协议，HTTP 命令与 SSE 事件；只接受项目应用/用户身份。"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8080"
+    }
+  ],
+  "security": [
+    {
+      "applicationKey": []
+    }
+  ]
+}

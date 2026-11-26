@@ -20,7 +20,7 @@ type AccessKey struct {
 	TenantID          string   `json:"tenant_id"`
 	SubjectID         string   `json:"subject_id"`
 	KeyEnv            string   `json:"key_env"`
-	AllowedAgentIDs   []string `json:"allowed_agent_ids,omitempty"`
+	AllowedAgentIDs   []string `json:"allowed_agent_ids"`
 	AllowedBindingIDs []string `json:"allowed_binding_ids,omitempty"`
 }
 type Database struct {
@@ -29,14 +29,14 @@ type Database struct {
 type Agent struct {
 	ModelRef              *core.ModelRef     `json:"model_ref,omitempty"`
 	SummaryModelRef       *core.ModelRef     `json:"summary_model_ref,omitempty"`
-	ProcessToolIDs        []string           `json:"process_tool_ids,omitempty"`
+	ProcessToolIDs        []string           `json:"process_tool_ids"`
 	EnvironmentID         string             `json:"environment_id,omitempty"`
 	CLIBindingIDs         []string           `json:"cli_binding_ids,omitempty"`
-	MCPServerIDs          []string           `json:"mcp_server_ids,omitempty"`
-	KnowledgeSourceIDs    []string           `json:"knowledge_source_ids,omitempty"`
+	MCPServerIDs          []string           `json:"mcp_server_ids"`
+	KnowledgeSourceIDs    []string           `json:"knowledge_source_ids"`
 	Context               core.ContextPolicy `json:"context,omitempty"`
 	SummaryModelProfileID string             `json:"summary_model_profile_id,omitempty"`
-	SkillNames            []string           `json:"skill_names,omitempty"`
+	SkillNames            []string           `json:"skill_names"`
 	ID                    string             `json:"id"`
 	ModelProfileID        string             `json:"model_profile_id,omitempty"`
 	SystemPrompt          string             `json:"system_prompt"`
@@ -53,7 +53,7 @@ type Binding struct {
 	ID               string               `json:"id"`
 	Kind             string               `json:"kind"`
 	AgentID          string               `json:"agent_id"`
-	AllowedAgentIDs  []string             `json:"allowed_agent_ids,omitempty"`
+	AllowedAgentIDs  []string             `json:"allowed_agent_ids"`
 }
 type Tenant struct {
 	Limits                core.TenantLimits      `json:"limits,omitempty"`

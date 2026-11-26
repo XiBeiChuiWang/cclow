@@ -3,6 +3,7 @@ package config_test
 import (
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
+	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,28 @@ func TestLegacyAgentReferencesSerializeAsExplicitProjectRefs(t *testing.T) {
 	var ref struct{ Scope, ID string }
 	if err = json.Unmarshal(body["model_ref"], &ref); err != nil || ref.Scope != "project" || ref.ID != "model_a" {
 		t.Fatalf("legacy reference was not migrated: %s %v", raw, err)
+	}
+}
+
+func TestEmptyAgentSourcesAndCredentialGrantsSurviveSerialization(t *testing.T) {
+	raw, e := json.Marshal(config.Agent{ID: "agent", ModelRef: &core.ModelRef{Scope: "project", ID: "m"}, MCPServerIDs: []string{}, KnowledgeSourceIDs: []string{}, ProcessToolIDs: []string{}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	var agent config.Agent
+	if e = json.Unmarshal(raw, &agent); e != nil {
+		t.Fatal(e)
+	}
+	if agent.MCPServerIDs == nil || agent.KnowledgeSourceIDs == nil || agent.ProcessToolIDs == nil {
+		t.Fatalf("disabled sources silently became all sources: %s", raw)
+	}
+	raw, e = json.Marshal(config.AccessKey{AllowedAgentIDs: []string{}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	var k config.AccessKey
+	json.Unmarshal(raw, &k)
+	if k.AllowedAgentIDs == nil {
+		t.Fatal("empty Agent grant widened during serialization")
 	}
 }

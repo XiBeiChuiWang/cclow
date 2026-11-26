@@ -21,7 +21,9 @@ func (a *adminAPI) platformResource(ctx context.Context, c *app.RequestContext, 
 			if e != nil {
 				return e
 			}
-			c.Response.Header.Set("ETag", control.ETag(r))
+			if conditionalRead(c, control.ETag(r)) {
+				return nil
+			}
 			writeJSON(c, 200, resourceView(r))
 			return nil
 		}
@@ -101,7 +103,9 @@ func (a *adminAPI) platformResource(ctx context.Context, c *app.RequestContext, 
 		return e
 	}
 	replay(c, dup)
-	c.Response.Header.Set("ETag", control.ETag(r))
+	if conditionalRead(c, control.ETag(r)) {
+		return nil
+	}
 	if method == "DELETE" {
 		c.SetStatusCode(204)
 		return nil
