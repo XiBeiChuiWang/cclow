@@ -89,6 +89,10 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		return fmt.Errorf("management setup failed: %w", e)
 	}
 	cfg.Source = manager.Source
+	live, e := manager.Snapshot(startup)
+	if e != nil {
+		return fmt.Errorf("managed configuration setup failed: %w", e)
+	}
 	files, err := artifact.NewLocal(cfg.Environment.DataRoot)
 	if err != nil {
 		return fmt.Errorf("artifact storage setup failed")
@@ -98,7 +102,10 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		return fmt.Errorf("execution storage setup failed: %w", err)
 	}
 	needsDocker := false
-	for _, tenant := range cfg.Tenants {
+	for _, tenant := range live.Tenants {
+		if tenant.Enabled != nil && !*tenant.Enabled {
+			continue
+		}
 		if tenant.Execution != nil && core.ExecutionDriver(tenant.Execution) == "docker" {
 			needsDocker = true
 		}
@@ -134,10 +141,16 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	defer mcpManager.Close()
 	manager.OnStop = func(tenant string) { mcpManager.Refresh(tenant, "") }
 	router := toolrouter.New(tools, processtool.New(tools), registry, mcpManager, retrieval.NewTools(retrieval.NewHTTP(nil).WithSecrets(manager.Secrets)))
-	for _, tenant := range cfg.Tenants {
+	for _, tenant := range live.Tenants {
+		if tenant.Enabled != nil && !*tenant.Enabled {
+			continue
+		}
 		for _, binding := range tenant.Bindings {
+			if binding.Disabled {
+				continue
+			}
 			for _, id := range append([]string{binding.AgentID}, binding.AllowedAgentIDs...) {
-				resolved, err := cfg.Resolve(tenant.ID, binding.ID, id)
+				resolved, err := live.Resolve(tenant.ID, binding.ID, id)
 				if err != nil {
 					return err
 				}

@@ -15,15 +15,19 @@ func (m *Manager) Guard(ctx context.Context, cfg core.AgentConfig) error {
 	if !enabled {
 		return core.Conflict("TENANT_DISABLED", "tenant no longer accepts execution")
 	}
-	r, e := m.Store.GetResource(ctx, cfg.TenantID, "channel-bindings", cfg.BindingID)
-	if e != nil {
-		return e
-	}
-	var binding struct {
-		Disabled bool `json:"disabled"`
-	}
-	if json.Unmarshal(r.Body, &binding) != nil || r.Retired || binding.Disabled {
-		return core.Conflict("BINDING_DISABLED", "channel binding no longer accepts execution")
+	// _debug is reserved by configuration validation and synthesized only by
+	// the admin debug service. It has no persisted external channel binding.
+	if cfg.BindingID != "_debug" {
+		r, e := m.Store.GetResource(ctx, cfg.TenantID, "channel-bindings", cfg.BindingID)
+		if e != nil {
+			return e
+		}
+		var binding struct {
+			Disabled bool `json:"disabled"`
+		}
+		if json.Unmarshal(r.Body, &binding) != nil || r.Retired || binding.Disabled {
+			return core.Conflict("BINDING_DISABLED", "channel binding no longer accepts execution")
+		}
 	}
 	limits, e := m.Store.TenantRuntimeLimits(ctx, cfg.TenantID)
 	if e != nil {
