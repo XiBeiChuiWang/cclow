@@ -1,0 +1,35 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { Api } from './api'
+import { mergeDelta, useConversation } from './useConversation'
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+test('deduplicates transient deltas and ignores deltas after message commit', () => {
+  const delta = { message_id: 'm', run_id: 'r', attempt_id: 'a', delta_index: 0, text: '你' }
+  const first = mergeDelta([], new Set(), delta)
+  expect(mergeDelta(first, new Set(), delta)[0].text).toBe('你')
+  const second = mergeDelta(first, new Set(), { ...delta, delta_index: 1, text: '好' })
+  expect(second[0].text).toBe('你好')
+  expect(mergeDelta([], new Set(['m']), delta)).toEqual([])
+  expect(mergeDelta(second, new Set(), { ...delta, attempt_id: 'retry', text: '新回答' })[0].text).toBe('新回答')
+})
+test('aborts the former workspace and never applies its late history response', async () => {
+  let resolveOld!: (response: Response) => void
+  let oldSignal: AbortSignal | undefined
+  const oldSnapshot = new Promise<Response>(resolve => { resolveOld = resolve })
+  const message = { id: 'new-message', role: 'assistant', run_id: 'r', seq: '1', content: [{ type: 'text', text: '新租户内容' }], created_at: '' }
+  vi.stubGlobal('fetch', vi.fn(async (path: string, options: RequestInit) => {
+    if (path.includes('/snapshot') && new Headers(options.headers).get('Authorization') === 'Bearer old') { oldSignal = options.signal!; return oldSnapshot }
+    if (path.includes('/events/stream')) return new Response(new ReadableStream({ start(controller) { options.signal?.addEventListener('abort', () => controller.error(new DOMException('aborted', 'AbortError')), { once: true }) } }), { headers: { 'Content-Type': 'text/event-stream' } })
+    return new Response(JSON.stringify(path.includes('/snapshot') ? { messages: [message], pending_runs: [], conversation: { blocked: false }, last_event_id: 'c:1' } : { items: [], has_more: false }))
+  }))
+  const oldApi = new Api({ appKey: 'old' }), newApi = new Api({ appKey: 'new' })
+  const { result, rerender } = renderHook(({ api }) => useConversation(api, 'c'), { initialProps: { api: oldApi } })
+  await waitFor(() => expect(oldSignal).toBeDefined())
+  rerender({ api: newApi })
+  await waitFor(() => expect(result.current.messages[0]?.id).toBe('new-message'))
+  expect(oldSignal!.aborted).toBe(true)
+  await act(async () => { resolveOld(new Response(JSON.stringify({ messages: [{ ...message, id: 'old-message' }], pending_runs: [], conversation: { blocked: false }, last_event_id: 'c:1' }))) })
+  expect(result.current.messages.map(v => v.id)).toEqual(['new-message'])
+})
