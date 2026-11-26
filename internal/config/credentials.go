@@ -1,8 +1,10 @@
 package config
 
+import "fmt"
+
 func (c *Config) deploymentReferences() map[string]bool {
 	out := map[string]bool{}
-	for _, ref := range []string{c.Database.DSNEnv, c.PlatformKeyEnv, c.MasterKeyEnv} {
+	for _, ref := range []string{c.Database.DSNEnv, c.AdminKeyEnv, c.PlatformKeyEnv, c.MasterKeyEnv} {
 		if ref != "" {
 			out[ref] = true
 		}
@@ -11,4 +13,15 @@ func (c *Config) deploymentReferences() map[string]bool {
 		out[key.KeyEnv] = true
 	}
 	return out
+}
+
+// AdminKeyReference validates the single administrator identity and its legacy alias.
+func (c *Config) AdminKeyReference() (string, error) {
+	if c.AdminKeyEnv != "" && c.PlatformKeyEnv != "" && c.AdminKeyEnv != c.PlatformKeyEnv {
+		return "", fmt.Errorf("admin_key_env and platform_key_env must reference the same administrator key")
+	}
+	if c.AdminKeyEnv != "" {
+		return c.AdminKeyEnv, nil
+	}
+	return c.PlatformKeyEnv, nil
 }

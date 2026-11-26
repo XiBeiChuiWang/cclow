@@ -54,7 +54,7 @@ func (s *Store) IssueCredential(ctx context.Context, p core.Principal, k core.Ac
 	var out core.AccessCredential
 	requestHash = digest(string(requestHash))
 	replay := false
-	if k.TenantID != p.TenantID || k.SubjectID == "" || len(k.Digest) != 32 || (k.Purpose != core.PurposeTenantConfig && k.Purpose != core.PurposeAppRuntime) || grace < 0 || grace > 24*time.Hour {
+	if k.TenantID != p.TenantID || k.SubjectID == "" || len(k.Digest) != 32 || (k.Purpose != core.PurposeAppRuntime || k.AllowedBindingIDs != nil) || grace < 0 || grace > 24*time.Hour {
 		return out, false, core.Invalid("INVALID_CREDENTIAL", "invalid credential identity or purpose")
 	}
 	e := s.transaction(ctx, func(tx *sql.Tx) error {
@@ -130,6 +130,9 @@ func (s *Store) ResolveCredentialDigest(ctx context.Context, digest []byte) (cor
 	}
 	if e = json.Unmarshal(raw, &out); e != nil {
 		return out, e
+	}
+	if out.Purpose != core.PurposeAppRuntime || out.AllowedBindingIDs != nil {
+		return core.AccessCredential{}, &core.Error{Code: "CREDENTIAL_MIGRATION_REQUIRED", Message: "credential requires administrator migration", HTTPStatus: 401}
 	}
 	if out.RevokedAt != nil || out.ExpiresAt != nil && !out.ExpiresAt.After(now()) {
 		return core.AccessCredential{}, core.Unauthorized()

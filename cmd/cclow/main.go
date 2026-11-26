@@ -74,8 +74,12 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		}
 	}
 	resolver.UseRepository(store)
-	if cfg.PlatformKeyEnv != "" {
-		if e = resolver.SetPlatformKey(os.Getenv(cfg.PlatformKeyEnv)); e != nil {
+	adminRef, e := cfg.AdminKeyReference()
+	if e != nil {
+		return e
+	}
+	if adminRef != "" {
+		if e = resolver.SetAdminKey(os.Getenv(adminRef)); e != nil {
 			return e
 		}
 	}

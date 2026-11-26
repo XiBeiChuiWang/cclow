@@ -81,6 +81,7 @@ type Config struct {
 	Limits         core.RuntimeLimits      `json:"limits,omitempty"`
 	CORSOrigins    []string                `json:"cors_origins,omitempty"`
 	Source         func() (*Config, error) `json:"-"`
+	AdminKeyEnv    string                  `json:"admin_key_env,omitempty"`
 	PlatformKeyEnv string                  `json:"platform_key_env,omitempty"`
 	MasterKeyEnv   string                  `json:"master_key_env,omitempty"`
 	BuiltinSkills  []core.SkillSource      `json:"builtin_skills,omitempty"`
@@ -146,8 +147,12 @@ func Parse(raw []byte) (*Config, error) {
 		}
 	}
 
-	if c.Database.DSNEnv == "" || len(c.Tenants) == 0 || len(c.AccessKeys) == 0 {
-		return nil, fmt.Errorf("database, tenants and access_keys are required")
+	adminRef, err := c.AdminKeyReference()
+	if err != nil {
+		return nil, err
+	}
+	if c.Database.DSNEnv == "" || (adminRef == "" && (len(c.Tenants) == 0 || len(c.AccessKeys) == 0)) {
+		return nil, fmt.Errorf("database and administrator or application credentials are required")
 	}
 	tenantIDs := map[string]bool{}
 	for ti := range c.Tenants {
@@ -271,6 +276,9 @@ func Parse(raw []byte) (*Config, error) {
 		}
 	}
 	for _, k := range c.AccessKeys {
+		if k.AllowedBindingIDs != nil || (k.Purpose != "" && k.Purpose != core.PurposeAppRuntime) {
+			return nil, fmt.Errorf("access credential requires migration to app_runtime without Binding grants")
+		}
 		if !tenantIDs[k.TenantID] || k.SubjectID == "" || k.KeyEnv == "" {
 			return nil, fmt.Errorf("invalid access key reference")
 		}

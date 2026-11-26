@@ -7,6 +7,8 @@ import (
 )
 
 const (
+	PurposeAdmin = "admin"
+	// Historical purposes are retained only to identify credentials requiring migration.
 	PurposePlatform     = "platform"
 	PurposeTenantConfig = "tenant_config"
 	PurposeAppRuntime   = "app_runtime"
@@ -48,13 +50,30 @@ type AccessCredential struct {
 	SubjectID         string     `json:"subject_id"`
 	Purpose           string     `json:"purpose"`
 	AllowedAgentIDs   []string   `json:"allowed_agent_ids"`
-	AllowedBindingIDs []string   `json:"allowed_binding_ids"`
+	AllowedBindingIDs []string   `json:"-"` // legacy decode only; never a new grant
 	CreatedAt         time.Time  `json:"created_at"`
 	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
 	RevokedAt         *time.Time `json:"revoked_at,omitempty"`
 	RotatedFrom       string     `json:"rotated_from,omitempty"`
 	Digest            []byte     `json:"-"`
 	Cipher            []byte     `json:"-"`
+}
+
+func (k *AccessCredential) UnmarshalJSON(raw []byte) error {
+	type value AccessCredential
+	var decoded value
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return err
+	}
+	var legacy struct {
+		Bindings []string `json:"allowed_binding_ids"`
+	}
+	if err := json.Unmarshal(raw, &legacy); err != nil {
+		return err
+	}
+	*k = AccessCredential(decoded)
+	k.AllowedBindingIDs = legacy.Bindings
+	return nil
 }
 
 func (k AccessCredential) Principal() Principal {

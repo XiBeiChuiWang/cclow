@@ -13,8 +13,8 @@ func TestResolveApplicationIdentityAndRotation(t *testing.T) {
 	t.Setenv("TEST_KEY_A_NEXT", "private-app-a-next")
 	t.Setenv("TEST_KEY_B", "private-app-b")
 	r, err := auth.New([]config.AccessKey{
-		{TenantID: "a", SubjectID: "service_a", KeyEnv: "TEST_KEY_A", AllowedBindingIDs: []string{"binding_a"}},
-		{TenantID: "a", SubjectID: "service_a", KeyEnv: "TEST_KEY_A_NEXT", AllowedBindingIDs: []string{"binding_a"}},
+		{TenantID: "a", SubjectID: "service_a", KeyEnv: "TEST_KEY_A", AllowedAgentIDs: []string{"agent_a"}},
+		{TenantID: "a", SubjectID: "service_a", KeyEnv: "TEST_KEY_A_NEXT", AllowedAgentIDs: []string{"agent_a"}},
 		{TenantID: "b", SubjectID: "service_b", KeyEnv: "TEST_KEY_B"},
 	})
 	if err != nil {
@@ -35,8 +35,8 @@ func TestResolveApplicationIdentityAndRotation(t *testing.T) {
 	if a.TenantID != "a" || b.TenantID != "b" || a.SubjectType != "application" || a.UserID != nil || next.SubjectID != a.SubjectID {
 		t.Fatalf("identity mismatch: %#v %#v %#v", a, next, b)
 	}
-	if a.Allows("agent", "binding_b") {
-		t.Fatal("credential binding constraint ignored")
+	if a.Allows("agent_b", "binding_a") {
+		t.Fatal("credential Agent constraint ignored")
 	}
 	if _, err = r.Resolve(context.Background(), "unknown"); err == nil {
 		t.Fatal("unknown credential accepted")

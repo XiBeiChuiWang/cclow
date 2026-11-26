@@ -39,16 +39,14 @@ func New(keys []config.AccessKey) (*Resolver, error) {
 		seen[digest] = true
 		purpose := k.Purpose
 		if purpose == "" {
-			purpose = core.PurposeTenantConfig
+			purpose = core.PurposeAppRuntime
 		}
-		if purpose != core.PurposeTenantConfig && purpose != core.PurposeAppRuntime {
-			return nil, fmt.Errorf("invalid access credential purpose")
+		if purpose != core.PurposeAppRuntime || k.AllowedBindingIDs != nil {
+			return nil, fmt.Errorf("credential requires migration: only app_runtime without Binding grants is accepted")
 		}
-		r.entries = append(r.entries, entry{digest: digest, purpose: purpose, principal: core.Principal{TenantID: k.TenantID, SubjectType: "application", SubjectID: k.SubjectID, AllowedAgentIDs: slices.Clone(k.AllowedAgentIDs), AllowedBindingIDs: slices.Clone(k.AllowedBindingIDs)}})
+		r.entries = append(r.entries, entry{digest: digest, purpose: purpose, principal: core.Principal{TenantID: k.TenantID, SubjectType: "application", SubjectID: k.SubjectID, AllowedAgentIDs: slices.Clone(k.AllowedAgentIDs)}})
 	}
-	if len(r.entries) == 0 {
-		return nil, fmt.Errorf("at least one access credential is required")
-	}
+
 	return r, nil
 }
 func (r *Resolver) Resolve(ctx context.Context, key string) (core.Principal, error) {
@@ -61,14 +59,17 @@ func (r *Resolver) ResolveCredential(ctx context.Context, key string) (core.Prin
 	}
 	digest := sha256.Sum256([]byte(key))
 	if r.hasPlatform && subtle.ConstantTimeCompare(digest[:], r.platformDigest[:]) == 1 && key != "" {
-		return core.Principal{SubjectType: "platform", SubjectID: "platform"}, core.PurposePlatform, nil
+		return core.Principal{SubjectType: "admin", SubjectID: "admin"}, core.PurposeAdmin, nil
 	}
 	if r.repository != nil {
 		k, e := r.repository.ResolveCredentialDigest(ctx, digest[:])
 		if e != nil {
 			return core.Principal{}, "", e
 		}
-		return k.Principal(), k.Purpose, nil
+		if k.Purpose != core.PurposeAppRuntime || k.AllowedBindingIDs != nil {
+			return core.Principal{}, "", &core.Error{Code: "CREDENTIAL_MIGRATION_REQUIRED", Message: "credential requires administrator migration", HTTPStatus: 401}
+		}
+		return k.Principal(), core.PurposeAppRuntime, nil
 	}
 	var result core.Principal
 	purpose := ""
@@ -90,17 +91,22 @@ func (r *Resolver) ResolveCredential(ctx context.Context, key string) (core.Prin
 }
 
 func (r *Resolver) UseRepository(repo core.CredentialRepository) { r.repository = repo }
-func (r *Resolver) SetPlatformKey(value string) error {
+
+// SetPlatformKey is the deployment-config compatibility alias for SetAdminKey.
+func (r *Resolver) SetPlatformKey(value string) error { return r.SetAdminKey(value) }
+func (r *Resolver) SetAdminKey(value string) error {
 	if value == "" {
-		return fmt.Errorf("platform key reference is unset")
+		return fmt.Errorf("administrator key reference is unset")
 	}
-	r.platformDigest = sha256.Sum256([]byte(value))
-	r.hasPlatform = true
+	candidate := sha256.Sum256([]byte(value))
 	for _, e := range r.entries {
-		if e.digest == r.platformDigest {
-			return fmt.Errorf("platform and tenant credentials must differ")
+		if e.digest == candidate {
+			return fmt.Errorf("administrator and application credentials must differ")
 		}
 	}
+	// Publish the replacement only after validation, preserving the current identity on failure.
+	r.platformDigest = candidate
+	r.hasPlatform = true
 	return nil
 }
 func (r *Resolver) BootstrapCredentials() []core.AccessCredential {
