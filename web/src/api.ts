@@ -19,6 +19,18 @@ export class ApiError extends Error {
     super(message);
   }
 }
+async function readJSON(response: Response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new ApiError(
+      response.status,
+      "INVALID_RESPONSE",
+      "接口没有返回有效的 JSON 数据，请检查服务地址或访问代理。",
+    );
+  }
+}
 export class Api {
   constructor(readonly connection: Partial<Connection>) {}
   key(purpose: Purpose = "runtime") {
@@ -54,6 +66,36 @@ export class Api {
       throw new Error("无效 API 路径");
     return base + path;
   }
+  private fetch(path: string, options: RequestInit = {}) {
+    const url = this.url(path);
+    const target = new URL(
+      url,
+      globalThis.location?.href || "http://localhost",
+    );
+    const headers = new Headers(options.headers);
+    if (
+      ["ngrok-free.dev", "ngrok-free.app", "ngrok.app", "ngrok.io"].some(
+        (domain) =>
+          target.hostname === domain || target.hostname.endsWith(`.${domain}`),
+      )
+    ) {
+      // ngrok's browser interstitial also applies to cookie-free API and SSE requests.
+      headers.set("ngrok-skip-browser-warning", "true");
+    }
+    return fetch(url, {
+      ...options,
+      headers,
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+    });
+  }
+  async ready(signal?: AbortSignal) {
+    const response = await this.fetch("/readyz", { signal });
+    if (!response.ok) return false;
+    const result = await readJSON(response);
+    return result?.status === "ready";
+  }
   async response(path: string, options: RequestOptions = {}) {
     const method = options.method || "GET";
     const headers = new Headers(options.headers);
@@ -78,15 +120,12 @@ export class Api {
           ? `"v${options.version}"`
           : options.version,
       );
-    const response = await fetch(this.url(path), {
+    const response = await this.fetch(path, {
       method,
       headers,
       body:
         options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
-      cache: "no-store",
-      credentials: "omit",
-      redirect: "error",
     });
     if (!response.ok) {
       const problem = await response.json().catch(() => ({}));
@@ -105,7 +144,7 @@ export class Api {
     const response = await this.response(path, options);
     return response.status === 204
       ? (undefined as T)
-      : ((await response.json()) as T);
+      : ((await readJSON(response)) as T);
   }
   async all<T>(
     path: string,

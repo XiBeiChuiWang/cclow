@@ -67,3 +67,24 @@ func TestWebConsoleSameOriginAndForeignOrigins(t *testing.T) {
 		t.Error("same-origin POST must reach Bearer authentication", r.StatusCode())
 	}
 }
+
+func TestWebConsoleTunnelPreflightKeepsOriginRestrictions(t *testing.T) {
+	h := httpapi.New(nil, nil, runtimeIdentity{}, &config.Config{CORSOrigins: []string{"https://console.example"}})
+	defer h.Engine.Close()
+	for _, tc := range []struct {
+		origin string
+		status int
+	}{{"https://console.example", 204}, {"https://evil.example", 403}} {
+		r := ut.PerformRequest(h.Engine, "OPTIONS", "/v1/config/model-profiles", nil,
+			ut.Header{Key: "Origin", Value: tc.origin},
+			ut.Header{Key: "Access-Control-Request-Method", Value: "GET"},
+			ut.Header{Key: "Access-Control-Request-Headers", Value: "authorization,ngrok-skip-browser-warning"},
+		).Result()
+		if r.StatusCode() != tc.status {
+			t.Errorf("origin %q: %d, want %d", tc.origin, r.StatusCode(), tc.status)
+		}
+		if tc.status == 204 && !strings.Contains(string(r.Header.Peek("Access-Control-Allow-Headers")), "ngrok-skip-browser-warning") {
+			t.Error("tunnel request header missing from preflight response")
+		}
+	}
+}

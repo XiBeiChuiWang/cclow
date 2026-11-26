@@ -26,6 +26,8 @@ Go 默认读取工作目录下的 `web/dist`。分发二进制时同时分发该
 
 如果页面直接访问不同 Origin 的 API，须把页面 Origin 加入 Go 的 `cors_origins` 白名单。反向代理终止 HTTPS 时同样配置外部页面 Origin。
 
+通过 ngrok 访问时，免费端点的访问提示页也可能拦截浏览器的 API 请求。控制台会对 ngrok 域名下的接口、SSE 和就绪检查添加 `ngrok-skip-browser-warning`；继续使用 Bearer 鉴权，不依赖 Cookie。Go 的预检响应允许此请求头，页面 Origin 仍须符合原来的同源或精确白名单规则。新版本发布后刷新页面以加载最新构建。其他代理返回非 JSON 内容时，页面提示检查服务地址或访问代理，不再直接展示 JSON 解析异常。
+
 ## 首次连接
 
 点击「连接设置」，填写应用 ID 和相应用途的 Key：

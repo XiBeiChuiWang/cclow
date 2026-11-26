@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createServer, type Server } from "node:http";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { Api, ApiError } from "./api";
 
 let server: Server;
@@ -16,15 +16,32 @@ beforeAll(async () => {
     for await (const chunk of req) body += chunk;
     requests.push({ url: req.url!, headers: req.headers, body });
     res.setHeader("Content-Type", "application/json");
-    if (req.url === "/problem") {
-      res
-        .writeHead(412)
-        .end(
-          JSON.stringify({
-            error: { code: "PRECONDITION_FAILED", message: "changed" },
-            detail: "changed",
-          }),
+    if (req.url?.startsWith("/tunnel/") || req.url === "/readyz") {
+      if (!req.headers["ngrok-skip-browser-warning"]) {
+        res.setHeader("Content-Type", "text/html");
+        res.end("<!DOCTYPE html><title>ERR_NGROK_6024</title>");
+      } else if (req.url === "/tunnel/events") {
+        res.setHeader("Content-Type", "text/event-stream");
+        res.end('event: stream.ready\ndata: {"conversation_id":"conv"}\n\n');
+      } else {
+        res.end(
+          JSON.stringify(
+            req.url === "/readyz"
+              ? { status: "ready" }
+              : { items: [{ id: "deepseek" }], has_more: false },
+          ),
         );
+      }
+    } else if (req.url === "/html") {
+      res.setHeader("Content-Type", "text/html");
+      res.end("<!DOCTYPE html><title>Proxy response</title>");
+    } else if (req.url === "/problem") {
+      res.writeHead(412).end(
+        JSON.stringify({
+          error: { code: "PRECONDITION_FAILED", message: "changed" },
+          detail: "changed",
+        }),
+      );
     } else if (req.url?.startsWith("/pages")) {
       res.end(
         JSON.stringify(
@@ -39,6 +56,7 @@ beforeAll(async () => {
   url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 });
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+afterEach(() => vi.unstubAllGlobals());
 
 test("uses the selected purpose key and safe versioned mutations", async () => {
   const api = new Api({
@@ -87,4 +105,70 @@ test("never falls back from config purpose to application or platform keys", asy
     "配置 Key",
   );
   expect(requests.length).toBe(count);
+});
+
+test.each([
+  {
+    baseUrl: "",
+    page: "https://console.ngrok-free.dev/#/settings/model-profiles",
+  },
+  {
+    baseUrl: "https://service.ngrok-free.app",
+    page: "https://console.example/",
+  },
+])(
+  "loads config, readiness and SSE through ngrok without cookies ($baseUrl)",
+  async ({ baseUrl, page }) => {
+    const networkFetch = globalThis.fetch;
+    vi.stubGlobal("location", new URL(page));
+    vi.stubGlobal("fetch", (input: string, options: RequestInit) => {
+      const target = new URL(input, page);
+      return networkFetch(url + target.pathname + target.search, options);
+    });
+    const api = new Api({ baseUrl, configKey: "tenant" });
+    expect(await api.request("/tunnel/models", { purpose: "config" })).toEqual({
+      items: [{ id: "deepseek" }],
+      has_more: false,
+    });
+    expect(await api.ready()).toBe(true);
+    expect(requests.at(-1)!.headers.authorization).toBeUndefined();
+    const response = await api.response("/tunnel/events", {
+      headers: { "Last-Event-ID": "conv:7" },
+    });
+    expect(await response.text()).toBe(
+      'event: stream.ready\ndata: {"conversation_id":"conv"}\n\n',
+    );
+    expect(requests.at(-1)!.headers["last-event-id"]).toBe("conv:7");
+  },
+);
+
+test("does not add tunnel headers to ordinary or lookalike hosts", async () => {
+  const networkFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", (input: string, options: RequestInit) =>
+    networkFetch(url + new URL(input).pathname, options),
+  );
+  for (const baseUrl of [
+    "https://service.example",
+    "https://ngrok-free.dev.evil.example",
+  ]) {
+    expect(
+      await new Api({ baseUrl, appKey: "runtime" }).request("/resource"),
+    ).toEqual({ ok: true });
+    expect(
+      requests.at(-1)!.headers["ngrok-skip-browser-warning"],
+    ).toBeUndefined();
+  }
+});
+
+test("reports proxy HTML as an invalid API response instead of a JSON syntax error", async () => {
+  const api = new Api({ baseUrl: url, configKey: "tenant" });
+  await expect(api.request("/html")).rejects.toMatchObject({
+    status: 200,
+    code: "INVALID_RESPONSE",
+  });
+});
+
+test("does not report HTML proxy pages as a ready service", async () => {
+  const api = new Api({ baseUrl: url });
+  await expect(api.ready()).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
 });

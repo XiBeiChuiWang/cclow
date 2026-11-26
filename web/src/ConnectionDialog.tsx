@@ -44,11 +44,7 @@ export function ConnectionDialog({
     setSuccess("");
     try {
       const api = new Api(draft);
-      const ready = await fetch(api.url("/readyz"), {
-        cache: "no-store",
-        credentials: "omit",
-      });
-      if (!ready.ok) throw new Error("服务尚未就绪");
+      if (!(await api.ready())) throw new Error("服务尚未就绪");
       if (draft.configKey) {
         const tenant = await api.request<{ id: string }>("/v1/config/tenant", {
           purpose: "config",

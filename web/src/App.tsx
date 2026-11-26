@@ -79,13 +79,10 @@ export function App({
   useEffect(() => {
     const controller = new AbortController();
     const check = () => {
-      void fetch(api.url("/readyz"), {
-        signal: controller.signal,
-        cache: "no-store",
-        credentials: "omit",
-      })
+      void api
+        .ready(controller.signal)
         .then((r) => {
-          if (!controller.signal.aborted) setReady(r.ok);
+          if (!controller.signal.aborted) setReady(r);
         })
         .catch(() => {
           if (!controller.signal.aborted) setReady(false);

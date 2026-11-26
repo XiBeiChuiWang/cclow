@@ -39,14 +39,14 @@ func (a *api) cors(ctx context.Context, c *app.RequestContext) {
 			return
 		}
 		for _, h := range strings.Split(headers, ",") {
-			if h != "" && !slices.Contains([]string{"authorization", "content-type", "idempotency-key", "if-match", "if-none-match", "last-event-id", "x-request-id"}, strings.ToLower(strings.TrimSpace(h))) {
+			if h != "" && !slices.Contains([]string{"authorization", "content-type", "idempotency-key", "if-match", "if-none-match", "last-event-id", "x-request-id", "ngrok-skip-browser-warning"}, strings.ToLower(strings.TrimSpace(h))) {
 				problem(c, core.Forbidden())
 				c.Abort()
 				return
 			}
 		}
 		c.Response.Header.Set("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS")
-		c.Response.Header.Set("Access-Control-Allow-Headers", "Authorization,Content-Type,Idempotency-Key,If-Match,If-None-Match,Last-Event-ID,X-Request-ID")
+		c.Response.Header.Set("Access-Control-Allow-Headers", "Authorization,Content-Type,Idempotency-Key,If-Match,If-None-Match,Last-Event-ID,X-Request-ID,ngrok-skip-browser-warning")
 		c.Response.Header.Set("Access-Control-Max-Age", "600")
 		c.SetStatusCode(204)
 		c.Abort()
