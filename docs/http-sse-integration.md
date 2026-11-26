@@ -91,7 +91,7 @@ api POST "/v1/runs/$run_id/cancellations" "$request_id-cancel" '{}' | jq .
 ```text
 id: conv_example:8
 event: message.committed
-data: {"schema_version":1,"id":"conv_example:8","type":"message.committed","tenant_id":"docs","conversation_id":"conv_example","run_id":"run_example","seq":"8","occurred_at":"2026-11-26T06:00:00Z","data":{"id":"msg_example","run_id":"run_example","role":"assistant","seq":"8","content":[{"type":"text","text":"完整回答"}],"created_at":"2026-11-26T06:00:00Z"}}
+data: {"schema_version":1,"id":"conv_example:8","type":"message.committed","tenant_id":"docs","conversation_id":"conv_example","run_id":"run_example","seq":"8","occurred_at":"2026-11-26T06:00:00Z","data":{"id":"msg_example","conversation_id":"conv_example","run_id":"run_example","role":"assistant","seq":"8","content":[{"type":"text","text":"完整回答"}],"created_at":"2026-11-26T06:00:00Z"}}
 
 ```
 
