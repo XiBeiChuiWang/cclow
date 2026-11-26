@@ -86,8 +86,11 @@ func (m *Manager) PlatformMutate(ctx context.Context, p core.Principal, kind, id
 	if kind != "model-profiles" && kind != "secrets" {
 		return core.ControlResource{}, false, core.NotFound()
 	}
-	if !config.ValidID(id) || len(raw) > 256<<10 {
-		return core.ControlResource{}, false, core.Invalid("INVALID_CONFIGURATION", "invalid platform resource ID or size")
+	if !config.ValidID(id) {
+		return core.ControlResource{}, false, core.Invalid("INVALID_CONFIGURATION", "resource ID must contain 1-96 ASCII letters, digits, hyphens or underscores; dots and spaces are not allowed")
+	}
+	if len(raw) > 256<<10 {
+		return core.ControlResource{}, false, core.Invalid("INVALID_CONFIGURATION", "platform resource body must not exceed 256 KiB")
 	}
 	if len(requestHash) == 0 {
 		sum := sha256.Sum256(j(struct {

@@ -68,3 +68,24 @@ test("local environment presents host behavior without container-only fields", a
   expect(screen.getByText(/不提供系统级租户隔离/)).toBeTruthy();
   expect(screen.queryByLabelText(/容器镜像/)).toBeNull();
 });
+
+test("resource ID rejects dots while vendor model name accepts them", () => {
+  render(
+    <ResourceForm
+      api={new Api("a", "csrf")}
+      kind="model-profiles"
+      title="模型"
+      scope="platform"
+      onClose={() => {}}
+      onSaved={() => {}}
+    />,
+  );
+  const id = screen.getByLabelText(/资源 ID \*/) as HTMLInputElement;
+  fireEvent.change(id, { target: { value: "6.1sol" } });
+  expect(id.checkValidity()).toBe(false);
+  fireEvent.change(id, { target: { value: "openai-sol" } });
+  expect(id.checkValidity()).toBe(true);
+  const model = screen.getByLabelText(/模型名称 \*/) as HTMLInputElement;
+  fireEvent.change(model, { target: { value: "gpt-6.1-sol" } });
+  expect(model.checkValidity()).toBe(true);
+});

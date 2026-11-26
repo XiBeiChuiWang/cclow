@@ -107,3 +107,42 @@ test("a cleared optional model setting becomes merge-patch null", async () => {
     expect.objectContaining({ body: { parameters: null } }),
   );
 });
+
+for (const id of ["6.1sol", "中文模型", "openai sol", "a".repeat(97)]) {
+  test(`invalid model resource ID ${id.slice(0, 12)} cannot create a secret`, async () => {
+    const api = new Api("a", "csrf");
+    const request = vi.spyOn(api, "request").mockResolvedValue({});
+    await expect(
+      saveModel(api, { id, model_id: "gpt-6.1-sol" }, "provider-key", {
+        scope: "platform",
+      }),
+    ).rejects.toThrow(/资源 ID/);
+    expect(request).not.toHaveBeenCalled();
+  });
+}
+
+test("correcting a model ID reuses the already encrypted credential", async () => {
+  const api = new Api("a", "csrf");
+  const request = vi.spyOn(api, "request").mockResolvedValue({});
+  await saveModel(
+    api,
+    {
+      id: "openai-sol",
+      model_id: "gpt-6.1-sol",
+      credential_ref: { scope: "platform", id: "previously-saved" },
+    },
+    "",
+    { scope: "platform" },
+  );
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith(
+    "/admin/v1/model-profiles",
+    expect.objectContaining({
+      body: expect.objectContaining({
+        id: "openai-sol",
+        model_id: "gpt-6.1-sol",
+        credential_ref: { scope: "platform", id: "previously-saved" },
+      }),
+    }),
+  );
+});

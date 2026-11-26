@@ -22,3 +22,12 @@ func TestManagementCommandsDoNotReturnReadOnly304(t *testing.T) {
 	b, _ := io.ReadAll(res.Body)
 	expect(t, res, b, 201)
 }
+
+func TestPlatformInvalidResourceIDExplainsAllowedFormat(t *testing.T) {
+	f := controlFixture(t)
+	res, body := f.request(t, "POST", "/admin/v1/model-profiles", "admin-key", "invalid-model-id", `{"id":"6.1sol","protocol":"openai_responses","endpoint":"https://api.openai.com/v1","model_id":"gpt-6.1-sol"}`)
+	expect(t, res, body, 400)
+	if !strings.Contains(string(body), "96") || !strings.Contains(string(body), "letters") {
+		t.Fatal("invalid ID error did not explain how to fix it", string(body))
+	}
+}

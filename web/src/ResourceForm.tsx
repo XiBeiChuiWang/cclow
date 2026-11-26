@@ -6,6 +6,7 @@ import {
   defaults,
   makePatch,
   resourceSchemas,
+  resourceIdPattern,
   resourceWrite,
   saveModel,
   type ModelReference,
@@ -200,14 +201,27 @@ export function ResourceForm({
   const commonId = (
     <Field
       label="资源 ID *"
-      hint="英文、数字、连字符或下划线；创建后保持不变。"
+      hint={
+        kind === "model-profiles"
+          ? "配置标识，例如 openai-sol；1–96 个英文字母、数字、连字符或下划线，不支持点号。供应商型号填写在模型名称中。"
+          : "1–96 个英文字母、数字、连字符或下划线；创建后保持不变。"
+      }
     >
       <input
         required
         disabled={!!resource}
+        pattern={resourceIdPattern}
+        maxLength={96}
+        title="资源 ID 只能包含英文字母、数字、连字符或下划线，不能含点号或空格。"
         value={String(values.id || "")}
         onChange={(e) => update("id", e.target.value)}
-        placeholder={kind === "agents" ? "docs-assistant" : "my-resource"}
+        placeholder={
+          kind === "agents"
+            ? "docs-assistant"
+            : kind === "model-profiles"
+              ? "openai-sol"
+              : "my-resource"
+        }
       />
     </Field>
   );
@@ -321,7 +335,10 @@ export function ResourceForm({
                     <option value="openai_responses">OpenAI Responses</option>
                   </select>
                 </Field>
-                <Field label="模型名称 *">
+                <Field
+                  label="模型名称 *"
+                  hint="供应商提供的完整型号，例如 gpt-6.1-sol，允许包含点号。"
+                >
                   <input
                     required
                     value={String(values.model_id || "")}

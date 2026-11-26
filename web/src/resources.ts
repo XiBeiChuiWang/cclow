@@ -188,6 +188,9 @@ export const defaults: Record<string, Record<string, unknown>> = {
     input_template: { content: [{ type: "text", text: "" }] },
   },
 };
+export const resourceIdPattern = "[A-Za-z0-9_\\-]{1,96}";
+const resourceId = new RegExp(`^${resourceIdPattern}$`);
+
 export interface ModelReference {
   scope: "platform" | "project";
   id: string;
@@ -204,6 +207,12 @@ export async function saveModel(
     onSecretSaved?: (ref: ModelReference) => void;
   } = {},
 ) {
+  // Validate before the first write: an invalid model ID must not create an
+  // orphaned encrypted credential that the model cannot reference.
+  if (typeof body.id !== "string" || !resourceId.test(body.id))
+    throw new Error(
+      "资源 ID 需为 1–96 个英文字母、数字、连字符或下划线，不能含点号或空格；例如 openai-sol。模型名称可以填写 gpt-6.1-sol。",
+    );
   const scope = options.scope || "project",
     base = scope === "platform" ? "/admin/v1" : api.projectPath(),
     values = { ...body };
