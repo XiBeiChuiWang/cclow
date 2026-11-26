@@ -1,4 +1,4 @@
-// Package processtool executes declared JSON programs through the durable Docker adapter.
+// Package processtool executes declared JSON programs through a deployment-approved execution driver.
 package processtool
 
 import (
@@ -12,9 +12,9 @@ import (
 	"strings"
 )
 
-type Adapter struct{ docker *environment.Docker }
+type Adapter struct{ executor environment.Driver }
 
-func New(d *environment.Docker) *Adapter { return &Adapter{d} }
+func New(d environment.Driver) *Adapter { return &Adapter{d} }
 func version(b core.BoundProcessTool) string {
 	raw, _ := json.Marshal(b)
 	sum := sha256.Sum256(raw)
@@ -69,7 +69,7 @@ func (a *Adapter) Prepare(ctx context.Context, v core.ToolInvocation, cfg core.A
 		return e
 	}
 	v, cfg = transform(v, cfg, b)
-	return a.docker.Prepare(ctx, v, cfg)
+	return a.executor.Prepare(ctx, v, cfg)
 }
 func (a *Adapter) Execute(ctx context.Context, v core.ToolInvocation, cfg core.AgentConfig) (core.ToolResult, error) {
 	b, e := a.bound(v, cfg)
@@ -77,7 +77,7 @@ func (a *Adapter) Execute(ctx context.Context, v core.ToolInvocation, cfg core.A
 		return core.ToolResult{}, e
 	}
 	v, cfg = transform(v, cfg, b)
-	result, e := a.docker.Execute(ctx, v, cfg)
+	result, e := a.executor.Execute(ctx, v, cfg)
 	if e != nil || result.Error != nil || result.ExitCode != 0 {
 		return result, e
 	}
@@ -95,7 +95,7 @@ func (a *Adapter) Cancel(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 		return core.ToolResult{}, e
 	}
 	v, cfg = transform(v, cfg, b)
-	return a.docker.Cancel(ctx, v, cfg)
+	return a.executor.Cancel(ctx, v, cfg)
 }
 func (a *Adapter) RemoveTask(ctx context.Context, v core.ToolInvocation, cfg core.AgentConfig) error {
 	b, e := a.bound(v, cfg)
@@ -103,5 +103,5 @@ func (a *Adapter) RemoveTask(ctx context.Context, v core.ToolInvocation, cfg cor
 		return e
 	}
 	v, cfg = transform(v, cfg, b)
-	return a.docker.RemoveTask(ctx, v, cfg)
+	return a.executor.RemoveTask(ctx, v, cfg)
 }

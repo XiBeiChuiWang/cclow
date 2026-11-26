@@ -18,6 +18,7 @@ import (
 )
 
 type Options struct {
+	EnabledDrivers                       []string
 	Secrets                              core.SecretResolver
 	DataRoot, DockerSocket, DockerBinary string
 	HTTPClient                           *http.Client

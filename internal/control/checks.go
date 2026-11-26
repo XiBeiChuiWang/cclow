@@ -79,7 +79,7 @@ func (m *Manager) CreateCheck(ctx context.Context, p core.Principal, kind, id st
 
 type CheckRunner struct {
 	manager  *Manager
-	docker   *environment.Docker
+	executor *environment.Executor
 	mcp      *mcpclient.Manager
 	registry *skills.Registry
 	model    *model.Client
@@ -92,11 +92,11 @@ func NewCheckRunner(ctx context.Context, m *Manager) (*CheckRunner, error) {
 	if e := json.Unmarshal(m.base, &base); e != nil {
 		return nil, e
 	}
-	docker, e := environment.NewDocker(environment.Options{DataRoot: base.Environment.DataRoot, Socket: base.Environment.DockerSocket, Secrets: m.Secrets})
+	executor, e := environment.NewExecutor(environment.Options{DataRoot: base.Environment.DataRoot, Socket: base.Environment.DockerSocket, Secrets: m.Secrets}, base.Environment.EnabledDrivers)
 	if e != nil {
 		return nil, e
 	}
-	mc, e := mcpclient.New(ctx, mcpclient.Options{DataRoot: base.Environment.DataRoot, DockerSocket: base.Environment.DockerSocket, Secrets: m.Secrets})
+	mc, e := mcpclient.New(ctx, mcpclient.Options{EnabledDrivers: base.Environment.EnabledDrivers, DataRoot: base.Environment.DataRoot, DockerSocket: base.Environment.DockerSocket, Secrets: m.Secrets})
 	if e != nil {
 		return nil, e
 	}
@@ -105,7 +105,7 @@ func NewCheckRunner(ctx context.Context, m *Manager) (*CheckRunner, error) {
 		mc.Close()
 		return nil, e
 	}
-	return &CheckRunner{m, docker, mc, reg, model.New(nil).WithSecrets(m.Secrets), retrieval.NewHTTP(nil).WithSecrets(m.Secrets), delivery.NewSender(nil).WithSecrets(m.Secrets)}, nil
+	return &CheckRunner{m, executor, mc, reg, model.New(nil).WithSecrets(m.Secrets), retrieval.NewHTTP(nil).WithSecrets(m.Secrets), delivery.NewSender(nil).WithSecrets(m.Secrets)}, nil
 }
 func (r *CheckRunner) Close() error { return r.mcp.Close() }
 func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any, error) {
@@ -162,36 +162,14 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 		if j.Config.Execution == nil {
 			return nil, core.Invalid("ENVIRONMENT_REQUIRED", "execution profile unavailable")
 		}
-		cfg := j.Config
-		x := *cfg.Execution
-		x.CLIEnv = nil
-		x.CLIMounts = nil
-		x.Network = "none"
-		x.TimeoutSeconds = min(x.TimeoutSeconds, 15)
-		cfg.Execution = &x
-		v := core.ToolInvocation{ID: core.NewID("check"), TenantID: j.Resource.TenantID, ConversationID: j.Operation.ID, RunID: j.Operation.ID, CreatedAt: time.Now().UTC(), ToolCall: core.ToolCall{Name: "shell", Arguments: `{"command":"python3 -c 'import os; assert os.getuid()!=0; assert not os.access(\"/\",os.W_OK); print(\"OK\")'"}`}}
-		if e := r.docker.Prepare(ctx, v, cfg); e != nil {
-			return nil, e
+		details, err := checkEnvironment(ctx, r.executor, j)
+		if err != nil {
+			return nil, err
 		}
-		defer func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			r.docker.Cancel(cleanup, v, cfg)
-			r.docker.RemoveTask(cleanup, v, cfg)
-		}()
-		out, e := r.docker.Execute(ctx, v, cfg)
-		if e != nil {
-			return nil, e
+		for key, value := range details {
+			result[key] = value
 		}
-		if out.Error != nil {
-			return nil, out.Error
-		}
-		if out.ExitCode != 0 || out.TimedOut {
-			return nil, core.Invalid("ENVIRONMENT_CHECK_FAILED", "isolated environment probe failed")
-		}
-		result["isolated_execution"] = true
-		result["cli_policy_validated"] = true
-		result["cli_business_invoked"] = false
+
 	case "mcp-servers":
 		defs, e := r.mcp.ResolveDefinitions(ctx, j.Config, j.Operation.ID)
 		if e != nil {

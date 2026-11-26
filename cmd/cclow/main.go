@@ -89,38 +89,47 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	if err != nil {
 		return fmt.Errorf("artifact storage setup failed")
 	}
-	var tools core.ToolExecutor
-	var dockerExecutor *environment.Docker
-	{
-		docker, err := environment.NewDocker(environment.Options{Secrets: manager.Secrets, Artifacts: files, DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket})
-		if err != nil {
-			return fmt.Errorf("execution storage setup failed")
+	tools, err := environment.NewExecutor(environment.Options{Secrets: manager.Secrets, Artifacts: files, DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket}, cfg.Environment.EnabledDrivers)
+	if err != nil {
+		return fmt.Errorf("execution storage setup failed: %w", err)
+	}
+	needsDocker := false
+	for _, tenant := range cfg.Tenants {
+		if tenant.Execution != nil && core.ExecutionDriver(tenant.Execution) == "docker" {
+			needsDocker = true
 		}
-		needsDocker := false
-		for _, tenant := range cfg.Tenants {
-			if tenant.Execution != nil || len(tenant.Environments) > 0 {
+		for _, profile := range tenant.Environments {
+			if core.ExecutionDriver(&profile.ExecutionConfig) == "docker" {
 				needsDocker = true
 			}
 		}
-		if needsDocker {
-			if err = docker.Ping(startup); err != nil {
-				return fmt.Errorf("Docker execution environment is not ready: %w", err)
+		for _, server := range tenant.MCPServers {
+			if server.Execution != nil && core.ExecutionDriver(server.Execution) == "docker" {
+				needsDocker = true
 			}
 		}
-		tools = docker
-		dockerExecutor = docker
 	}
+	if needsDocker {
+		docker, err := environment.NewDocker(environment.Options{DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket})
+		if err != nil {
+			return err
+		}
+		if err = docker.Ping(startup); err != nil {
+			return fmt.Errorf("Docker execution environment is not ready: %w", err)
+		}
+	}
+
 	registry, err := skills.NewRegistry(cfg.Environment.DataRoot)
 	if err != nil {
 		return fmt.Errorf("Skill registry setup failed")
 	}
-	mcpManager, err := mcpclient.New(ctx, mcpclient.Options{Secrets: manager.Secrets, DataRoot: cfg.Environment.DataRoot, DockerSocket: cfg.Environment.DockerSocket})
+	mcpManager, err := mcpclient.New(ctx, mcpclient.Options{EnabledDrivers: cfg.Environment.EnabledDrivers, Secrets: manager.Secrets, DataRoot: cfg.Environment.DataRoot, DockerSocket: cfg.Environment.DockerSocket})
 	if err != nil {
 		return err
 	}
 	defer mcpManager.Close()
 	manager.OnStop = func(tenant string) { mcpManager.Refresh(tenant, "") }
-	router := toolrouter.New(tools, processtool.New(dockerExecutor), registry, mcpManager, retrieval.NewTools(retrieval.NewHTTP(nil).WithSecrets(manager.Secrets)))
+	router := toolrouter.New(tools, processtool.New(tools), registry, mcpManager, retrieval.NewTools(retrieval.NewHTTP(nil).WithSecrets(manager.Secrets)))
 	for _, tenant := range cfg.Tenants {
 		for _, binding := range tenant.Bindings {
 			for _, id := range append([]string{binding.AgentID}, binding.AllowedAgentIDs...) {

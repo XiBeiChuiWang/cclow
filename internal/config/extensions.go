@@ -51,7 +51,7 @@ func (c *Config) validateExtensions() error {
 				}
 			case "stdio":
 				if s.Execution == nil || s.Endpoint != "" || s.BearerTokenEnv != "" || len(s.Command) == 0 || len(s.Command) > 64 || !strings.HasPrefix(s.Command[0], "/") {
-					return fmt.Errorf("local MCP requires managed execution and an absolute container command")
+					return fmt.Errorf("stdio MCP requires managed execution and an absolute executable path")
 				}
 				for _, a := range s.Command {
 					if strings.ContainsRune(a, 0) || len(a) > 65536 {

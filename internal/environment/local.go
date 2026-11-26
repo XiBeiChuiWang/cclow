@@ -3,6 +3,7 @@
 package environment
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -301,7 +302,9 @@ func redactLocalResult(r *core.ToolResult, values []string) {
 	r.Stderr = localRedact(r.Stderr, values)
 	if len(r.Data) > 0 {
 		var data any
-		if json.Unmarshal(r.Data, &data) == nil {
+		decoder := json.NewDecoder(bytes.NewReader(r.Data))
+		decoder.UseNumber()
+		if decoder.Decode(&data) == nil {
 			var walk func(any) any
 			walk = func(v any) any {
 				switch x := v.(type) {
