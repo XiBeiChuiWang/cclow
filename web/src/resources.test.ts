@@ -101,3 +101,28 @@ test("removes cleared optional model settings when editing", async () => {
   });
   expect(body).toEqual({ parameters: null });
 });
+
+test("never overwrites a shared model secret before the model version check succeeds", async () => {
+  const calls: { path: string; options: any }[] = [];
+  const api = {
+    request: vi.fn(async (path, options) => {
+      calls.push({ path, options });
+      if (path.includes("model-profiles")) throw new Error("version conflict");
+      return { id: options?.body?.id || "shared", version: 3 };
+    }),
+  } as unknown as Api;
+  await expect(
+    saveModel(api, { id: "m", api_key_env: "secret:shared" }, "replacement", {
+      version: 2,
+    }),
+  ).rejects.toThrow("密钥已保存");
+  expect(calls.some((v) => v.path === "/v1/config/secrets/shared")).toBe(false);
+  expect(calls[0]).toMatchObject({
+    path: "/v1/config/secrets",
+    options: {
+      method: "POST",
+      body: { purpose: "model", value: "replacement" },
+    },
+  });
+  expect(calls.at(-1)!.options.body.api_key_env).not.toBe("secret:shared");
+});

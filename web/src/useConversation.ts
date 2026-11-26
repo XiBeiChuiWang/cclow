@@ -9,6 +9,7 @@ export interface Draft {
   attempt_id: string;
   delta_index: number;
   text: string;
+  incomplete?: boolean;
 }
 export function mergeDelta(
   drafts: Draft[],
@@ -35,6 +36,10 @@ export function mergeDelta(
         old?.attempt_id === delta.attempt_id
           ? old.text + delta.text
           : delta.text,
+      incomplete:
+        old?.attempt_id === delta.attempt_id
+          ? old.incomplete || delta.delta_index > old.delta_index + 1
+          : delta.delta_index > 0,
     },
   ];
 }
@@ -78,9 +83,9 @@ export function useConversation(api: Api, id: string) {
         api.request<Snapshot>(`/v1/conversations/${id}/snapshot?limit=100`, {
           signal,
         }),
-        api.request<{ items: Run[] }>(
+        api.all<Run>(
           `/v1/runs?conversation_id=${encodeURIComponent(id)}&limit=100`,
-          { signal },
+          signal,
         ),
         history
           ? api.all<Message>(
@@ -93,14 +98,17 @@ export function useConversation(api: Api, id: string) {
       const items = mergeMessages(historyItems, snapshot.messages);
       items.forEach((v) => committed.add(v.id));
       setMessages((old) => mergeMessages(old, items));
-      setRuns(runPage.items);
+      setRuns(runPage);
       setBlocked(snapshot.conversation.blocked);
       setDrafts((old) => old.filter((v) => !committed.has(v.message_id)));
       setLoading(false);
       return snapshot.last_event_id;
     };
     const scheduleRefresh = () => {
-      if (refreshInFlight) { refreshAgain = true; return; }
+      if (refreshInFlight) {
+        refreshAgain = true;
+        return;
+      }
       if (refreshTimer) return;
       refreshTimer = setTimeout(async () => {
         refreshTimer = undefined;
@@ -111,7 +119,10 @@ export function useConversation(api: Api, id: string) {
           if (alive()) setError(errorText(e));
         } finally {
           refreshInFlight = false;
-          if (refreshAgain && alive()) { refreshAgain = false; scheduleRefresh(); }
+          if (refreshAgain && alive()) {
+            refreshAgain = false;
+            scheduleRefresh();
+          }
         }
       }, 120);
     };
@@ -133,7 +144,6 @@ export function useConversation(api: Api, id: string) {
         try {
           const cursor = await refresh(true);
           if (!alive()) break;
-          setDrafts([]);
           const response = await api.response(
             `/v1/conversations/${id}/events/stream`,
             { signal, headers: cursor ? { "Last-Event-ID": cursor } : {} },

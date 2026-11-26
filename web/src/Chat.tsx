@@ -21,7 +21,8 @@ import { Empty, Loading, Logo, Notice, Status } from "./components";
 import { useConversation } from "./useConversation";
 import type { Agent, Conversation, Message, Run } from "./types";
 
-const active = (run: Run) => ["queued", "running"].includes(run.status);
+const active = (run: Run) =>
+  ["queued", "running", "waiting_tool", "canceling"].includes(run.status);
 function MessageView({ message }: { message: Message }) {
   const [copied, setCopied] = useState(false);
   const text = message.content
@@ -119,6 +120,8 @@ export function Chat({ api, onConnect }: { api: Api; onConnect: () => void }) {
   } | null>(null);
   const controllerRef = useRef(new AbortController());
   const data = useConversation(api, id);
+  const selectedId = useRef(id);
+  selectedId.current = id;
   const bottom = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -232,15 +235,20 @@ export function Chat({ api, onConnect }: { api: Api; onConnect: () => void }) {
     }
   };
   const cancel = async (run: Run) => {
+    const conversationAtStart = id;
+    const signal = controllerRef.current.signal;
+    const current = () =>
+      !signal.aborted && selectedId.current === conversationAtStart;
     try {
       await api.request(`/v1/runs/${run.id}/cancellations`, {
         method: "POST",
         body: {},
-        signal: controllerRef.current.signal,
+        signal,
       });
-      data.addRun({ ...run, cancel_requested: true });
+      if (current())
+        data.addRun({ ...run, status: "canceling", cancel_requested: true });
     } catch (e) {
-      if (!controllerRef.current.signal.aborted) setError(errorText(e));
+      if (current()) setError(errorText(e));
     }
   };
   if (!connected)
@@ -430,7 +438,13 @@ export function Chat({ api, onConnect }: { api: Api; onConnect: () => void }) {
                   <Logo small />
                 </div>
                 <div className="message-body markdown streaming">
-                  <Markdown remarkPlugins={[remarkGfm]}>{draft.text}</Markdown>
+                  {draft.incomplete ? (
+                    <p className="muted">实时连接中断过，正在等待完整回答…</p>
+                  ) : (
+                    <Markdown remarkPlugins={[remarkGfm]}>
+                      {draft.text}
+                    </Markdown>
+                  )}
                 </div>
               </article>
             ))}
@@ -465,7 +479,7 @@ export function Chat({ api, onConnect }: { api: Api; onConnect: () => void }) {
               </div>
               <button
                 className="text-button"
-                disabled={run.cancel_requested}
+                disabled={run.cancel_requested || run.status === "canceling"}
                 onClick={() => cancel(run)}
               >
                 <Square size={13} />

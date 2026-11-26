@@ -1820,6 +1820,10 @@ table.data-table {
 }
 
 @media (max-width: 800px) {
-  .sidebar { visibility: hidden; }
-  .sidebar.is-open { visibility: visible; }
+  .sidebar {
+    visibility: hidden;
+  }
+  .sidebar.is-open {
+    visibility: visible;
+  }
 }

@@ -163,6 +163,8 @@ export function Modal({
 export const statusLabels: Record<string, string> = {
   queued: "排队中",
   running: "执行中",
+  waiting_tool: "工具执行中",
+  canceling: "正在停止",
   completed: "已完成",
   failed: "失败",
   canceled: "已停止",

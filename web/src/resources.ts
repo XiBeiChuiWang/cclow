@@ -193,36 +193,19 @@ export async function saveModel(
   const values = { ...body };
   let savedRef = "";
   if (password) {
-    const reference = String(values.api_key_env || "");
-    if (reference.startsWith("secret:")) {
-      const id = reference.slice(7);
-      const old = await api.request<{ version: number }>(
-        `/v1/config/secrets/${encodeURIComponent(id)}`,
-        { purpose: "config", signal: options.signal },
-      );
-      await api.request(`/v1/config/secrets/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        purpose: "config",
-        body: { value: password },
-        version: old.version,
-        signal: options.signal,
-      });
-      savedRef = reference;
-    } else {
-      const secretId = `model_${crypto.randomUUID().replaceAll("-", "")}`;
-      await api.request("/v1/config/secrets", {
-        method: "POST",
-        purpose: "config",
-        signal: options.signal,
-        body: {
-          id: secretId,
-          purpose: "model",
-          value: password,
-          description: `模型 ${body.id} 的 API Key`,
-        },
-      });
-      savedRef = `secret:${secretId}`;
-    }
+    const secretId = `model_${crypto.randomUUID().replaceAll("-", "")}`;
+    await api.request("/v1/config/secrets", {
+      method: "POST",
+      purpose: "config",
+      signal: options.signal,
+      body: {
+        id: secretId,
+        purpose: "model",
+        value: password,
+        description: `模型 ${body.id} 的 API Key`,
+      },
+    });
+    savedRef = `secret:${secretId}`;
     values.api_key_env = savedRef;
     options.onSecretSaved?.(savedRef);
   }
