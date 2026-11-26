@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	"net/http"
@@ -116,7 +117,7 @@ func (s *Service) Feishu(ctx context.Context, bindingID string, headers http.Hea
 		return result, e
 	}
 	f := binding.Feishu
-	if f == nil || len(raw) > 1<<20 {
+	if f == nil || f.Mode == "websocket" || len(raw) > 1<<20 {
 		return result, authError()
 	}
 	credential, secretErr := secret.Resolve(ctx, s.secrets, tenant.ID, "channel", f.VerificationTokenEnv)
@@ -178,6 +179,14 @@ func (s *Service) Feishu(ctx context.Context, bindingID string, headers http.Hea
 	if (f.EncryptKeyEnv == "" || h.Token != "") && subtle.ConstantTimeCompare([]byte(h.Token), []byte(token)) != 1 || h.AppID != f.AppID || f.TenantKey != "" && h.TenantKey != f.TenantKey {
 		return result, authError()
 	}
+	return s.feishuMessage(ctx, tenant, binding, payload)
+}
+
+// feishuMessage is shared by authenticated webhook and SDK socket ingress.
+func (s *Service) feishuMessage(ctx context.Context, tenant config.Tenant, binding config.Binding, payload feishuPayload) (FeishuResult, error) {
+	var result FeishuResult
+	f := binding.Feishu
+	h := payload.Header
 	if h.EventType != "im.message.receive_v1" {
 		return result, nil
 	}
@@ -222,7 +231,11 @@ func (s *Service) Feishu(ctx context.Context, bindingID string, headers http.Hea
 	}
 	// The semantic source is the message: protocol retries can have another event
 	// envelope without creating a second user input for the same message.
-	envelope := Envelope{ActorUserID: "feishu:" + key(f.AppID, event.Sender.SenderID.OpenID), SourceRequestID: "feishu:" + m.MessageID, ConversationKey: "feishu:" + key(m.ChatType, m.ChatID, thread), Input: core.Input{Content: []core.ContentBlock{{Type: "text", Text: content.Text}}}, Metadata: metadata}
+	credentialContext := "group"
+	if m.ChatType == "p2p" {
+		credentialContext = "private"
+	}
+	envelope := Envelope{CredentialContext: credentialContext, ActorUserID: core.FeishuUserID(f.AppID, event.Sender.SenderID.OpenID), SourceRequestID: "feishu:" + m.MessageID, ConversationKey: "feishu:" + key(m.ChatType, m.ChatID, thread), Input: core.Input{Content: []core.ContentBlock{{Type: "text", Text: content.Text}}}, Metadata: metadata}
 	run, dup, e := s.accept(ctx, tenant, binding, envelope, &core.FeishuReply{ChatID: m.ChatID, MessageID: m.MessageID, ThreadID: thread}, h.EventID)
 	if e != nil {
 		return result, e

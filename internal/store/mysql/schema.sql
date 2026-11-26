@@ -356,3 +356,14 @@ CREATE TABLE IF NOT EXISTS management_jobs (
  PRIMARY KEY (tenant_id,id),
  KEY management_pending (status,created_at,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+CREATE TABLE IF NOT EXISTS feishu_connections (
+ app_hash BINARY(32) NOT NULL PRIMARY KEY,
+ tenant_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ binding_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ lease_owner VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ lease_until DATETIME(6) NOT NULL,
+ epoch BIGINT NOT NULL,
+ data JSON NOT NULL,
+ KEY feishu_binding(tenant_id,binding_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

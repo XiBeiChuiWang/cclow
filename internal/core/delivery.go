@@ -18,6 +18,7 @@ type WebhookIngress struct {
 	Keys map[string]string `json:"keys"`
 }
 type FeishuConfig struct {
+	Mode                 string `json:"mode,omitempty"`
 	AppID                string `json:"app_id"`
 	AppSecretEnv         string `json:"app_secret_env"`
 	VerificationTokenEnv string `json:"verification_token_env"`

@@ -73,3 +73,33 @@ func TestFeishuApplicationCannotSpanAITenants(t *testing.T) {
 		t.Fatal("same vendor identity accepted in different AI tenants")
 	}
 }
+
+func TestFeishuWebsocketModeNeedsNoWebhookTokenAndPreservesLegacy(t *testing.T) {
+	for _, mode := range []string{"websocket", "webhook", "", "invalid"} {
+		var doc map[string]any
+		json.Unmarshal([]byte(valid), &doc)
+		tenant := doc["tenants"].([]any)[0].(map[string]any)
+		f := map[string]any{"app_id": "app", "app_secret_env": "FEISHU_SECRET", "group_policy": "all"}
+		if mode != "" {
+			f["mode"] = mode
+		}
+		if mode == "webhook" || mode == "" {
+			f["verification_token_env"] = "FEISHU_TOKEN"
+		}
+		tenant["bindings"] = []any{map[string]any{"id": "socket", "kind": "feishu", "agent_id": "agent_a", "feishu": f}}
+		raw, _ := json.Marshal(doc)
+		c, e := load(t, string(raw))
+		if mode == "invalid" {
+			if e == nil {
+				t.Fatal("invalid transport accepted")
+			}
+			continue
+		}
+		if e != nil {
+			t.Fatal(mode, e)
+		}
+		if c.Tenants[0].Bindings[0].Feishu.Mode != mode {
+			t.Fatal("legacy transport normalized unexpectedly")
+		}
+	}
+}

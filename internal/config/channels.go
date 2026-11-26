@@ -22,6 +22,7 @@ func (c *Config) validateChannels() error {
 	validRef := func(v string) bool { return validSecretRef(v) && !reserved[v] }
 	ingress := map[string]bool{}
 	feishuTenants := map[string]string{}
+	feishuModes := map[string]string{}
 	for ti := range c.Tenants {
 		t := &c.Tenants[ti]
 		endpoints := map[string]bool{}
@@ -70,12 +71,16 @@ func (c *Config) validateChannels() error {
 				}
 			case "feishu":
 				f := b.Feishu
-				if f == nil || b.Webhook != nil || f.AppID == "" || !validRef(f.AppSecretEnv) || !validRef(f.VerificationTokenEnv) || (f.EncryptKeyEnv != "" && !validRef(f.EncryptKeyEnv)) || b.DefaultOutputID != "" {
+				if f == nil || b.Webhook != nil || f.AppID == "" || !validRef(f.AppSecretEnv) || (f.Mode != "websocket" && !validRef(f.VerificationTokenEnv)) || (f.Mode != "" && f.Mode != "webhook" && f.Mode != "websocket") || (f.VerificationTokenEnv != "" && !validRef(f.VerificationTokenEnv)) || (f.EncryptKeyEnv != "" && !validRef(f.EncryptKeyEnv)) || b.DefaultOutputID != "" {
 					return fmt.Errorf("invalid Feishu binding credentials or default output")
 				}
 				if prior := feishuTenants[f.AppID]; prior != "" && prior != t.ID {
 					return fmt.Errorf("Feishu app ID must belong to one AI tenant")
 				}
+				if previous, ok := feishuModes[f.AppID]; ok && (previous == "websocket" || f.Mode == "websocket") {
+					return fmt.Errorf("WebSocket Feishu app must have one binding")
+				}
+				feishuModes[f.AppID] = f.Mode
 				feishuTenants[f.AppID] = t.ID
 				if f.APIBase == "" {
 					f.APIBase = "https://open.feishu.cn"
@@ -90,7 +95,7 @@ func (c *Config) validateChannels() error {
 				if f.GroupPolicy != "mentions" && f.GroupPolicy != "all" {
 					return fmt.Errorf("Feishu group policy must be mentions or all")
 				}
-				if f.GroupPolicy == "mentions" && f.BotOpenID == "" {
+				if f.GroupPolicy == "mentions" && f.BotOpenID == "" && f.Mode != "websocket" {
 					return fmt.Errorf("mention-only group replies require bot_open_id")
 				}
 			default:
