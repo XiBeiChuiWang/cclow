@@ -12,7 +12,7 @@
 
 - Bearer 应用 Key 从请求头传递；不放入 URL。浏览器使用 fetch 读取 SSE，以便携带 Authorization。
 - 持久事件具有 `conversation_id:seq` ID，按会话单调排序。`Last-Event-ID` 或 `after_event_id` 表示排他恢复位置；同时提供时必须一致。重放可能重复，消费端按事件 ID 去重。
-- `assistant.delta`、`assistant.reasoning_delta` 及 `stream.ready/error` 没有持久 ID；原始帧解析器不继承上一帧 ID。delta 是尽力推送，不保证断线补齐；最终以 `message.committed` 或快照为准。
+- `assistant.delta` 及 `stream.ready/error` 没有持久 ID；原始帧解析器不继承上一帧 ID。delta 是尽力推送，不保证断线补齐；最终以 `message.committed` 或快照为准。
 - 快照的 `last_event_id` 是与该快照一致的边界。先加载快照，再从该位置订阅；需要完整事件审计的消费者应从自己的最后成功处理游标重放。
 - 心跳约每 10 秒发送；反向代理关闭响应缓冲、配置足够长的读取超时。慢客户端可断开重连。关闭订阅不取消 Run，取消通过 HTTP 明确发起。
 - 连接前错误使用 HTTP problem JSON；连接后错误使用 `stream.error`。客户端网络错误、408、429 和 5xx 退避重试；其他 4xx 显示错误并停止自动重试，更新连接配置或手动重载后再连接。

@@ -3,7 +3,7 @@
   "info": {
     "title": "cclow runtime API",
     "version": "0.7.0-dev",
-    "description": "Lightweight multi-tenant Go/Hertz Agent core: durable model/tool computation, isolated Docker execution, Skills/context compaction, MCP/retrieval, Feishu/Webhook deliveries, versioned management, files, schedules, explicit reconciliation and read-only checks. All 131 approved operations are implemented; live vendor integration is deployment-specific."
+    "description": "Lightweight multi-tenant Go/Hertz Agent core: durable model/tool computation, Docker execution or explicitly enabled local host execution, Skills/context compaction, MCP/retrieval, Feishu/Webhook deliveries, versioned management, files, schedules, explicit reconciliation and read-only checks. All 131 approved operations are implemented; live vendor integration is deployment-specific. Commands and queries use HTTP; application event streaming uses SSE. WebSocket is not currently exposed."
   },
   "servers": [
     {
@@ -1031,6 +1031,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "Accept",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "const": "text/event-stream"
+            },
+            "description": "Recommended content negotiation header."
           }
         ],
         "responses": {
@@ -1040,6 +1049,21 @@
               "text/event-stream": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            },
+            "headers": {
+              "X-Accel-Buffering": {
+                "schema": {
+                  "type": "string",
+                  "const": "no"
+                },
+                "description": "Disable compatible reverse proxy buffering."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
                 }
               }
             }
@@ -1055,7 +1079,32 @@
             }
           }
         },
-        "description": "Durable IDs are conversation_id:seq (seq serialized as decimal string). Transient deltas and stream.ready/error controls have no ID. Resume only from the last durable ID; reconcile snapshot after reconnect. Slow clients reconnect; disconnect does not cancel the run. Transient progress is best effort and can precede replayed facts. Reverse proxies must disable buffering."
+        "description": "Durable IDs are conversation_id:seq (seq serialized as decimal string). Transient deltas and stream.ready/error controls have no ID. Resume only from the last durable ID; reconcile snapshot after reconnect. Slow clients reconnect; disconnect does not cancel the run. Transient progress is best effort and can precede replayed facts. Reverse proxies must disable buffering. Send Authorization: Bearer in headers; browser clients should use fetch streaming when custom authorization headers are needed. Cursor is exclusive; query/header cursors must agree. Invalid or unauthorized requests return problem JSON before opening the stream. Heartbeats are comments approximately every 10 seconds. The stream remains open after a run finishes because it belongs to the conversation. Ignore unknown event types; transient frames must not inherit a durable ID from the previous frame. See docs/http-sse-integration.md.",
+        "x-sse": {
+          "durable": {
+            "schema": {
+              "$ref": "#/components/schemas/Event"
+            },
+            "id_format": "{conversation_id}:{seq}",
+            "cursor_exclusive": true,
+            "replay": "Client resumes from its last successfully applied durable event ID; deduplicate replays by ID."
+          },
+          "transient": {
+            "assistant.delta": {
+              "$ref": "#/components/schemas/AssistantDelta"
+            }
+          },
+          "controls": {
+            "stream.ready": {
+              "$ref": "#/components/schemas/StreamReady"
+            },
+            "stream.error": {
+              "$ref": "#/components/schemas/StreamError"
+            }
+          },
+          "heartbeat_seconds": 10,
+          "disconnect_cancels_run": false
+        }
       }
     },
     "/v1/artifacts": {
@@ -15976,7 +16025,9 @@
             "type": "string"
           },
           "seq": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Monotonic conversation sequence encoded as a decimal string; do not convert to a JavaScript Number."
           },
           "occurred_at": {
             "type": "string"
@@ -15997,7 +16048,8 @@
           "occurred_at",
           "data"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Durable conversation event. SSE event name equals type; SSE id equals id. data is the type-specific payload, not an additional event envelope. Unknown event types may be added compatibly."
       },
       "ContentBlock": {
         "oneOf": [
@@ -19947,6 +19999,75 @@
           "parameters"
         ],
         "type": "object"
+      },
+      "AssistantDelta": {
+        "type": "object",
+        "description": "Best-effort transient text, without a durable SSE id. Deduplicate by message_id + attempt_id + delta_index. A new attempt replaces previous attempt text; gaps require final committed message/snapshot reconciliation.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "assistant.delta"
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "attempt_id": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "delta_index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "conversation_id",
+          "run_id",
+          "attempt_id",
+          "message_id",
+          "delta_index"
+        ],
+        "additionalProperties": false
+      },
+      "StreamReady": {
+        "type": "object",
+        "description": "Connection opened; after_event_id echoes the starting durable replay boundary. This control does not advance a consumer checkpoint.",
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "after_event_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "after_event_id"
+        ],
+        "additionalProperties": false
+      },
+      "StreamError": {
+        "type": "object",
+        "description": "Connection-level recovery signal after SSE headers were sent. It does not mean the Run failed; reconnect with the last durable cursor.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "const": "RECONNECT_REQUIRED"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "additionalProperties": false
       }
     }
   }

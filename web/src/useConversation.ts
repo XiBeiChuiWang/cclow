@@ -148,7 +148,13 @@ export function useConversation(api: Api, id: string) {
           if (!alive()) break;
           const response = await api.response(
             `/v1/conversations/${id}/events/stream`,
-            { signal, headers: { Accept: "text/event-stream", ...(cursor ? { "Last-Event-ID": cursor } : {}) } },
+            {
+              signal,
+              headers: {
+                Accept: "text/event-stream",
+                ...(cursor ? { "Last-Event-ID": cursor } : {}),
+              },
+            },
           );
           if (
             !response.body ||
@@ -195,7 +201,12 @@ export function useConversation(api: Api, id: string) {
         } catch (e) {
           if (!alive()) break;
           setLoading(false);
-          if (e instanceof ApiError && e.status >= 400 && e.status < 500 && ![408, 429].includes(e.status)) {
+          if (
+            e instanceof ApiError &&
+            e.status >= 400 &&
+            e.status < 500 &&
+            ![408, 429].includes(e.status)
+          ) {
             setStream("连接已停止");
             setError(errorText(e));
             break;

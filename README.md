@@ -37,6 +37,8 @@ curl http://127.0.0.1:8080/openapi.json
 
 SSE 地址为 `/v1/conversations/{id}/events/stream`。持久事件含 `id: conversation_id:seq`，可用 `Last-Event-ID` 恢复；瞬态 delta 没有 ID，最终消息通过快照对齐。部署反向代理时关闭 SSE 缓冲。
 
+对外标准接入采用 **HTTP API + SSE**，暂不开放应用 WebSocket。上游接入流程、curl 示例、事件格式、续传与错误处理见 [HTTP/SSE 接入指南](docs/http-sse-integration.md)。
+
 ## Web 聊天与配置中心
 
 仓库包含 React + TypeScript 控制台。构建后由同一个 Go 服务托管，无需额外的 Node 生产进程：
