@@ -31,11 +31,11 @@
 
 **Interfaces:** Existing Generate contract; add ModelState json.RawMessage on internal message/request/response types, excluded from public serialization. Persist via an internal persistedMessage wrapper.
 
-- [ ] Write HTTP fixture tests for POST /v1/responses, max_output_tokens, streaming text, flat tools with strict:false and sanitized errors; run `go test ./internal/model -run Responses -count=1` and observe missing protocol failures.
-- [ ] Implement protocol dispatch, bounded SSE parsing, authoritative completed output validation, ordered state replay scoped to config, error/cancellation handling. Add config acceptance and parameter protection tests.
-- [ ] Write and run failing MySQL recovery/privacy and context projection tests, implement state persistence/projection and conservative budget accounting.
-- [ ] Verify connectivity checks retain Responses output budget, while chat check behavior stays compatible.
-- [ ] Run `go test ./internal/model ./internal/config ./internal/context` and full acceptance with MySQL/Docker. Expected PASS. Commit backend change.
+- [x] Write HTTP fixture tests for POST /v1/responses, max_output_tokens, streaming text, flat tools with strict:false and sanitized errors; run `go test ./internal/model -run Responses -count=1` and observe missing protocol failures.
+- [x] Implement protocol dispatch, bounded SSE parsing, authoritative completed output validation, ordered state replay scoped to config, error/cancellation handling. Add config acceptance and parameter protection tests.
+- [x] Write and run failing MySQL recovery/privacy and context projection tests, implement state persistence/projection and conservative budget accounting.
+- [x] Verify connectivity checks retain Responses output budget, while chat check behavior stays compatible.
+- [x] Run `go test ./internal/model ./internal/config ./internal/context` and full acceptance with MySQL/Docker. Expected PASS. Commit backend change.
 
 ### Task 2: Console support and release
 
@@ -43,7 +43,7 @@
 
 **Interfaces:** Consumes Task 1 protocol openai_responses; keep existing model schema shape and credential workflow.
 
-- [ ] Write console test selecting Responses and saving an official model configuration; run frontend test, observe failure before option exists.
-- [ ] Add protocol option and concise field guidance, document exact Sol settings and agent binding steps.
-- [ ] Run frontend tests/build and full acceptance. Expected PASS. Obtain fresh focused review and address important findings with regression tests.
-- [ ] Build and restart the authorized local preview service, verify readiness and served assets. Commit/push feature branch. Record limits of live provider verification.
+- [x] Write console test selecting Responses and saving an official model configuration; run frontend test, observe failure before option exists.
+- [x] Add protocol option and concise field guidance, document exact Sol settings and agent binding steps.
+- [x] Run frontend tests/build and full acceptance. Expected PASS. Obtain fresh focused review and address important findings with regression tests.
+- [x] Build and restart the authorized local preview service, verify readiness and served assets. Commit/push feature branch. Record limits of live provider verification.
