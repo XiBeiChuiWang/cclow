@@ -7,23 +7,29 @@ import (
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/environment"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 type cliInput struct {
-	mu      sync.Mutex
-	writer  io.WriteCloser
-	secrets []string
-	log     func(string)
-	pending []byte
-	silent  bool
+	mu       sync.Mutex
+	writer   io.WriteCloser
+	secrets  []string
+	log      func(string)
+	pending  []byte
+	buffered []byte
+	overflow bool
+	profile  string
+	silent   bool
 }
 
 func (i *cliInput) Write(raw []byte) (int, error) {
@@ -41,16 +47,64 @@ func (i *cliInput) Write(raw []byte) (int, error) {
 		}
 		line := string(i.pending[:pos+1])
 		i.pending = i.pending[pos+1:]
-		for _, s := range i.secrets {
-			line = strings.ReplaceAll(line, s, "[REDACTED]")
-		}
-		i.log(line)
+		i.capture(line)
 	}
 	if len(i.pending) > 16384 {
 		i.pending = nil
-		i.log("[oversized output line omitted]\n")
+		i.buffered = nil
+		i.overflow = true
 	}
 	return n, nil
+}
+
+// Only an explicit adapter instruction is public before login completes. Generic
+// stdout/stderr may contain a token before its credential file exists.
+func (i *cliInput) capture(line string) {
+	if strings.HasPrefix(line, "CCLOW_AUTH_INSTRUCTION ") {
+		var instruction struct {
+			URL    string `json:"url"`
+			Code   string `json:"code"`
+			Prompt string `json:"prompt"`
+		}
+		decoder := json.NewDecoder(strings.NewReader(strings.TrimPrefix(line, "CCLOW_AUTH_INSTRUCTION ")))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&instruction) == nil {
+			u, err := url.Parse(instruction.URL)
+			if err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.Fragment == "" && len(instruction.URL) <= 2048 && len(instruction.Code) <= 256 && !strings.ContainsAny(instruction.Code, "\r\n\x00") {
+				i.logSafe("Open " + u.String() + " code " + instruction.Code + "\n")
+				return
+			}
+			if instruction.URL == "" && instruction.Code == "" && instruction.Prompt == "enter_code" {
+				i.log("Enter code\n")
+				return
+			}
+		}
+	}
+	if i.overflow {
+		return
+	}
+	if len(line) > 16384-len(i.buffered) {
+		i.overflow = true
+		i.buffered = nil
+		return
+	}
+	i.buffered = append(i.buffered, []byte(line)...)
+}
+
+// Inspect before every persistence boundary, including the unterminated final
+// line. A profile that cannot be inspected must never enable raw output logging.
+func (i *cliInput) logSafe(line string) {
+	values, err := environment.ProfileCredentialValues(i.profile)
+	if err != nil {
+		i.log("[login output withheld: profile could not be inspected]\n")
+		return
+	}
+	for _, value := range append(values, i.secrets...) {
+		if value != "" {
+			line = strings.ReplaceAll(line, value, "[REDACTED]")
+		}
+	}
+	i.log(line)
 }
 func (i *cliInput) close() {
 	i.mu.Lock()
@@ -59,13 +113,17 @@ func (i *cliInput) close() {
 		i.writer.Close()
 		i.writer = nil
 	}
-	if !i.silent && len(i.pending) > 0 {
-		line := string(i.pending)
-		for _, s := range i.secrets {
-			line = strings.ReplaceAll(line, s, "[REDACTED]")
+	if !i.silent {
+		if len(i.pending) > 0 {
+			i.capture(string(i.pending))
 		}
-		i.log(line)
+		if i.overflow {
+			i.log("[oversized login output withheld]\n")
+		} else if len(i.buffered) > 0 {
+			i.logSafe(string(i.buffered))
+		}
 	}
+	i.buffered = nil
 	i.pending = nil
 }
 func (m *Manager) CLIAuthInput(ctx context.Context, p core.Principal, id, input string) error {
@@ -95,6 +153,7 @@ func (m *Manager) CLIAuthInput(ctx context.Context, p core.Principal, id, input 
 	i.secrets = append(i.secrets, input)
 	i.silent = true
 	i.pending = nil
+	i.buffered = nil
 	if file, ok := i.writer.(*os.File); ok {
 		if e := file.SetWriteDeadline(time.Now().Add(2 * time.Second)); e != nil {
 			return core.Conflict("CLI_INPUT_UNAVAILABLE", "interactive input deadline unavailable")
@@ -179,6 +238,17 @@ func (m *Manager) profileCommand(ctx context.Context, tenant string, p core.CLIA
 		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		cmd.Env = env
 		cmd.Dir = profile
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error {
+			if cmd.Process == nil {
+				return os.ErrProcessDone
+			}
+			err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			if err == syscall.ESRCH {
+				return os.ErrProcessDone
+			}
+			return err
+		}
 		cmd.WaitDelay = 2 * time.Second
 		return cmd, nil
 	}
@@ -196,8 +266,9 @@ func (m *Manager) profileCommand(ctx context.Context, tenant string, p core.CLIA
 	if network == "host" || strings.HasPrefix(network, "container:") {
 		return nil, core.Invalid("INVALID_CLI_ENVIRONMENT", "unsafe Docker network")
 	}
+	uid, gid := environment.CLIProfileIdentity(selected.UID, selected.GID)
 	containerName := "cclow-auth-" + core.NewID("profile")
-	args := []string{"--host", "unix://" + cfg.Environment.DockerSocket, "run", "--name", containerName, "--rm", "-i", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--network", network, "--user", fmt.Sprintf("%d:%d", selected.UID, selected.GID), "--tmpfs", "/tmp:rw,nosuid,size=67108864", "--mount", "type=bind,source=" + profile + ",target=/profile", "--env", "HOME=/profile", "--env", "XDG_CONFIG_HOME=/profile/.config", "--env", "XDG_CACHE_HOME=/profile/.cache", "--env", "XDG_DATA_HOME=/profile/.local/share"}
+	args := []string{"--host", "unix://" + cfg.Environment.DockerSocket, "run", "--name", containerName, "--rm", "-i", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--network", network, "--user", fmt.Sprintf("%d:%d", uid, gid), "--tmpfs", "/tmp:rw,nosuid,size=67108864", "--mount", "type=bind,source=" + profile + ",target=/profile", "--env", "HOME=/profile", "--env", "XDG_CONFIG_HOME=/profile/.config", "--env", "XDG_CACHE_HOME=/profile/.cache", "--env", "XDG_DATA_HOME=/profile/.local/share"}
 	if p.ProfileEnv != "" {
 		args = append(args, "--env", p.ProfileEnv+"=/profile")
 	}
@@ -225,9 +296,9 @@ func (m *Manager) profileCommand(ctx context.Context, tenant string, p core.CLIA
 			args = append(args, "--mount", "type=bind,source="+resolved+",target=/cli/"+target+",readonly")
 		}
 	}
-	if selected.UID > 0 || selected.GID > 0 {
+	if os.Geteuid() == 0 && (uid > 0 || gid > 0) {
 		for _, dir := range []string{profile, filepath.Join(profile, ".config"), filepath.Join(profile, ".cache"), filepath.Join(profile, ".local"), filepath.Join(profile, ".local", "share")} {
-			if e = os.Chown(dir, selected.UID, selected.GID); e != nil {
+			if e = os.Chown(dir, uid, gid); e != nil {
 				return nil, core.Invalid("CLI_PROFILE_PERMISSIONS", "could not assign profile ownership to Docker execution identity")
 			}
 		}
@@ -305,7 +376,7 @@ func (m *Manager) runCLIAuthJob(ctx context.Context, j core.ManagementJob, log f
 		if e != nil {
 			return e
 		}
-		input := &cliInput{log: log, silent: request.Action != "login"}
+		input := &cliInput{log: log, profile: profile, silent: request.Action != "login"}
 		input.writer, e = cmd.StdinPipe()
 		if e != nil {
 			return e
@@ -327,22 +398,30 @@ func (m *Manager) runCLIAuthJob(ctx context.Context, j core.ManagementJob, log f
 			check.Stderr = io.Discard
 			runErr = check.Run()
 		}
+		if runErr != nil {
+			input.mu.Lock()
+			input.silent = true
+			input.mu.Unlock()
+		}
 		if request.Action == "logout" {
 			_, e = m.RevokeCLIConnection(ctx, admin, c.ID)
 			if e != nil {
 				return e
 			}
 		} else {
-			c, e = m.Store.UpdateCLIConnection(ctx, j.TenantID, c.ID, func(c *core.CLIConnection, cipher []byte) ([]byte, error) {
-				if c.Version != version || c.Status == "revoked" {
-					return nil, core.Conflict("CLI_AUTH_CHANGED", "authorization was revoked or changed while command ran")
-				}
-				if runErr == nil {
-					c.Status = "active"
-				} else {
-					c.Status = "pending"
-				}
-				return cipher, nil
+			e = m.Store.WithManagementPublication(ctx, j, func() error {
+				c, e = m.Store.UpdateCLIConnection(ctx, j.TenantID, c.ID, func(c *core.CLIConnection, cipher []byte) ([]byte, error) {
+					if c.Version != version || c.Status == "revoked" {
+						return nil, core.Conflict("CLI_AUTH_CHANGED", "authorization was revoked or changed while command ran")
+					}
+					if runErr == nil {
+						c.Status = "active"
+					} else {
+						c.Status = "pending"
+					}
+					return cipher, nil
+				})
+				return e
 			})
 			if e != nil {
 				return e

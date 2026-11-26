@@ -214,7 +214,7 @@ func (l *Local) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Age
 	if len(cfg.Execution.CLIAuth) > 0 {
 		for _, item := range env {
 			if strings.HasPrefix(item, "HOME=") {
-				if profileValues, pe := profileCredentialValues(strings.TrimPrefix(item, "HOME=")); pe == nil {
+				if profileValues, pe := ProfileCredentialValues(strings.TrimPrefix(item, "HOME=")); pe == nil {
 					values = append(values, profileValues...)
 				} else {
 					result = core.ToolResult{ExitCode: 1, Error: core.AsError(pe), Stderr: "CLI profile could not be inspected; private output withheld"}
@@ -311,7 +311,7 @@ func (l *Local) processEnv(ctx context.Context, tenant string, x *core.Execution
 	env, authValues := authEnvironment(env, material, material.Profile)
 	values = append(values, authValues...)
 	if material.Profile != "" {
-		profileValues, e := profileCredentialValues(material.Profile)
+		profileValues, e := ProfileCredentialValues(material.Profile)
 		if e != nil {
 			return nil, nil, e
 		}

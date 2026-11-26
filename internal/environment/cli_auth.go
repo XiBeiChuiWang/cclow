@@ -70,9 +70,10 @@ func authEnvironment(env []string, material core.CLIAuthMaterial, home string) (
 	return env, values
 }
 
-// Profile files are private credentials, not tool output. Collect recognized
+// ProfileCredentialValues inspects private credential files for output redaction.
+// Collect recognized
 // credential fields as well as opaque small credential files for redaction.
-func profileCredentialValues(path string) ([]string, error) {
+func ProfileCredentialValues(path string) ([]string, error) {
 	root, e := os.OpenRoot(path)
 	if e != nil {
 		return nil, e
@@ -154,4 +155,14 @@ func profileCredentialValues(path string) ([]string, error) {
 		return nil
 	})
 	return values, e
+}
+
+// CLIProfileIdentity keeps private bind-mounted profiles accessible to both Core
+// and the container. An unprivileged Core cannot chown to the configured Docker
+// identity; use its non-root UID/GID consistently for login and runtime instead.
+func CLIProfileIdentity(uid, gid int) (int, int) {
+	if os.Geteuid() != 0 {
+		return os.Geteuid(), os.Getegid()
+	}
+	return uid, gid
 }

@@ -261,7 +261,15 @@ func (d *Docker) containerDefinition(ctx context.Context, v core.ToolInvocation,
 	if x.Network == "host" || strings.HasPrefix(x.Network, "container:") {
 		return nil, core.Invalid("INVALID_ENVIRONMENT", "unsafe network mode")
 	}
-	workspace, output, e := d.directories(v, x.UID, x.GID)
+	material, authErr := d.cliAuthMaterial(ctx, v.TenantID, v.RunID, x)
+	if authErr != nil {
+		return nil, authErr
+	}
+	uid, gid := x.UID, x.GID
+	if material.Profile != "" {
+		uid, gid = CLIProfileIdentity(uid, gid)
+	}
+	workspace, output, e := d.directories(v, uid, gid)
 	if e != nil {
 		return nil, unavailable()
 	}
@@ -301,10 +309,6 @@ func (d *Docker) containerDefinition(ctx context.Context, v core.ToolInvocation,
 		}
 		env = append(env, key+"="+credential.Value)
 	}
-	material, authErr := d.cliAuthMaterial(ctx, v.TenantID, v.RunID, x)
-	if authErr != nil {
-		return nil, authErr
-	}
 	if material.Profile != "" {
 		mounts = append(mounts, map[string]any{"Type": "bind", "Source": material.Profile, "Target": "/cli-auth-profile", "ReadOnly": false})
 	}
@@ -318,7 +322,7 @@ func (d *Docker) containerDefinition(ctx context.Context, v core.ToolInvocation,
 	if network == "" {
 		network = "none"
 	}
-	definition := map[string]any{"Image": x.Image, "User": fmt.Sprintf("%d:%d", x.UID, x.GID), "Entrypoint": []string{"python3", "-c", helper}, "Cmd": []string{string(payload)}, "WorkingDir": "/workspace", "Env": env, "Labels": TaskLabels(v, cfg), "AttachStdout": true, "AttachStderr": true, "Tty": false, "StopTimeout": 2, "HostConfig": map[string]any{"ReadonlyRootfs": true, "Privileged": false, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Memory": x.MemoryMiB << 20, "MemorySwap": x.MemoryMiB << 20, "NanoCPUs": x.CPUMillis * 1000000, "PidsLimit": x.PIDs, "NetworkMode": network, "Mounts": mounts, "Tmpfs": map[string]string{"/tmp": "rw,noexec,nosuid,size=67108864"}, "RestartPolicy": map[string]string{"Name": "no"}, "LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "2m", "max-file": "1"}}}}
+	definition := map[string]any{"Image": x.Image, "User": fmt.Sprintf("%d:%d", uid, gid), "Entrypoint": []string{"python3", "-c", helper}, "Cmd": []string{string(payload)}, "WorkingDir": "/workspace", "Env": env, "Labels": TaskLabels(v, cfg), "AttachStdout": true, "AttachStderr": true, "Tty": false, "StopTimeout": 2, "HostConfig": map[string]any{"ReadonlyRootfs": true, "Privileged": false, "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Memory": x.MemoryMiB << 20, "MemorySwap": x.MemoryMiB << 20, "NanoCPUs": x.CPUMillis * 1000000, "PidsLimit": x.PIDs, "NetworkMode": network, "Mounts": mounts, "Tmpfs": map[string]string{"/tmp": "rw,noexec,nosuid,size=67108864"}, "RestartPolicy": map[string]string{"Name": "no"}, "LogConfig": map[string]any{"Type": "json-file", "Config": map[string]string{"max-size": "2m", "max-file": "1"}}}}
 	return definition, nil
 }
 func safeRelative(v string) bool {
@@ -413,7 +417,7 @@ func (d *Docker) collect(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 			}
 			for _, mount := range c.Mounts {
 				if mount.Destination == "/cli-auth-profile" {
-					profileValues, pe := profileCredentialValues(mount.Source)
+					profileValues, pe := ProfileCredentialValues(mount.Source)
 					if pe != nil {
 						return core.ToolResult{ExitCode: 1, Error: core.AsError(pe), Stderr: "CLI profile could not be inspected; private output withheld"}, nil
 					}

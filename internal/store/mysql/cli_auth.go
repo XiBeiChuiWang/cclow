@@ -41,7 +41,7 @@ func (s *Store) GetCLIAuthProvider(ctx context.Context, tenant, id string) (p co
 	return
 }
 func (s *Store) ListCLIAuthProviders(ctx context.Context, tenant string) ([]core.CLIAuthProvider, error) {
-	rows, e := s.db.QueryContext(ctx, "SELECT data FROM cli_auth_providers WHERE tenant_id=? ORDER BY id LIMIT 100", tenant)
+	rows, e := s.db.QueryContext(ctx, "SELECT data FROM cli_auth_providers WHERE tenant_id=? ORDER BY id", tenant)
 	if e != nil {
 		return nil, e
 	}
@@ -106,7 +106,7 @@ func (s *Store) ListCLIConnections(ctx context.Context, tenant, user string) ([]
 		q += " AND mode='user' AND user_id=?"
 		args = append(args, user)
 	}
-	q += " ORDER BY id LIMIT 100"
+	q += " ORDER BY id"
 	rows, e := s.db.QueryContext(ctx, q, args...)
 	if e != nil {
 		return nil, e
