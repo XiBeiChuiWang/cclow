@@ -103,7 +103,7 @@ func validateScheduleTarget(ctx context.Context, tx *sql.Tx, p core.Principal, d
 		if e != nil {
 			return e
 		}
-		if c.AgentID != d.AgentID || c.BindingID != d.BindingID {
+		if c.Purpose == "debug" || c.AgentID != d.AgentID || c.BindingID != d.BindingID {
 			return core.Conflict("SCHEDULE_TARGET_MISMATCH", "conversation must match schedule Agent and binding")
 		}
 		if c.Status != "active" {
@@ -118,7 +118,7 @@ func validateScheduleTarget(ctx context.Context, tx *sql.Tx, p core.Principal, d
 		if e != nil {
 			return e
 		}
-		if f.State != "ready" || !inputFileVisible(f, p, allowTenantFiles) || f.BindingID != "" && (f.BindingID != cfg.BindingID || f.AgentID != cfg.AgentID) {
+		if fileAccess(f).Purpose == "debug" || f.State != "ready" || !inputFileVisible(f, p, allowTenantFiles) || f.BindingID != "" && (f.BindingID != cfg.BindingID || f.AgentID != cfg.AgentID) {
 			return core.NotFound()
 		}
 	}

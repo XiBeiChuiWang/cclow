@@ -18,7 +18,7 @@ func inputFileVisible(f core.InputFile, p core.Principal, manage bool) bool {
 	if f.TenantID != p.TenantID || (f.AgentID != "" && !p.Allows(f.AgentID, f.BindingID)) {
 		return false
 	}
-	if manage && p.IsAdmin() {
+	if manage && (p.IsAdmin() || p.SubjectType == "schedule") {
 		return true
 	}
 	access, own := fileAccess(f), p.Scope()
@@ -59,9 +59,9 @@ func (s *Store) registerInputFile(ctx context.Context, p core.Principal, f core.
 	var out core.InputFile
 	replay := false
 	hash, e := fingerprint(struct {
-		ID, Name, SHA, Binding, Agent string
-		Size                          int64
-	}{f.ID, f.Filename, f.SHA256, f.BindingID, f.AgentID, f.Size})
+		ID, Name, SHA, Binding, Agent, Conversation string
+		Size                                        int64
+	}{f.ID, f.Filename, f.SHA256, f.BindingID, f.AgentID, f.ConversationID, f.Size})
 	if e != nil {
 		return out, false, e
 	}
@@ -233,7 +233,7 @@ func attachInputFiles(ctx context.Context, tx *sql.Tx, p core.Principal, convers
 		if e != nil {
 			return e
 		}
-		if file.Access.Purpose == "debug" && file.ConversationID != conversation {
+		if (cfg.BindingID == "_debug" && file.Access.Purpose != "debug") || (file.Access.Purpose == "debug" && (cfg.BindingID != "_debug" || file.ConversationID != conversation)) {
 			return core.NotFound()
 		}
 		if file.State != "ready" || !inputFileVisible(file, p, cmd.AllowTenantFiles) || file.BindingID != "" && (file.BindingID != cfg.BindingID || file.AgentID != cfg.AgentID) {

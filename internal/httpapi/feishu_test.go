@@ -48,8 +48,13 @@ func feishuEvent(event, message, chat, chatType, thread, sender, mention string)
 	if mention != "" {
 		mentions = append(mentions, map[string]any{"key": "@_user_1", "id": map[string]string{"open_id": mention}})
 	}
+	openID := "user"
+	if strings.HasPrefix(sender, "user:") {
+		openID = strings.TrimPrefix(sender, "user:")
+		sender = "user"
+	}
 	content, _ := json.Marshal(map[string]string{"text": "@_user_1 question"})
-	raw, _ := json.Marshal(map[string]any{"schema": "2.0", "header": map[string]string{"event_id": event, "event_type": "im.message.receive_v1", "app_id": "app", "tenant_key": "org", "token": "verification-token"}, "event": map[string]any{"sender": map[string]any{"sender_type": sender, "sender_id": map[string]string{"open_id": "user"}}, "message": map[string]any{"message_id": message, "chat_id": chat, "chat_type": chatType, "thread_id": thread, "root_id": "ordinary-reply-root", "message_type": "text", "content": string(content), "mentions": mentions}}})
+	raw, _ := json.Marshal(map[string]any{"schema": "2.0", "header": map[string]string{"event_id": event, "event_type": "im.message.receive_v1", "app_id": "app", "tenant_key": "org", "token": "verification-token"}, "event": map[string]any{"sender": map[string]any{"sender_type": sender, "sender_id": map[string]string{"open_id": openID}}, "message": map[string]any{"message_id": message, "chat_id": chat, "chat_type": chatType, "thread_id": thread, "root_id": "ordinary-reply-root", "message_type": "text", "content": string(content), "mentions": mentions}}})
 	return raw
 }
 func postFeishu(t *testing.T, f *fixture, binding string, raw []byte, sign bool, mutate func(*http.Request)) (*http.Response, []byte) {
@@ -111,7 +116,7 @@ func TestFeishuChallengeAuthenticationAndContextMapping(t *testing.T) {
 	res, b = postFeishu(t, f, "feishu-encrypted", encryptedEvent(feishuEvent("e2", "m1", "group", "group", "", "user", "bot"), false), true, nil)
 	expect(t, res, b, 200)
 	for _, packet := range []struct{ event, message, chat, kind, thread, sender, mention string }{
-		{"e3", "m2", "group", "group", "", "user", "bot"}, {"e4", "m3", "group", "group", "topic", "user", "bot"}, {"e5", "m4", "private", "p2p", "", "user", ""}, {"e6", "m5", "group", "group", "", "bot", "bot"}, {"e7", "m6", "group", "group", "", "user", "someone-else"},
+		{"e3", "m2", "group", "group", "", "user:another-user", "bot"}, {"e4", "m3", "group", "group", "topic", "user", "bot"}, {"e5", "m4", "private", "p2p", "", "user", ""}, {"e6", "m5", "group", "group", "", "bot", "bot"}, {"e7", "m6", "group", "group", "", "user", "someone-else"},
 	} {
 		res, b = postFeishu(t, f, "feishu-encrypted", encryptedEvent(feishuEvent(packet.event, packet.message, packet.chat, packet.kind, packet.thread, packet.sender, packet.mention), false), true, nil)
 		expect(t, res, b, 200)
@@ -126,6 +131,9 @@ func TestFeishuChallengeAuthenticationAndContextMapping(t *testing.T) {
 	}
 	one := bySource["feishu:m1"]
 	two := bySource["feishu:m2"]
+	if one.InitiatedBy.UserID == nil || two.InitiatedBy.UserID == nil || *one.InitiatedBy.UserID == *two.InitiatedBy.UserID {
+		t.Fatal("verified Feishu actor was not recorded per Run")
+	}
 	topic := bySource["feishu:m3"]
 	private := bySource["feishu:m4"]
 	if one.ConversationID == "" || one.ConversationID != two.ConversationID || one.ConversationID == topic.ConversationID || one.ConversationID == private.ConversationID {

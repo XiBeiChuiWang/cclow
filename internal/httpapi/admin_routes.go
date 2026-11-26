@@ -85,6 +85,10 @@ func (a *adminAPI) register(h *server.Hertz) {
 	h.POST(project+"/available-models/:scope/:resource_id/checks", a.wrap(a.checkAvailableModel))
 
 	h.GET(project+"/mcp-servers/:resource_id/tools", a.wrap(a.cachedTools))
+	h.POST(project+"/debug/conversations", a.wrap(a.createDebugConversation))
+	h.POST(project+"/debug/conversations/:conversation_id/runs", a.wrap(a.submitDebug))
+	h.POST(project+"/debug/files", a.wrap(a.uploadDebug))
+	h.DELETE(project+"/debug/files/:file_id", a.wrap(a.deleteDebugFile))
 	h.GET(project+"/conversations", a.wrap(a.listConversations))
 	h.GET(project+"/conversations/:conversation_id", a.wrap(a.getConversation))
 	h.GET(project+"/conversations/:conversation_id/messages", a.wrap(a.messages))

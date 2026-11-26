@@ -29,6 +29,16 @@ func (s *Store) enqueueSchedule(ctx context.Context, tx *sql.Tx, v core.Schedule
 	if firing.ScheduledFor != nil {
 		source = "schedule:" + v.ID + ":" + firing.ScheduledFor.UTC().Format(time.RFC3339Nano)
 	}
+	if v.ConversationPolicy.Type == "existing" {
+		target, e := readScheduleConversation(ctx, tx, v.TenantID, conversation)
+		if e != nil {
+			return core.Run{}, e
+		}
+		if target.BindingID != v.BindingID || target.AgentID != v.AgentID || target.Purpose == "debug" {
+			return core.Run{}, core.NotFound()
+		}
+		p.Access = core.ConversationAccess(target)
+	}
 	metadata := map[string]json.RawMessage{}
 	for k, value := range v.Metadata {
 		metadata[k] = value

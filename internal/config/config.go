@@ -242,7 +242,7 @@ func Parse(raw []byte) (*Config, error) {
 		}
 		bindings := map[string]bool{}
 		for _, b := range t.Bindings {
-			if !validID(b.ID) || bindings[b.ID] || !agents[b.AgentID] {
+			if !validID(b.ID) || b.ID == "_debug" || bindings[b.ID] || !agents[b.AgentID] {
 				return nil, fmt.Errorf("invalid binding or agent reference")
 			}
 			bindings[b.ID] = true

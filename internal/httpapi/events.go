@@ -48,6 +48,23 @@ func (a *runtimeAPI) stream(ctx context.Context, c *app.RequestContext, p core.P
 	if e != nil {
 		return e
 	}
+	return a.streamConversation(ctx, c, p, after, func() error {
+		current, purpose, e := a.credential(ctx, c)
+		if e != nil {
+			return e
+		}
+		if purpose != core.PurposeAppRuntime || current.SubjectType != "application" || current.SubjectKey() != p.SubjectKey() || current.TenantID != p.TenantID {
+			return core.Unauthorized()
+		}
+		current.Access = core.ResourceAccess{}
+		current.AllowedBindingIDs = nil
+		_, e = a.conversation(ctx, current, id)
+		return e
+	})
+}
+
+func (a *dependencies) streamConversation(ctx context.Context, c *app.RequestContext, p core.Principal, after int64, reauthorize func() error) error {
+	id := c.Param("conversation_id")
 	// Subscribe before replay; durable reads below close every replay/live gap.
 	deltas, unsubscribe := a.runtime.Subscribe(p.TenantID, id)
 	defer unsubscribe()
@@ -123,6 +140,10 @@ func (a *runtimeAPI) stream(ctx context.Context, c *app.RequestContext, p core.P
 				return nil
 			}
 		case <-heartbeat.C:
+			if e = reauthorize(); e != nil {
+				_ = write("", "stream.error", map[string]string{"code": "AUTHENTICATION_EXPIRED"})
+				return nil
+			}
 			if c.GetConn().SetWriteTimeout(10*time.Second) != nil || w.WriteKeepAlive() != nil {
 				return nil
 			}

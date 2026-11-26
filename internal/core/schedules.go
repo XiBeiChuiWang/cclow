@@ -53,10 +53,7 @@ type ScheduleScope struct {
 
 func (s Schedule) ETag() string { return fmt.Sprintf("\"s%d-g%d\"", s.Version, s.Generation) }
 func (s Schedule) Principal() Principal {
-	p := s.InitiatedBy
-	p.AllowedAgentIDs = []string{s.AgentID}
-	p.AllowedBindingIDs = nil
-	return p
+	return Principal{TenantID: s.TenantID, SubjectType: "schedule", SubjectID: s.ID, AllowedAgentIDs: []string{s.AgentID}, Access: ResourceAccess{Mode: "schedule", Owner: s.ID, Source: s.BindingID, Purpose: "business"}}
 }
 
 type ScheduleFiring struct {

@@ -12,6 +12,7 @@ import (
 )
 
 type Envelope struct {
+	ActorUserID     string                     `json:"-"` // assigned only after verified ingress
 	SourceRequestID string                     `json:"source_request_id"`
 	ConversationKey string                     `json:"conversation_key"`
 	Input           core.Input                 `json:"input"`
@@ -44,6 +45,10 @@ func (s *Service) accept(ctx context.Context, tenant config.Tenant, binding conf
 		return core.Run{}, false, e
 	}
 	p := core.Principal{TenantID: tenant.ID, SubjectType: "application", SubjectID: "channel:" + binding.ID, AllowedAgentIDs: []string{cfg.AgentID}, Access: core.ChannelAccess(binding.ID, in.ConversationKey)}
+	if in.ActorUserID != "" {
+		actor := in.ActorUserID
+		p.UserID = &actor
+	}
 	conversation, _, e := s.store.CreateConversation(ctx, p, core.CreateConversation{BindingID: binding.ID, AgentID: cfg.AgentID, ExternalContextKey: in.ConversationKey}, key("channel-conversation", binding.ID, in.ConversationKey))
 	if e != nil {
 		return core.Run{}, false, e

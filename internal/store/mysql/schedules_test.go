@@ -107,7 +107,9 @@ func TestScheduleManualIdempotencyAndMisfires(t *testing.T) {
 	if _, _, e = s.TriggerSchedule(ctx, principal("a"), schedule.ID, "overlap", at, scheduleResolver); core.AsError(e).Code != "SCHEDULE_OVERLAP" {
 		t.Fatal(e)
 	}
-	s.RequestCancel(ctx, principal("a"), run.ID, "cancel")
+	if _, _, e = s.RequestCancel(ctx, core.Principal{TenantID: "a", SubjectType: "admin", SubjectID: "admin"}, run.ID, "cancel"); e != nil {
+		t.Fatal(e)
+	}
 	firing, e := s.FireDueSchedule(ctx, schedule.NextRunAt.Add(time.Hour), scheduleResolver)
 	if e != nil || firing == nil || firing.Status != "submitted" || !firing.Misfire {
 		t.Fatal(firing, e)
