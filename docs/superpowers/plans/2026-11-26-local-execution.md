@@ -1,6 +1,6 @@
 # Local Execution Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** 支持部署显式启用 local/Docker、项目分别配置环境，在无 Docker 的 Linux/macOS 主机执行 CLI、脚本、文件工具和 stdio MCP。
 
@@ -32,9 +32,9 @@
 
 **Interfaces:** `core.ExecutionConfig.Driver string`；`core.ExecutionDriver(*ExecutionConfig) string`；`config.Environment.EnabledDrivers []string`；配置校验与运行时分派共享 driver 默认约定。
 
-- [ ] 写配置测试：local 无 image/Socket 可解析，未启用 local 拒绝，旧配置仍 Docker，local 拒绝 Docker 专用字段与保留环境名。
-- [ ] 运行针对性测试并确认失败，然后实施最小配置变更；local 只应用 timeout 与租户时限，不套 Docker 默认值。
-- [ ] 运行 `go test ./internal/config ./internal/core`，通过后提交。
+- [x] 写配置测试：local 无 image/Socket 可解析，未启用 local 拒绝，旧配置仍 Docker，local 拒绝 Docker 专用字段与保留环境名。
+- [x] 运行针对性测试并确认失败，然后实施最小配置变更；local 只应用 timeout 与租户时限，不套 Docker 默认值。
+- [x] 运行 `go test ./internal/config ./internal/core`，通过后提交。
 
 ### Task 2: 本地执行器和文件行为
 
@@ -42,11 +42,11 @@
 
 **Interfaces:** `environment.NewLocal(Options) (*Local,error)`；Local 实现 ToolExecutor、RemoveTask、MCPCommand；`environment.NewExecutor(Options, []string)` 返回拥有相同方法的驱动分派器。
 
-- [ ] 写临时工作区集成测试：Shell、生成 Python 脚本、读写编辑、JSON 进程工具、输入、产物、环境过滤与项目 HOME。
-- [ ] 写重复启动/完成结果重读/未知结果不重放、超时与取消、输出截断、路径穿越/符号链接拒绝测试；先运行确认失败。
-- [ ] 实现调用摘要与原子准备/启动/完成标记。启动标记独占创建，结果丢失不重放；进程状态仅在当前进程内关联，不持久化 PID 作为身份。
-- [ ] 使用 Go 标准库实现本地文件行为和限额日志，进程组仅针对实际持有的子进程终止；CLI 凭证只用于显式环境及日志脱敏，不落入元数据。
-- [ ] 运行 `go test -race ./internal/environment`，通过后提交。
+- [x] 写临时工作区集成测试：Shell、生成 Python 脚本、读写编辑、JSON 进程工具、输入、产物、环境过滤与项目 HOME。
+- [x] 写重复启动/完成结果重读/未知结果不重放、超时与取消、输出截断、路径穿越/符号链接拒绝测试；先运行确认失败。
+- [x] 实现调用摘要与原子准备/启动/完成标记。启动标记独占创建，结果丢失不重放；进程状态仅在当前进程内关联，不持久化 PID 作为身份。
+- [x] 使用 Go 标准库实现本地文件行为和限额日志，进程组仅针对实际持有的子进程终止；CLI 凭证只用于显式环境及日志脱敏，不落入元数据。
+- [x] 运行 `go test -race ./internal/environment`，通过后提交。
 
 ### Task 3: CLI、MCP、启动与环境检查
 
@@ -54,10 +54,10 @@
 
 **Interfaces:** processtool 接受通用执行器；MCP Options 接收部署 EnabledDrivers；CheckRunner 用统一驱动分派；启动只对实际需要的已允许 Docker 配置执行 Docker 探测。
 
-- [ ] 写无 Socket 的 local JSON CLI、stdio MCP 发现/调用/关闭和环境检查测试，先运行确认失败。
-- [ ] 替换固定 Docker 依赖；保留现有 Docker MCP 容器和取消逻辑；local 环境检测返回 driver/local 与 isolated_execution=false。
-- [ ] 验证主服务在 local-only 配置下可启动并完成文件工具；现有 managed API 不能修改部署允许列表。
-- [ ] 运行相关包测试并提交。
+- [x] 写无 Socket 的 local JSON CLI、stdio MCP 发现/调用/关闭和环境检查测试，先运行确认失败。
+- [x] 替换固定 Docker 依赖；保留现有 Docker MCP 容器和取消逻辑；local 环境检测返回 driver/local 与 isolated_execution=false。
+- [x] 验证主服务在 local-only 配置下可启动并完成文件工具；现有 managed API 不能修改部署允许列表。
+- [x] 运行相关包测试并提交。
 
 ### Task 4: 配置入口、说明与最终验证
 
@@ -65,10 +65,10 @@
 
 **Interfaces:** API 延续既有 environments 字段，新增 driver。前端 local 环境不默认携带 Docker 字段；旧环境仍默认 Docker。原型只补充模式展示。
 
-- [ ] 先补必要表单测试，实施驱动选择与条件字段，local 检查文案不得宣称隔离。
-- [ ] 完成部署/项目配置示例、依赖、目录和恢复边界说明；不启用真实项目的 local 环境。
-- [ ] 运行 `go test ./...`、相关包 race、`go vet ./...`、前端测试与构建、补丁检查；实际浏览器验证环境选择界面。
-- [ ] 执行最终独立代码审阅，修复发现后重跑相关检查；提交推送并报告能力及限制。
+- [x] 先补必要表单测试，实施驱动选择与条件字段，local 检查文案不得宣称隔离。
+- [x] 完成部署/项目配置示例、依赖、目录和恢复边界说明；不启用真实项目的 local 环境。
+- [x] 运行 `go test ./...`、相关包 race、`go vet ./...`、前端测试与构建、补丁检查；实际浏览器验证环境选择界面。
+- [x] 执行最终独立代码审阅，修复发现后重跑相关检查；提交推送并报告能力及限制。
 
 ## 执行方式
 
