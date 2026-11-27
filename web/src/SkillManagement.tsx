@@ -7,6 +7,7 @@ import {
   ManagementHistory,
   type ManagementJob,
 } from "./ManagementJob";
+import { SkillDependencies } from "./SkillDependencies";
 import { useList } from "./useLoad";
 import type { Resource } from "./types";
 interface Candidate {
@@ -22,6 +23,7 @@ export function SkillManagement({ api }: { api: Api }) {
     [notice, setNotice] = useState(""),
     [error, setError] = useState(""),
     [history, setHistory] = useState<Resource | null>(null),
+    [dependency, setDependency] = useState<Resource | null>(null),
     [update, setUpdate] = useState<Resource | undefined>();
   const open = (mode: "upload" | "github", target?: Resource) => {
     setUpdate(target);
@@ -104,6 +106,12 @@ export function SkillManagement({ api }: { api: Api }) {
                 <div>
                   <button
                     className="text-button"
+                    onClick={() => setDependency(item)}
+                  >
+                    CLI 依赖
+                  </button>
+                  <button
+                    className="text-button"
                     onClick={() => open("upload", item)}
                   >
                     更新
@@ -138,6 +146,18 @@ export function SkillManagement({ api }: { api: Api }) {
             setSource(null);
             setNotice("Skill 已导入项目，可在 Agent 中选择。");
             list.refresh();
+          }}
+        />
+      )}
+      {dependency && (
+        <SkillDependencies
+          api={api}
+          resource={dependency}
+          onClose={() => setDependency(null)}
+          onSaved={() => {
+            setDependency(null);
+            list.refresh();
+            setNotice("CLI 依赖已保存，新任务生效。");
           }}
         />
       )}

@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Api } from "./api";
@@ -28,6 +29,14 @@ function fixture() {
     "fetch",
     vi.fn(async (path: string, init?: RequestInit) => {
       const method = init?.method || "GET";
+      if (path.endsWith("/cli-tools"))
+        return Response.json({
+          status: "unchecked",
+          items: [],
+          node_id: "node",
+          environment_id: "local",
+          driver: "local",
+        });
       if (method !== "GET") {
         const body =
           init?.body instanceof FormData
@@ -185,7 +194,9 @@ test("CLI installation submits managed environment and reports actual result", a
   fireEvent.change(screen.getByLabelText("CLI 名称"), {
     target: { value: "feishu-cli" },
   });
-  await screen.findByText("local · local");
+  await within(screen.getByLabelText("安装到执行环境")).findByText(
+    "local · local",
+  );
   fireEvent.change(screen.getByLabelText("安装到执行环境"), {
     target: { value: "local" },
   });
@@ -309,7 +320,9 @@ test("Feishu preset completes the official binary installer even when npm blocks
   render(<CLIManagement api={api} />);
   fireEvent.click(screen.getByRole("button", { name: "安装 CLI" }));
   fireEvent.click(screen.getByRole("button", { name: "填入飞书 CLI 配置" }));
-  await screen.findByText("local · local");
+  await within(screen.getByLabelText("安装到执行环境")).findByText(
+    "local · local",
+  );
   fireEvent.change(screen.getByLabelText("安装到执行环境"), {
     target: { value: "local" },
   });

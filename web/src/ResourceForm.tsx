@@ -458,6 +458,12 @@ export function ResourceForm({
                     return (
                       <fieldset key={source.field}>
                         <legend>{source.label}</legend>
+                        {source.field === "cli_binding_ids" && (
+                          <p className="capability-help">
+                            Skill 声明的 CLI
+                            会自动装配。这里可添加其他工具，或显式选择同名依赖的绑定与账号。
+                          </p>
+                        )}
                         {source.field !== "cli_binding_ids" && (
                           <label className="check-row">
                             <input

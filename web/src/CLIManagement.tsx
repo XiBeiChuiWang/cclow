@@ -7,6 +7,7 @@ import {
   ManagementHistory,
   type ManagementJob,
 } from "./ManagementJob";
+import { CLIInventoryPanel } from "./CLIInventory";
 import { ResourceForm } from "./ResourceForm";
 import { useList } from "./useLoad";
 import type { Resource } from "./types";
@@ -33,12 +34,13 @@ export function CLIManagement({ api }: { api: Api }) {
   };
   return (
     <>
+      <CLIInventoryPanel api={api} onBound={list.refresh} />
       <div className="capability-intro">
         <div>
           <h2>让 Agent 使用业务工具</h2>
           <p>
-            选择执行环境，在后台安装 CLI。软件安装和账号授权分开管理，可供多个
-            Agent 复用。
+            CLI 提供命令，Skill 告诉 Agent
+            如何使用。可在服务器自行安装，由平台检查；也保留后台安装。
           </p>
         </div>
         <div className="button-row">
@@ -46,7 +48,7 @@ export function CLIManagement({ api }: { api: Api }) {
             <Plus size={16} />
             绑定已有 CLI
           </button>
-          <button className="button primary" onClick={() => setInstall("new")}>
+          <button className="button" onClick={() => setInstall("new")}>
             <Download size={16} />
             安装 CLI
           </button>
@@ -55,7 +57,7 @@ export function CLIManagement({ api }: { api: Api }) {
       {(error || list.error) && <Notice>{error || list.error}</Notice>}
       {job && <JobPanel api={api} initial={job} onComplete={list.refresh} />}
       <div className="section-title">
-        <h2>项目 CLI</h2>
+        <h2>项目 CLI 绑定与授权</h2>
         <button className="button" onClick={list.refresh}>
           <RefreshCw size={15} />
           刷新
@@ -66,7 +68,8 @@ export function CLIManagement({ api }: { api: Api }) {
       ) : !list.items.length ? (
         <section className="panel">
           <Empty icon={<Terminal size={28} />} title="还没有 CLI">
-            先安装工具，再配置授权账号，最后在 Agent 中选择。
+            无需登录的工具可由 Skill
+            自动发现；需要账号或自定义命令时在这里登记。
           </Empty>
         </section>
       ) : (
