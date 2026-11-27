@@ -2462,6 +2462,13 @@
                     "local"
                   ],
                   "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+                },
+                "cli_root": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "软件根目录的绝对路径。local 缺省继承部署设置或 data_root/tools；Docker 为镜像内路径。bin 内入口只允许指向根目录内部。"
                 }
               },
               "type": "object"
@@ -3191,6 +3198,28 @@
                     "object",
                     "null"
                   ]
+                },
+                "provides": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "maxItems": 32,
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "提供的 CLI 逻辑名；缺省使用 binding ID。"
+                },
+                "version_args": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "maxItems": 8,
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "版本检查追加参数；缺省 --version，不携带账号。"
                 }
               },
               "type": "object"
@@ -3905,6 +3934,16 @@
                     "string",
                     "null"
                   ]
+                },
+                "cli_requirements": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "maxItems": 32,
+                  "items": {
+                    "$ref": "#/components/schemas/CLIRequirement"
+                  }
                 }
               },
               "type": "object"
@@ -19467,6 +19506,428 @@
           }
         }
       }
+    }
+  },
+  "/admin/v1/tenants/{tenant_id}/environments/{resource_id}/cli-tools": {
+    "get": {
+      "summary": "读取当前节点 CLI 软件检查缓存",
+      "operationId": "admin_get_environment_cli_tools",
+      "description": "只读缓存，不执行命令、不读取 CLI 登录态。启动后与每 60 秒后台检查；手动检查使用 cli-checks。环境变更后缓存为 unchecked。",
+      "parameters": [
+        {
+          "name": "tenant_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "name": "resource_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CLIInventory"
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "428": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "adminKey": []
+        }
+      ]
+    }
+  },
+  "/admin/v1/tenants/{tenant_id}/environments/{resource_id}/cli-checks": {
+    "post": {
+      "summary": "提交 CLI 软件检查任务",
+      "description": "管理员触发有界版本检查，202 后轮询 management-jobs。干净 HOME，不加载账号或密钥；显式 binding 可定制 version_args，缺省 --version。只读所选环境的软件；不会安装。",
+      "operationId": "admin_post_environment_cli_checks",
+      "security": [
+        {
+          "adminKey": []
+        }
+      ],
+      "parameters": [
+        {
+          "name": "tenant_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "resource_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "Idempotency-Key",
+          "in": "header",
+          "required": true,
+          "description": "同项目、可信主体和操作作用域内标识同一命令；同输入重放，换输入返回 409。",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        }
+      ],
+      "responses": {
+        "202": {
+          "description": "成功",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagementJob"
+              }
+            }
+          },
+          "headers": {
+            "Location": {
+              "description": "轮询该项目 management-jobs/{id}；202 仅表示排队接收。",
+              "schema": {
+                "type": "string"
+              }
+            },
+            "Idempotency-Replayed": {
+              "schema": {
+                "type": "string",
+                "const": "true"
+              },
+              "description": "仅同一命令重放时输出。"
+            }
+          }
+        },
+        "400": {
+          "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Bearer 凭证无效/过期。",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "default": {
+          "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "429": {
+          "description": "MANAGEMENT_QUEUE_FULL；全局或项目管理任务队列容量已满，retryable=true，稍后用同一幂等键重试。",
+          "headers": {
+            "Retry-After": {
+              "description": "当前建议 1 秒后重试。",
+              "schema": {
+                "type": "string",
+                "const": "1"
+              }
+            }
+          },
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "requestBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false
+            }
+          }
+        }
+      }
+    }
+  },
+  "/admin/v1/tenants/{tenant_id}/skills/{resource_id}/dependencies": {
+    "get": {
+      "summary": "检查 Skill 的 CLI 依赖",
+      "operationId": "admin_get_skill_dependencies",
+      "description": "合并 cclow.yaml 与项目补充的 cli_requirements；可选择 environment_id 对照缓存。不执行命令。不提供环境时为 environment_required。Agent 显式选择 CLI binding 的优先级不参与此环境级预览，实际任务使用 Agent 配置解析。",
+      "parameters": [
+        {
+          "name": "tenant_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "resource_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "environment_id",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillDependencies"
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "428": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "adminKey": []
+        }
+      ]
     }
   }
 }

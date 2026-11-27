@@ -297,6 +297,10 @@
           "local"
         ],
         "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+      },
+      "cli_root": {
+        "type": "string",
+        "description": "软件根目录的绝对路径。local 缺省继承部署设置或 data_root/tools；Docker 为镜像内路径。bin 内入口只允许指向根目录内部。"
       }
     },
     "type": "object"
@@ -397,6 +401,22 @@
             }
           }
         ]
+      },
+      "provides": {
+        "type": "array",
+        "maxItems": 32,
+        "items": {
+          "type": "string"
+        },
+        "description": "提供的 CLI 逻辑名；缺省使用 binding ID。"
+      },
+      "version_args": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "type": "string"
+        },
+        "description": "版本检查追加参数；缺省 --version，不携带账号。"
       }
     },
     "required": [
@@ -463,6 +483,28 @@
         ],
         "additionalProperties": false,
         "description": "导入来源元数据；无 Token、凭证引用或服务器暂存路径。用于历史包完整性校验。"
+      },
+      "cli_requirements": {
+        "type": "array",
+        "maxItems": 32,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "可选 SemVer 范围，例如 ^1.2.0 或 >=1.0.0 <2.0.0。"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
       }
     },
     "required": [

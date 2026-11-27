@@ -148,6 +148,9 @@ func (w *managementOutput) Write(p []byte) (int, error) {
 }
 func (w *managementOutput) String() string { w.mu.Lock(); defer w.mu.Unlock(); return string(w.data) }
 func runManagementDocker(ctx context.Context, root, target string, x core.ExecutionConfig, o Options, argv, env []string, log func(string)) (string, error) {
+	return runConfiguredDocker(ctx, root, target, x, o, argv, env, log, false)
+}
+func runConfiguredDocker(ctx context.Context, root, target string, x core.ExecutionConfig, o Options, argv, env []string, log func(string), probe bool) (string, error) {
 	d, e := NewDocker(o)
 	if e != nil {
 		return "", e
@@ -156,6 +159,18 @@ func runManagementDocker(ctx context.Context, root, target string, x core.Execut
 	def := map[string]any{"Image": x.Image, "Entrypoint": argv, "Cmd": []string{}, "Env": env, "WorkingDir": target, "AttachStdout": true, "AttachStderr": true, "Tty": false, "HostConfig": map[string]any{"ReadonlyRootfs": true, "NetworkMode": "bridge", "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"}, "Memory": int64(512 << 20), "PidsLimit": int64(256), "Mounts": []map[string]any{{"Type": "bind", "Source": root, "Target": target, "ReadOnly": false}}, "Tmpfs": map[string]string{"/tmp": "rw,nosuid,size=268435456"}, "RestartPolicy": map[string]string{"Name": "no"}}}
 	if x.Network != "" && x.Network != "none" {
 		def["HostConfig"].(map[string]any)["NetworkMode"] = x.Network
+	}
+	if probe {
+		mounts, err := cliProbeMounts(x, o)
+		if err != nil {
+			return "", err
+		}
+		host := def["HostConfig"].(map[string]any)
+		host["NetworkMode"] = "none"
+		host["Mounts"] = mounts
+		host["PidsLimit"] = int64(64)
+		host["Memory"] = int64(256 << 20)
+		def["User"] = fmt.Sprintf("%d:%d", x.UID, x.GID)
 	}
 	status, raw, e := d.request(ctx, "POST", "/v1.47/containers/create", def)
 	if e != nil {

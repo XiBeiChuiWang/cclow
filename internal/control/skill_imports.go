@@ -336,6 +336,7 @@ func (m *Manager) ApplySkillImport(ctx context.Context, p core.Principal, jobID 
 		}
 		source.Alias = old.Alias
 		source.Override = old.Override
+		source.CLIRequirements = old.CLIRequirements
 	}
 	return m.Mutate(ctx, p, "skills", in.ID, j(source), in.ExpectedVersion, false, key, commandHash[:])
 }

@@ -1082,6 +1082,22 @@
         },
         "auth": {
           "$ref": "#/components/schemas/CLIAuthBinding"
+        },
+        "provides": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string"
+          },
+          "description": "提供的 CLI 逻辑名；缺省使用 binding ID。"
+        },
+        "version_args": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string"
+          },
+          "description": "版本检查追加参数；缺省 --version，不携带账号。"
         }
       },
       "required": [
@@ -1143,6 +1159,22 @@
         },
         "auth": {
           "$ref": "#/components/schemas/CLIAuthBinding"
+        },
+        "provides": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string"
+          },
+          "description": "提供的 CLI 逻辑名；缺省使用 binding ID。"
+        },
+        "version_args": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string"
+          },
+          "description": "版本检查追加参数；缺省 --version，不携带账号。"
         }
       },
       "required": [
@@ -1486,6 +1518,10 @@
             "local"
           ],
           "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+        },
+        "cli_root": {
+          "type": "string",
+          "description": "软件根目录的绝对路径。local 缺省继承部署设置或 data_root/tools；Docker 为镜像内路径。bin 内入口只允许指向根目录内部。"
         }
       },
       "type": "object"
@@ -1559,6 +1595,10 @@
             "local"
           ],
           "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+        },
+        "cli_root": {
+          "type": "string",
+          "description": "软件根目录的绝对路径。local 缺省继承部署设置或 data_root/tools；Docker 为镜像内路径。bin 内入口只允许指向根目录内部。"
         }
       },
       "required": [
@@ -2118,6 +2158,13 @@
         },
         "provenance": {
           "$ref": "#/components/schemas/SkillProvenance"
+        },
+        "cli_requirements": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/components/schemas/CLIRequirement"
+          }
         }
       },
       "required": [
@@ -2181,6 +2228,13 @@
         "provenance": {
           "$ref": "#/components/schemas/SkillProvenance",
           "readOnly": true
+        },
+        "cli_requirements": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/components/schemas/CLIRequirement"
+          }
         }
       },
       "required": [
@@ -5507,6 +5561,9 @@
         "content_version": {
           "type": "string",
           "pattern": "^[a-f0-9]{64}$"
+        },
+        "requires": {
+          "$ref": "#/components/schemas/SkillRequirements"
         }
       },
       "required": [
@@ -5809,7 +5866,8 @@
             "skill_import",
             "cli_login",
             "cli_status",
-            "cli_logout"
+            "cli_logout",
+            "cli_check"
           ]
         },
         "target_ref": {
@@ -5855,6 +5913,9 @@
             },
             {
               "$ref": "#/components/schemas/CLIAuthJobResult"
+            },
+            {
+              "$ref": "#/components/schemas/CLIInventory"
             }
           ],
           "description": "成功的公开结果序列化为 UTF-8 JSON 后最多 8 MiB，包含 Skill 全部候选与校验映射。超限不截断，任务终态为 failed，error.code=MANAGEMENT_RESULT_TOO_LARGE，且无 result。",
@@ -5960,6 +6021,192 @@
       ],
       "additionalProperties": false,
       "description": "WebSocket 接收链路诊断；connected 仅表示传输已连接，不保证事件订阅、业务权限或回复 Delivery 已成功。webhook 模式返回 webhook，需结合渠道 checks/事件/Delivery 诊断。"
+    },
+    "CLIRequirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "可选 SemVer 范围，例如 ^1.2.0 或 >=1.0.0 <2.0.0。"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "SkillRequirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cli": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/components/schemas/CLIRequirement"
+          }
+        }
+      }
+    },
+    "CLIToolStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "resolved_path": {
+          "type": "string"
+        },
+        "software_version": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string"
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "from_root": {
+          "type": "boolean"
+        },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "command",
+        "status",
+        "checked_at"
+      ]
+    },
+    "CLIInventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "environment_id": {
+          "type": "string"
+        },
+        "driver": {
+          "type": "string"
+        },
+        "cli_root": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CLIToolStatus"
+          }
+        }
+      },
+      "required": [
+        "node_id",
+        "environment_id",
+        "driver",
+        "status",
+        "items"
+      ],
+      "description": "当前节点、执行环境的缓存检查结果。GET 不执行命令。status=unchecked/checked/check_failed；软件可用与账号已授权无关。"
+    },
+    "SkillCLIDependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "actual_version": {
+          "type": "string"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        },
+        "authorization_configured": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "authorization_configured"
+      ]
+    },
+    "SkillDependencies": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skill_id": {
+          "type": "string"
+        },
+        "content_version": {
+          "type": "string"
+        },
+        "environment_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/SkillCLIDependency"
+          }
+        }
+      },
+      "required": [
+        "skill_id",
+        "content_version",
+        "environment_id",
+        "items"
+      ]
     }
   }
 }

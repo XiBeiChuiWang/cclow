@@ -10,6 +10,7 @@ import (
 
 func (a *adminAPI) register(h *server.Hertz) {
 	a.registerManagement(h)
+	a.registerCLIInventory(h)
 	a.registerSkillImports(h)
 	a.registerCLIAuth(h)
 	h.GET("/admin/v1/tenants/:tenant_id/channel-bindings/:resource_id/connection", a.wrap(a.feishuConnectionStatus))

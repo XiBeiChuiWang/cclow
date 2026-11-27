@@ -1941,6 +1941,13 @@ Requires administrator identity. Configuration writes validate dependency and se
               "local"
             ],
             "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+          },
+          "cli_root": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "软件根目录的绝对路径。local 缺省继承部署设置或 data_root/tools；Docker 为镜像内路径。bin 内入口只允许指向根目录内部。"
           }
         },
         "type": "object"
@@ -2578,6 +2585,28 @@ Requires administrator identity. Configuration writes validate dependency and se
               "object",
               "null"
             ]
+          },
+          "provides": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 32,
+            "items": {
+              "type": "string"
+            },
+            "description": "提供的 CLI 逻辑名；缺省使用 binding ID。"
+          },
+          "version_args": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 8,
+            "items": {
+              "type": "string"
+            },
+            "description": "版本检查追加参数；缺省 --version，不携带账号。"
           }
         },
         "type": "object"
@@ -3200,6 +3229,16 @@ Requires administrator identity. Configuration writes validate dependency and se
               "string",
               "null"
             ]
+          },
+          "cli_requirements": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 32,
+            "items": {
+              "$ref": "#/components/schemas/CLIRequirement"
+            }
           }
         },
         "type": "object"
@@ -16617,6 +16656,378 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
 }
 ```
 
+## GET /admin/v1/tenants/{tenant_id}/environments/{resource_id}/cli-tools
+
+读取当前节点 CLI 软件检查缓存
+
+鉴权：管理员。
+
+只读缓存，不执行命令、不读取 CLI 登录态。启动后与每 60 秒后台检查；手动检查使用 cli-checks。环境变更后缓存为 unchecked。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `resource_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "Success",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/CLIInventory"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/tenants/{tenant_id}/environments/{resource_id}/cli-checks
+
+提交 CLI 软件检查任务
+
+鉴权：管理员。
+
+管理员触发有界版本检查，202 后轮询 management-jobs。干净 HOME，不加载账号或密钥；显式 binding 可定制 version_args，缺省 --version。只读所选环境的软件；不会安装。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string"}` |
+| `resource_id` | path | 是 | `{"type": "string"}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "type": "object",
+        "additionalProperties": false
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "202": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "description": "轮询该项目 management-jobs/{id}；202 仅表示排队接收。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "429": {
+    "description": "MANAGEMENT_QUEUE_FULL；全局或项目管理任务队列容量已满，retryable=true，稍后用同一幂等键重试。",
+    "headers": {
+      "Retry-After": {
+        "description": "当前建议 1 秒后重试。",
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/tenants/{tenant_id}/skills/{resource_id}/dependencies
+
+检查 Skill 的 CLI 依赖
+
+鉴权：管理员。
+
+合并 cclow.yaml 与项目补充的 cli_requirements；可选择 environment_id 对照缓存。不执行命令。不提供环境时为 environment_required。Agent 显式选择 CLI binding 的优先级不参与此环境级预览，实际任务使用 Agent 配置解析。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `tenant_id` | path | 是 | `{"type": "string"}` |
+| `resource_id` | path | 是 | `{"type": "string"}` |
+| `environment_id` | query | 否 | `{"type": "string"}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "Success",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/SkillDependencies"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
 # 数据结构
 
 ## Principal
@@ -17823,6 +18234,22 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     },
     "auth": {
       "$ref": "#/components/schemas/CLIAuthBinding"
+    },
+    "provides": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "string"
+      },
+      "description": "提供的 CLI 逻辑名；缺省使用 binding ID。"
+    },
+    "version_args": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string"
+      },
+      "description": "版本检查追加参数；缺省 --version，不携带账号。"
     }
   },
   "required": [
@@ -17889,6 +18316,22 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     },
     "auth": {
       "$ref": "#/components/schemas/CLIAuthBinding"
+    },
+    "provides": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "string"
+      },
+      "description": "提供的 CLI 逻辑名；缺省使用 binding ID。"
+    },
+    "version_args": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string"
+      },
+      "description": "版本检查追加参数；缺省 --version，不携带账号。"
     }
   },
   "required": [
@@ -18247,6 +18690,10 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
         "local"
       ],
       "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+    },
+    "cli_root": {
+      "type": "string",
+      "description": "软件根目录的绝对路径。local 缺省继承部署设置或 data_root/tools；Docker 为镜像内路径。bin 内入口只允许指向根目录内部。"
     }
   },
   "type": "object"
@@ -18325,6 +18772,10 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
         "local"
       ],
       "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+    },
+    "cli_root": {
+      "type": "string",
+      "description": "软件根目录的绝对路径。local 缺省继承部署设置或 data_root/tools；Docker 为镜像内路径。bin 内入口只允许指向根目录内部。"
     }
   },
   "required": [
@@ -18929,6 +19380,13 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     },
     "provenance": {
       "$ref": "#/components/schemas/SkillProvenance"
+    },
+    "cli_requirements": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/components/schemas/CLIRequirement"
+      }
     }
   },
   "required": [
@@ -18997,6 +19455,13 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     "provenance": {
       "$ref": "#/components/schemas/SkillProvenance",
       "readOnly": true
+    },
+    "cli_requirements": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/components/schemas/CLIRequirement"
+      }
     }
   },
   "required": [
@@ -22598,6 +23063,9 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     "content_version": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
+    },
+    "requires": {
+      "$ref": "#/components/schemas/SkillRequirements"
     }
   },
   "required": [
@@ -22945,7 +23413,8 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
         "skill_import",
         "cli_login",
         "cli_status",
-        "cli_logout"
+        "cli_logout",
+        "cli_check"
       ]
     },
     "target_ref": {
@@ -22991,6 +23460,9 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
         },
         {
           "$ref": "#/components/schemas/CLIAuthJobResult"
+        },
+        {
+          "$ref": "#/components/schemas/CLIInventory"
         }
       ],
       "description": "成功的公开结果序列化为 UTF-8 JSON 后最多 8 MiB，包含 Skill 全部候选与校验映射。超限不截断，任务终态为 failed，error.code=MANAGEMENT_RESULT_TOO_LARGE，且无 result。",
@@ -23106,5 +23578,221 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
   ],
   "additionalProperties": false,
   "description": "WebSocket 接收链路诊断；connected 仅表示传输已连接，不保证事件订阅、业务权限或回复 Delivery 已成功。webhook 模式返回 webhook，需结合渠道 checks/事件/Delivery 诊断。"
+}
+```
+
+## CLIRequirement
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "可选 SemVer 范围，例如 ^1.2.0 或 >=1.0.0 <2.0.0。"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}
+```
+
+## SkillRequirements
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "cli": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/components/schemas/CLIRequirement"
+      }
+    }
+  }
+}
+```
+
+## CLIToolStatus
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "resolved_path": {
+      "type": "string"
+    },
+    "software_version": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "error_code": {
+      "type": "string"
+    },
+    "fingerprint": {
+      "type": "string"
+    },
+    "command": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "from_root": {
+      "type": "boolean"
+    },
+    "checked_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "command",
+    "status",
+    "checked_at"
+  ]
+}
+```
+
+## CLIInventory
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "node_id": {
+      "type": "string"
+    },
+    "environment_id": {
+      "type": "string"
+    },
+    "driver": {
+      "type": "string"
+    },
+    "cli_root": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "error_code": {
+      "type": "string"
+    },
+    "checked_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CLIToolStatus"
+      }
+    }
+  },
+  "required": [
+    "node_id",
+    "environment_id",
+    "driver",
+    "status",
+    "items"
+  ],
+  "description": "当前节点、执行环境的缓存检查结果。GET 不执行命令。status=unchecked/checked/check_failed；软件可用与账号已授权无关。"
+}
+```
+
+## SkillCLIDependency
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "actual_version": {
+      "type": "string"
+    },
+    "binding_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "error_code": {
+      "type": "string"
+    },
+    "authorization_configured": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "name",
+    "status",
+    "authorization_configured"
+  ]
+}
+```
+
+## SkillDependencies
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "skill_id": {
+      "type": "string"
+    },
+    "content_version": {
+      "type": "string"
+    },
+    "environment_id": {
+      "type": "string"
+    },
+    "node_id": {
+      "type": "string"
+    },
+    "checked_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/SkillCLIDependency"
+      }
+    }
+  },
+  "required": [
+    "skill_id",
+    "content_version",
+    "environment_id",
+    "items"
+  ]
 }
 ```

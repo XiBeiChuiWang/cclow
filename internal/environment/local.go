@@ -289,7 +289,11 @@ func (l *Local) RemoveTask(ctx context.Context, v core.ToolInvocation, cfg core.
 }
 func (l *Local) processEnv(ctx context.Context, tenant string, x *core.ExecutionConfig) ([]string, []string, error) {
 	_, _, home := l.locations(core.ToolInvocation{TenantID: tenant})
-	env := []string{"PATH=" + l.path, "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share")}
+	envPath := l.path
+	if x.CLIRoot != "" {
+		envPath = filepath.Join(x.CLIRoot, "bin") + string(os.PathListSeparator) + envPath
+	}
+	env := []string{"PATH=" + envPath, "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share")}
 	values := []string{}
 	for key, ref := range x.CLIEnv {
 		if key == "" || strings.ContainsAny(key, "=\x00") || key == "HOME" || key == "PATH" || strings.HasPrefix(key, "XDG_") || strings.HasPrefix(key, "CCLOW_") {

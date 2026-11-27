@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/environment"
 	"github.com/XiBeiChuiWang/cclow/internal/secret"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
 	"net/http"
@@ -22,6 +23,7 @@ import (
 )
 
 type Manager struct {
+	CLIMonitor  *environment.CLIMonitor
 	CLIAuthHTTP *http.Client
 	authInputs  sync.Map
 	// OnStop retires idle adapter sessions after the durable stop has committed. Set before serving.
@@ -50,7 +52,7 @@ func New(ctx context.Context, s *storemysql.Store, cfg *config.Config) (*Manager
 	if e != nil {
 		return nil, e
 	}
-	m := &Manager{Store: s, base: raw, allowed: map[string]bool{}}
+	m := &Manager{Store: s, base: raw, allowed: map[string]bool{}, CLIMonitor: environment.NewCLIMonitor(environment.Options{DataRoot: cfg.Environment.DataRoot, Socket: cfg.Environment.DockerSocket})}
 	if cfg.MasterKeyEnv != "" {
 		key, e := base64.StdEncoding.DecodeString(os.Getenv(cfg.MasterKeyEnv))
 		if e != nil {
@@ -353,6 +355,9 @@ func (m *Manager) composeWithPlatform(all map[string][]core.ControlResource, pla
 	parsed.ModelRevisions = versions
 	if e = parsed.PrepareSkills(); e != nil {
 		return nil, core.Invalid("INVALID_SKILL", "Skill resources could not be prepared")
+	}
+	if m.CLIMonitor != nil {
+		parsed.FinalizeCLI = m.CLIMonitor.Pin
 	}
 	return parsed, nil
 }

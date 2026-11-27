@@ -71,6 +71,7 @@ func (c *Config) skillCLI(t Tenant, a Agent, packages []core.SkillPackage) (Agen
 			case 0:
 				if x != nil && x.CLIRoot != "" {
 					command.Command = []string{filepath.Join(x.CLIRoot, "bin", r.Name)}
+					command.FromRoot = true
 				} else {
 					command.DependencyError = "CLI_DEPENDENCY_MISSING"
 				}
@@ -95,4 +96,18 @@ func (c *Config) skillCLI(t Tenant, a Agent, packages []core.SkillPackage) (Agen
 		}
 	}
 	return a, commands
+}
+
+func (c *Config) SkillCLICommands(tenant, env string, packages []core.SkillPackage) ([]core.CLICommand, error) {
+	for _, t := range c.Tenants {
+		if t.ID == tenant {
+			a := Agent{EnvironmentID: env}
+			if env == "default" {
+				a.EnvironmentID = ""
+			}
+			_, commands := c.skillCLI(t, a, packages)
+			return commands, nil
+		}
+	}
+	return nil, core.NotFound()
 }

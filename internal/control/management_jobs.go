@@ -43,6 +43,7 @@ func NewManagementWorker(m *Manager) *ManagementWorker {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &ManagementWorker{manager: m, handlers: map[string]ManagementHandler{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), owner: core.NewID("management_worker")}
 	w.Handle("cli_install", m.installCLI)
+	w.Handle("cli_check", m.checkCLIInventory)
 	return w
 }
 func (w *ManagementWorker) Handle(kind string, h ManagementHandler) {

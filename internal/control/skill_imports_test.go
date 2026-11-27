@@ -217,6 +217,7 @@ func TestSkillImportUpdatePreservesResourceAliasAndOverride(t *testing.T) {
 	json.Unmarshal(resource.Body, &src)
 	src.Alias = "renamed"
 	src.Override = true
+	src.CLIRequirements = []core.CLIRequirement{{Name: "tool", Version: "^1.0.0"}}
 	raw, _ := json.Marshal(src)
 	resource, _, e = m.Mutate(t.Context(), p, "skills", "example", raw, resource.Version, false, "rename", nil)
 	if e != nil {
@@ -233,7 +234,7 @@ func TestSkillImportUpdatePreservesResourceAliasAndOverride(t *testing.T) {
 	}
 	src = core.SkillSource{}
 	json.Unmarshal(resource.Body, &src)
-	if src.Alias != "renamed" || !src.Override {
+	if src.Alias != "renamed" || !src.Override || len(src.CLIRequirements) != 1 {
 		t.Fatal("update changed resource selection metadata", string(resource.Body))
 	}
 }

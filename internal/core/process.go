@@ -20,6 +20,7 @@ type ProcessRequest struct {
 	Input   json.RawMessage `json:"input"`
 }
 type CLICommand struct {
+	FromRoot        bool     `json:"from_root,omitempty"`
 	Name            string   `json:"name,omitempty"`
 	VersionArgs     []string `json:"version_args,omitempty"`
 	Constraints     []string `json:"version_requirements,omitempty"`

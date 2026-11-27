@@ -26,6 +26,7 @@ import (
 )
 
 type Options struct {
+	TenantID                                string
 	CLIAuthResolver                         core.CLIAuthResolver
 	Secrets                                 core.SecretResolver
 	Artifacts                               core.ArtifactStore
@@ -294,6 +295,9 @@ func (d *Docker) containerDefinition(ctx context.Context, v core.ToolInvocation,
 		mounts = append(mounts, map[string]any{"Type": "bind", "Source": resolved, "Target": "/cli/" + target, "ReadOnly": true})
 	}
 	env := []string{"HOME=/tmp", "PYTHONDONTWRITEBYTECODE=1", "PYTHONUNBUFFERED=1"}
+	if x.CLIRoot != "" {
+		env = append(env, "PATH="+strings.TrimRight(x.CLIRoot, "/")+"/bin:/usr/local/bin:/usr/bin:/bin")
+	}
 	keys := []string{}
 	for key := range x.CLIEnv {
 		keys = append(keys, key)

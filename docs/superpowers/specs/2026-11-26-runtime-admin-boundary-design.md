@@ -565,3 +565,11 @@ Web 还须验证管理 Key 不在包、浏览器存储、响应和日志中；�
 | 公开授权能力 | `GET /connect/v1/callback` | 消费 OAuth state 并完成授权 |
 
 <!-- ROUTE-MAP:END -->
+
+### Skill CLI 依赖扩展（2026-11-27 已确认）
+
+| 操作 | 用途 |
+| --- | --- |
+| `GET /admin/v1/tenants/{tenant_id}/environments/{resource_id}/cli-tools` | 当前节点缓存的软件清单 |
+| `POST /admin/v1/tenants/{tenant_id}/environments/{resource_id}/cli-checks` | 幂等管理检查任务 |
+| `GET /admin/v1/tenants/{tenant_id}/skills/{resource_id}/dependencies` | Skill 依赖与环境缓存对照 |

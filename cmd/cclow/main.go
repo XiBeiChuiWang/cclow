@@ -89,6 +89,8 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	if e != nil {
 		return fmt.Errorf("management setup failed: %w", e)
 	}
+	stopCLIInventory := manager.StartCLIInventory(ctx)
+	defer stopCLIInventory()
 	cfg.Source = manager.Source
 	live, e := manager.Snapshot(startup)
 	if e != nil {

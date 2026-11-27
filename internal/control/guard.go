@@ -41,5 +41,8 @@ func (m *Manager) Guard(ctx context.Context, cfg core.AgentConfig) error {
 			return core.Conflict("ENVIRONMENT_LIMIT", "MCP execution exceeds current resource ceiling")
 		}
 	}
+	if m.CLIMonitor != nil {
+		return m.CLIMonitor.Validate(ctx, cfg)
+	}
 	return nil
 }
