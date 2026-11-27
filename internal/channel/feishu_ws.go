@@ -290,8 +290,15 @@ func (m *FeishuConnections) acceptSocket(ctx context.Context, d socketDesired, b
 func discoverFeishuBot(ctx context.Context, f *core.FeishuConfig, credential string) (string, error) {
 	call, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	client := lark.NewClient(f.AppID, credential, lark.WithOpenBaseUrl(f.APIBase), lark.WithLogger(quietFeishuLogger{}), lark.WithHttpClient(&http.Client{Timeout: 5 * time.Second}))
-	res, e := client.Get(call, "/open-apis/bot/v3/info", nil, larkcore.AccessTokenTypeTenant)
+	// Identity discovery runs once per connection attempt. Do not reuse the
+	// SDK's process-wide token cache: its monotonic TTL can outlive the remote
+	// token after a machine sleeps, preventing every subsequent reconnect.
+	client := lark.NewClient(f.AppID, credential, lark.WithEnableTokenCache(false), lark.WithOpenBaseUrl(f.APIBase), lark.WithLogger(quietFeishuLogger{}), lark.WithHttpClient(&http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}))
+	token, e := client.GetTenantAccessTokenBySelfBuiltApp(call, &larkcore.SelfBuiltTenantAccessTokenReq{AppID: f.AppID, AppSecret: credential})
+	if e != nil || token == nil || token.ApiResp == nil || token.StatusCode != http.StatusOK || !token.Success() || token.TenantAccessToken == "" || len(token.TenantAccessToken) > 8192 || token.Expire <= 0 {
+		return "", core.Invalid("BOT_IDENTITY_UNAVAILABLE", "bot identity discovery failed")
+	}
+	res, e := client.Get(call, "/open-apis/bot/v3/info", nil, larkcore.AccessTokenTypeTenant, larkcore.WithTenantAccessToken(token.TenantAccessToken))
 	if e != nil || res == nil || res.StatusCode != 200 {
 		return "", core.Invalid("BOT_IDENTITY_UNAVAILABLE", "bot identity discovery failed")
 	}

@@ -58,3 +58,44 @@ func TestFeishuConnectionLeaseIsExclusiveFencedAndDurable(t *testing.T) {
 		t.Fatal(again, e)
 	}
 }
+
+func TestFeishuReleasedErrorPreservesDiagnosticCode(t *testing.T) {
+	s, _ := setup(t)
+	lease, err := s.AcquireFeishuConnection(ctx, "a", "bot", "app", "owner", time.Minute)
+	if err != nil || lease == nil {
+		t.Fatal(lease, err)
+	}
+	if err = s.SetFeishuConnectionStatus(ctx, *lease, "error", "BOT_IDENTITY_UNAVAILABLE"); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.ReleaseFeishuConnection(ctx, *lease, "error"); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.FeishuConnectionStatus(ctx, "a", "bot")
+	if err != nil || state.Status != "error" || state.ErrorCode != "BOT_IDENTITY_UNAVAILABLE" {
+		t.Fatal("real connection error was masked as lease expiration", state, err)
+	}
+}
+
+func TestFeishuAbandonedOwnerStillReportsExpiredLease(t *testing.T) {
+	s, dsn := setup(t)
+	lease, err := s.AcquireFeishuConnection(ctx, "a", "bot", "app", "owner", time.Minute)
+	if err != nil || lease == nil {
+		t.Fatal(lease, err)
+	}
+	if err = s.SetFeishuConnectionStatus(ctx, *lease, "connected", ""); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err = db.Exec("UPDATE feishu_connections SET lease_until=DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 SECOND)"); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.FeishuConnectionStatus(ctx, "a", "bot")
+	if err != nil || state.Status != "disconnected" || state.ErrorCode != "LEASE_EXPIRED" {
+		t.Fatal(state, err)
+	}
+}

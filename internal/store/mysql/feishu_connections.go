@@ -112,14 +112,17 @@ func (s *Store) FeishuConnectionStatus(ctx context.Context, tenant, binding stri
 	var out core.FeishuConnectionStatus
 	var raw []byte
 	var until time.Time
-	e := s.db.QueryRowContext(ctx, "SELECT data,lease_until FROM feishu_connections WHERE tenant_id=? AND binding_id=? ORDER BY lease_until DESC LIMIT 1", tenant, binding).Scan(&raw, &until)
+	var owner string
+	e := s.db.QueryRowContext(ctx, "SELECT data,lease_until,lease_owner FROM feishu_connections WHERE tenant_id=? AND binding_id=? ORDER BY lease_until DESC LIMIT 1", tenant, binding).Scan(&raw, &until, &owner)
 	if e != nil {
 		return out, noRows(e)
 	}
 	if e = json.Unmarshal(raw, &out); e != nil {
 		return out, e
 	}
-	if !until.After(now()) && out.Status != "disabled" && out.Status != "disconnected" {
+	// Released failures deliberately expire their lease. Preserve their real
+	// diagnostic instead of presenting them as an abandoned connection owner.
+	if owner != "" && !until.After(now()) && out.Status != "disabled" && out.Status != "disconnected" {
 		out.Status = "disconnected"
 		out.ErrorCode = "LEASE_EXPIRED"
 	}
