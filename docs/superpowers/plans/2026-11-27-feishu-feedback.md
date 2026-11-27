@@ -1,6 +1,6 @@
 # Feishu feedback implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Give Feishu users immediate acknowledgement and clear processing feedback when their Run stops.
 **Architecture:** Reuse transactional deliveries with a dedicated feedback claim lane and Worker. Keep transport, retries and feedback state outside the Agent loop.
@@ -40,6 +40,6 @@
 **Interfaces:** Consume verified feature from Task 1; preserve original user's docs and running legacy/demo services.
 
 - [x] Request one fresh branch review and resolve important findings with regression tests.
-- [ ] Merge into local codex/agent-core; build and restart current Core preview only.
-- [ ] Verify health, current Feishu connection and new feedback worker without sending unsolicited messages.
-- [ ] Report implemented behavior and live-test boundary.
+- [x] Merge into local codex/agent-core; build and restart current Core preview only.
+- [x] Verify health, current Feishu connection and new feedback worker without sending unsolicited messages.
+- [x] Report implemented behavior and live-test boundary.
