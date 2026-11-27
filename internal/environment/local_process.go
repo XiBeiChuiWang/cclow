@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -51,6 +52,63 @@ func localCommand(ctx context.Context, command []string, workspace string, env [
 	cmd.WaitDelay = time.Second
 	return cmd
 }
+
+// localCLIPath makes single-executable bindings usable by scripts through
+// their logical names. The task's aliases point to the pinned software paths.
+func localCLIPath(output string, env []string, commands []core.CLICommand) ([]string, error) {
+	aliases := map[string]string{}
+	for _, command := range commands {
+		if command.DependencyError != "" || len(command.Command) != 1 || !filepath.IsAbs(command.Command[0]) {
+			continue
+		}
+		name := command.Name
+		if name == "" {
+			name = command.ID
+		}
+		if !safeRelative(name) || filepath.Base(name) != name {
+			continue
+		}
+		if previous := aliases[name]; previous != "" && previous != command.Command[0] {
+			return nil, core.Conflict("CLI_DEPENDENCY_AMBIGUOUS", "more than one executable supplies "+name)
+		}
+		aliases[name] = command.Command[0]
+	}
+	if len(aliases) == 0 {
+		return env, nil
+	}
+	root, err := os.OpenRoot(output)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	const directory = "cli-bin"
+	if err = root.Mkdir(directory, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	info, err := root.Lstat(directory)
+	if err != nil || !info.IsDir() {
+		return nil, core.Conflict("CLI_PATH_UNAVAILABLE", "task CLI directory is unavailable")
+	}
+	for name, executable := range aliases {
+		path := filepath.Join(directory, name)
+		if err = root.Symlink(executable, path); errors.Is(err, os.ErrExist) {
+			got, readErr := root.Readlink(path)
+			if readErr != nil || got != executable {
+				return nil, core.Conflict("CLI_SOFTWARE_CHANGED", "a task CLI entry was changed")
+			}
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	for i, value := range env {
+		if path, found := strings.CutPrefix(value, "PATH="); found {
+			env[i] = "PATH=" + filepath.Join(output, directory) + string(os.PathListSeparator) + path
+			break
+		}
+	}
+	return env, nil
+}
+
 func (l *Local) run(ctx context.Context, v core.ToolInvocation, cfg core.AgentConfig, env []string, values []string) core.ToolResult {
 	workspace, output, _ := l.locations(v)
 	r := core.ToolResult{}
@@ -91,6 +149,10 @@ func (l *Local) run(ctx context.Context, v core.ToolInvocation, cfg core.AgentCo
 			return r
 		}
 		workspace = candidate
+	}
+	env, err := localCLIPath(output, env, cfg.CLICommands)
+	if err != nil {
+		return core.ToolResult{ExitCode: 1, Error: core.AsError(err), Stderr: "could not prepare the task CLI commands"}
 	}
 	cmd := localCommand(ctx, command, workspace, env)
 	extra := 0

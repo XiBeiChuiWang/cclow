@@ -52,7 +52,7 @@ Agent 选择 `model_ref: {"scope":"platform","id":"shared"}` 或 `{"scope":"proj
 
 ## 执行环境、Skill、MCP 与检索
 
-部署 `environment.enabled_drivers` 决定可用 local/Docker，项目创建环境，Agent 设置 `environment_id`。默认只启用 Docker；Docker 不可用不自动回退。local 使用主机 CLI/Shell/Python，按项目/会话建目录，不继承整套服务环境，没有操作系统级沙箱。配置细节见[本地执行](local-execution.md)。
+部署 `environment.enabled_drivers` 决定允许的执行方式。省略时保留 Docker。显式允许 local 时，新建项目自动获得本地默认环境，Agent 可通过 `environment_id` 覆盖。local 使用主机 CLI/Shell/Python，按项目/会话建目录，不继承整套服务环境，没有操作系统级沙箱。配置细节见[本地执行](local-execution.md)。
 
 Docker 执行镜像需要固定 digest、预装业务 CLI/stdio MCP；默认非 root、只读根、禁网。可按业务配置网络、专用 cli_env_refs 与只读 cli_mounts；禁止将数据库、管理员、主密钥或模型 Key 作为业务 CLI 环境凭证借用。执行器不要求每个脚本提前上传，Agent 可 write_file、shell、read_file、edit_file 和 publish_artifact。
 

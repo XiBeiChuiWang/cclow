@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { CLIAuthFields, type AuthBinding } from "./CLIAccounts";
 import { Api, errorText } from "./api";
 import { Field, Loading, Modal, Notice } from "./components";
 import { JobPanel, type ManagementJob } from "./ManagementJob";
@@ -19,7 +20,7 @@ export const cliStatusLabel: Record<string, string> = {
   unavailable: "不可用",
   environment_required: "请先选择环境",
 };
-interface Tool {
+export interface Tool {
   id: string;
   name: string;
   command: string[];
@@ -28,7 +29,7 @@ interface Tool {
   status: string;
   error_code?: string;
 }
-interface Inventory {
+export interface Inventory {
   node_id: string;
   environment_id: string;
   driver: string;
@@ -216,36 +217,57 @@ export function CLIInventoryPanel({
     </section>
   );
 }
-function BindTool({
+export function BindTool({
   api,
   tool,
   environment,
+  pinned = false,
+  existing,
+  configureAuth = false,
   onClose,
   onSaved,
 }: {
   api: Api;
   tool: Tool;
   environment: string;
+  pinned?: boolean;
+  existing?: Resource;
+  configureAuth?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [id, setID] = useState(tool.name),
+  const [id, setID] = useState(existing?.id || tool.name),
     [name, setName] = useState(tool.name),
+    [auth, setAuth] = useState<AuthBinding | undefined>(
+      existing?.auth as AuthBinding | undefined,
+    ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.request(api.projectPath("/cli-bindings"), {
-        method: "POST",
-        body: {
-          id,
-          environment_id: environment,
-          command: tool.command,
-          provides: [name],
+      const configuration = {
+        command: pinned
+          ? [tool.resolved_path, ...tool.command.slice(1)]
+          : tool.command,
+        ...(pinned ? { version_constraint: `= ${tool.software_version}` } : {}),
+        provides: Array.from(
+          new Set([name, ...((existing?.provides as string[]) || [])]),
+        ),
+        ...(configureAuth ? { auth: auth || null } : {}),
+      };
+      const path = api.projectPath("/cli-bindings");
+      await api.request(
+        existing ? `${path}/${encodeURIComponent(existing.id)}` : path,
+        {
+          method: existing ? "PATCH" : "POST",
+          version: existing?.version,
+          body: existing
+            ? { ...configuration, installation_id: null, version_args: null }
+            : { id, environment_id: environment, ...configuration },
         },
-      });
+      );
       onSaved();
     } catch (e) {
       setError(errorText(e));
@@ -255,8 +277,12 @@ function BindTool({
   };
   return (
     <Modal
-      title="登记 CLI"
-      subtitle="登记后可在 CLI 绑定中配置账号授权。无需登录的工具可以直接由 Skill 自动发现。"
+      title={existing ? "切换公共 CLI 版本" : "登记 CLI"}
+      subtitle={
+        pinned
+          ? `使用已检测的 ${tool.name} ${tool.software_version}`
+          : "为 Skill 选择可执行文件及所需账号。"
+      }
       onClose={onClose}
     >
       <form className="capability-form" onSubmit={save}>
@@ -266,6 +292,7 @@ function BindTool({
             required
             pattern="[A-Za-z0-9_\-]{1,96}"
             value={id}
+            disabled={!!existing}
             onChange={(e) => setID(e.target.value)}
           />
         </Field>
@@ -277,7 +304,10 @@ function BindTool({
             onChange={(e) => setName(e.target.value)}
           />
         </Field>
-        <code>{tool.command.join(" ")}</code>
+        <code>{pinned ? tool.resolved_path : tool.command.join(" ")}</code>
+        {configureAuth && (
+          <CLIAuthFields api={api} value={auth} onChange={setAuth} />
+        )}
         <div className="capability-actions">
           <button type="button" className="button" onClick={onClose}>
             取消

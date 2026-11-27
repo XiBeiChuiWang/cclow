@@ -5,13 +5,41 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/cliversion"
+	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
-	"github.com/XiBeiChuiWang/cclow/internal/skills"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
 )
+
+const sharedCLIScope = "/shared"
+
+func (m *Manager) SharedCLIInventory(ctx context.Context, refresh bool) (core.CLIInventory, error) {
+	var cfg config.Config
+	if err := json.Unmarshal(m.base, &cfg); err != nil {
+		return core.CLIInventory{}, err
+	}
+	if !slices.Contains(cfg.Environment.EnabledDrivers, "local") {
+		return core.CLIInventory{Driver: "local", EnvironmentID: "shared", Status: "disabled", Items: []core.CLIToolStatus{}}, nil
+	}
+	root := cfg.Environment.CLIRoot
+	if root == "" {
+		root = filepath.Join(cfg.Environment.DataRoot, "tools")
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return core.CLIInventory{}, err
+	}
+	x := core.ExecutionConfig{Driver: "local", CLIRoot: root}
+	if !refresh {
+		return m.CLIMonitor.Cached(sharedCLIScope, x, nil), nil
+	}
+	call, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	inventory, _ := m.CLIMonitor.Refresh(call, sharedCLIScope, x, nil)
+	return inventory, nil
+}
 
 type cliInspection struct {
 	EnvironmentID string               `json:"environment_id"`
@@ -137,6 +165,7 @@ func (m *Manager) StartCLIInventory(parent context.Context) func() {
 	return cancel
 }
 func (m *Manager) refreshCLIInventory(ctx context.Context) {
+	_, _ = m.SharedCLIInventory(ctx, true)
 	cfg, e := m.Snapshot(ctx)
 	if e != nil {
 		return
@@ -177,6 +206,7 @@ type SkillCLIDependency struct {
 	BindingID               string `json:"binding_id,omitempty"`
 	Status                  string `json:"status"`
 	ErrorCode               string `json:"error_code,omitempty"`
+	AuthorizationStatus     string `json:"authorization_status,omitempty"`
 	AuthorizationConfigured bool   `json:"authorization_configured"`
 }
 
@@ -188,29 +218,12 @@ func (m *Manager) SkillDependencies(ctx context.Context, p core.Principal, id, e
 	if e != nil {
 		return nil, e
 	}
-	var source core.SkillSource
-	var body struct {
-		ID string `json:"id"`
-		core.SkillSource
-	}
-	if e = Decode(resource.Body, &body); e != nil {
-		return nil, e
-	}
-	source = body.SkillSource
-	root, e := m.DataRoot()
+	pack, e := m.SkillPackage(ctx, resource)
 	if e != nil {
 		return nil, e
 	}
-	reg, e := skills.NewRegistry(root)
-	if e != nil {
-		return nil, e
-	}
-	packages, e := reg.Snapshot(nil, []core.SkillSource{source})
-	if e != nil || len(packages) != 1 {
-		return nil, core.Conflict("INVALID_SKILL", "Skill requirements could not be loaded")
-	}
+	packages := []core.SkillPackage{pack}
 	items := []SkillCLIDependency{}
-	pack := packages[0]
 	if pack.Requires != nil {
 		for _, r := range pack.Requires.CLI {
 			items = append(items, SkillCLIDependency{Name: r.Name, Version: r.Version, Status: "environment_required"})
@@ -237,6 +250,16 @@ func (m *Manager) SkillDependencies(ctx context.Context, p core.Principal, id, e
 	if e != nil {
 		return nil, e
 	}
+	bindings := map[string]config.CLIBinding{}
+	for _, t := range cfg.Tenants {
+		if t.ID == p.TenantID {
+			for _, binding := range t.CLIBindings {
+				if binding.EnvironmentID == "" || binding.EnvironmentID == env {
+					bindings[binding.ID] = binding
+				}
+			}
+		}
+	}
 	for i := range items {
 		item := &items[i]
 		item.Status = "unchecked"
@@ -248,33 +271,38 @@ func (m *Manager) SkillDependencies(ctx context.Context, p core.Principal, id, e
 			if c.Name != item.Name {
 				continue
 			}
-			item.BindingID = c.ID
 			if c.DependencyError != "" {
 				item.Status = "unavailable"
 				item.ErrorCode = c.DependencyError
 				continue
 			}
-			for _, t := range cfg.Tenants {
-				if t.ID == p.TenantID {
-					for _, b := range t.CLIBindings {
-						if b.ID == c.ID {
-							item.AuthorizationConfigured = b.Auth != nil
+			if binding, ok := bindings[c.ID]; ok && !c.FromRoot {
+				item.BindingID = c.ID
+				item.AuthorizationConfigured = binding.Auth != nil
+				if binding.Auth != nil {
+					if binding.Auth.Mode == "user" {
+						item.AuthorizationStatus = "per_user"
+					} else {
+						connection, _, err := m.Store.GetCLIConnection(ctx, p.TenantID, binding.Auth.ConnectionID)
+						item.AuthorizationStatus = "not_connected"
+						if err == nil {
+							item.AuthorizationStatus = connection.Status
 						}
 					}
 				}
 			}
 			matched := false
 			for _, status := range inventory.Items {
-				if status.ID == c.ID || len(c.Command) > 0 && len(status.Command) > 0 && (c.Command[0] == status.Command[0] || c.Command[0] == status.ResolvedPath) {
+				if status.ID == c.ID && status.FromRoot == c.FromRoot {
 					matched = true
 					item.Status = status.Status
 					item.ErrorCode = status.ErrorCode
 					item.ActualVersion = status.Version
-					if item.Version != "" && (status.Status == "available" || status.Status == "version_unknown") {
+					if len(c.Constraints) > 0 && (status.Status == "available" || status.Status == "version_unknown") {
 						if status.Version == "" {
 							item.Status = "version_unknown"
 							item.ErrorCode = "CLI_VERSION_UNKNOWN"
-						} else if !cliversion.Matches(status.Version, item.Version) {
+						} else if slices.ContainsFunc(c.Constraints, func(constraint string) bool { return !cliversion.Matches(status.Version, constraint) }) {
 							item.Status = "version_mismatch"
 							item.ErrorCode = "CLI_VERSION_MISMATCH"
 						}

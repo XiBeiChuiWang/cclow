@@ -3220,6 +3220,13 @@
                     "type": "string"
                   },
                   "description": "版本检查追加参数；缺省 --version，不携带账号。"
+                },
+                "version_constraint": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 128
                 }
               },
               "type": "object"
@@ -3944,6 +3951,9 @@
                   "items": {
                     "$ref": "#/components/schemas/CLIRequirement"
                   }
+                },
+                "platform_ref": {
+                  "$ref": "#/components/schemas/PlatformSkillRef"
                 }
               },
               "type": "object"
@@ -9370,7 +9380,7 @@
     "post": {
       "summary": "Manage independent application tenant",
       "operationId": "admin_post_admin_v1_tenants",
-      "description": "Requires administrator identity. Configuration writes validate dependency and secret ownership; resource revisions are immutable.",
+      "description": "Requires administrator identity. Configuration writes validate dependency and secret ownership; resource revisions are immutable. 部署启用 local 时，新建项目同时生成 ID 为 default 的本地执行环境。",
       "parameters": [
         {
           "name": "Idempotency-Key",
@@ -14219,7 +14229,7 @@
           }
         }
       },
-      "description": "Durable IDs are conversation_id:seq (seq serialized as decimal string). Transient deltas and stream.ready/error controls have no ID. Resume only from the last durable ID; reconcile snapshot after reconnect. Slow clients reconnect; disconnect does not cancel the run. Transient progress is best effort and can precede replayed facts. Reverse proxies must disable buffering. Send Authorization: Bearer in headers; browser clients should use fetch streaming when custom authorization headers are needed. Cursor is exclusive; query/header cursors must agree. Invalid or unauthorized requests return problem JSON before opening the stream. Heartbeats are comments approximately every 10 seconds. The stream remains open after a run finishes because it belongs to the conversation. Ignore unknown event types; transient frames must not inherit a durable ID from the previous frame. See docs/http-sse-integration.md.",
+      "description": "Durable IDs are conversation_id:seq (seq serialized as decimal string). Transient deltas and stream.ready/error controls have no ID. Resume only from the last durable ID; reconcile snapshot after reconnect. Slow clients reconnect; disconnect does not cancel the run. Transient progress is best effort and can precede replayed facts. Reverse proxies must disable buffering. Send Authorization: Bearer in headers; browser clients should use fetch streaming when custom authorization headers are needed. Cursor is exclusive; query/header cursors must agree. Invalid or unauthorized requests return problem JSON before opening the stream. Heartbeats are comments approximately every 10 seconds. The stream remains open after a run finishes because it belongs to the conversation. Ignore unknown event types; transient frames must not inherit a durable ID from the previous frame. See docs/http-sse-integration.md. 管理调试任务支持无 ID 的 reasoning_summary.delta。data 为与回答增量同结构的信封，按 attempt_id 和 delta_index 合并。已完成摘要可通过模型调用详情读取。",
       "x-sse": {
         "durable": {
           "schema": {
@@ -19928,6 +19938,904 @@
           "adminKey": []
         }
       ]
+    }
+  },
+  "/admin/v1/skills": {
+    "get": {
+      "summary": "读取平台公共 Skill",
+      "operationId": "admin_get_admin_v1_platform_skills",
+      "description": "平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。",
+      "parameters": [
+        {
+          "name": "limit",
+          "in": "query",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          }
+        },
+        {
+          "name": "cursor",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/PlatformSkill"
+                    }
+                  },
+                  "next_cursor": {
+                    "type": "string"
+                  },
+                  "has_more": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "428": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "adminKey": []
+        }
+      ],
+      "tags": [
+        "能力管理"
+      ]
+    },
+    "post": {
+      "summary": "发布项目 Skill 到公共库",
+      "operationId": "admin_post_admin_v1_platform_skills",
+      "description": "平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。",
+      "parameters": [
+        {
+          "name": "Idempotency-Key",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "maxLength": 256
+          }
+        }
+      ],
+      "responses": {
+        "201": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformSkill"
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "428": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "adminKey": []
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PlatformSkillWrite"
+            }
+          }
+        }
+      },
+      "tags": [
+        "能力管理"
+      ]
+    }
+  },
+  "/admin/v1/skills/{resource_id}": {
+    "get": {
+      "summary": "读取平台公共 Skill",
+      "operationId": "admin_get_admin_v1_platform_skills_resource_id",
+      "description": "平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。",
+      "parameters": [
+        {
+          "name": "resource_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformSkill"
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "428": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "adminKey": []
+        }
+      ],
+      "tags": [
+        "能力管理"
+      ]
+    },
+    "patch": {
+      "summary": "发布公共 Skill 的新版本",
+      "operationId": "admin_patch_admin_v1_platform_skills_resource_id",
+      "description": "平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。",
+      "parameters": [
+        {
+          "name": "Idempotency-Key",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        {
+          "name": "If-Match",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Use the current resource ETag, e.g. \"v1\"; 428 missing, 412 stale. Valid idempotent replay precedes CAS."
+        },
+        {
+          "name": "resource_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformModelProfile"
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "428": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "adminKey": []
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "content": {
+          "application/merge-patch+json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,96}$"
+                },
+                "source_project": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,96}$"
+                },
+                "source_skill": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,96}$"
+                },
+                "source_revision_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,96}$"
+                }
+              }
+            }
+          }
+        }
+      },
+      "tags": [
+        "能力管理"
+      ]
+    },
+    "delete": {
+      "summary": "从公共库退役 Skill",
+      "operationId": "admin_delete_admin_v1_platform_skills_resource_id",
+      "description": "平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。",
+      "parameters": [
+        {
+          "name": "Idempotency-Key",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        {
+          "name": "If-Match",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Use the current resource ETag, e.g. \"v1\"; 428 missing, 412 stale. Valid idempotent replay precedes CAS."
+        },
+        {
+          "name": "resource_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "responses": {
+        "204": {
+          "description": "Success"
+        },
+        "400": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "428": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "adminKey": []
+        }
+      ],
+      "tags": [
+        "能力管理"
+      ]
+    }
+  },
+  "/admin/v1/cli-tools": {
+    "get": {
+      "summary": "读取平台公共软件清单",
+      "operationId": "admin_get_shared_cli_tools",
+      "description": "只读当前节点的公共本地软件检查缓存。",
+      "parameters": [],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CLIInventory"
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "428": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "adminKey": []
+        }
+      ]
+    }
+  },
+  "/admin/v1/cli-tools/checks": {
+    "post": {
+      "summary": "检查平台公共软件",
+      "operationId": "admin_post_shared_cli_check",
+      "description": "以临时 HOME 探测公共软件目录，更新当前节点缓存并返回清单。",
+      "parameters": [],
+      "responses": {
+        "200": {
+          "description": "Success",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CLIInventory"
+              }
+            }
+          }
+        },
+        "400": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "401": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "403": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "404": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "409": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "412": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "428": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        },
+        "503": {
+          "description": "Problem",
+          "content": {
+            "application/problem+json": {
+              "schema": {
+                "$ref": "#/components/schemas/Problem"
+              }
+            }
+          }
+        }
+      },
+      "security": [
+        {
+          "adminKey": []
+        }
+      ],
+      "requestBody": {
+        "required": true,
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false
+            }
+          }
+        }
+      }
     }
   }
 }

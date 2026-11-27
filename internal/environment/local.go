@@ -61,7 +61,7 @@ func (l *Local) Definitions(cfg core.AgentConfig) []core.ToolDefinition {
 	return l.storage.Definitions(cfg)
 }
 func (l *Local) locations(v core.ToolInvocation) (workspace, output, home string) {
-	return filepath.Join(l.storage.root, "workspaces", scoped(v.TenantID), scoped(v.ConversationID)), filepath.Join(l.storage.root, "tasks", scoped(v.TenantID), scoped(v.ExecutionID())), filepath.Join(l.storage.root, "cli", scoped(v.TenantID), "home")
+	return filepath.Join(l.storage.root, "workspaces", scoped(v.TenantID), scoped(v.ConversationID)), filepath.Join(l.storage.root, "tasks", scoped(v.TenantID), scoped(v.ExecutionID())), filepath.Join(l.storage.root, "sessions", scoped(v.TenantID), scoped(v.ConversationID), "home")
 }
 func localFingerprint(v core.ToolInvocation, cfg core.AgentConfig) string {
 	raw, _ := json.Marshal([]any{v.TenantID, v.ConversationID, v.RunID, v.ExecutionID(), v.ToolCall, cfg.Execution, cfg.InputFiles})
@@ -121,7 +121,7 @@ func (l *Local) Prepare(ctx context.Context, v core.ToolInvocation, cfg core.Age
 		return e
 	}
 	defer root.Close()
-	for _, dir := range []string{workspace, output, home, filepath.Join(home, ".config"), filepath.Join(home, ".cache"), filepath.Join(home, ".local", "share")} {
+	for _, dir := range []string{workspace, output, home, filepath.Join(home, ".config"), filepath.Join(home, ".cache"), filepath.Join(home, ".local", "share"), filepath.Join(filepath.Dir(home), "tmp")} {
 		relative, _ := filepath.Rel(l.storage.root, dir)
 		if e = root.MkdirAll(relative, 0700); e != nil {
 			return e
@@ -196,7 +196,7 @@ func (l *Local) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Age
 	scope := core.CurrentCallScope(ctx)
 	scope.RunID = v.RunID
 	ctx = core.WithCallScope(ctx, scope)
-	env, values, e := l.processEnv(ctx, v.TenantID, cfg.Execution)
+	env, values, e := l.processEnv(ctx, v, cfg.Execution)
 	if e != nil {
 		l.mu.Unlock()
 		return core.ToolResult{ExitCode: 1, Error: core.AsError(e), Stderr: core.AsError(e).Message}, nil
@@ -287,16 +287,19 @@ func (l *Local) RemoveTask(ctx context.Context, v core.ToolInvocation, cfg core.
 	}
 	return ctx.Err() // Local claims/results are intentionally retained to prevent replay.
 }
-func (l *Local) processEnv(ctx context.Context, tenant string, x *core.ExecutionConfig) ([]string, []string, error) {
-	_, _, home := l.locations(core.ToolInvocation{TenantID: tenant})
+func (l *Local) processEnv(ctx context.Context, v core.ToolInvocation, x *core.ExecutionConfig) ([]string, []string, error) {
+	_, _, home := l.locations(v)
+	tenant := v.TenantID
+	temp := filepath.Join(filepath.Dir(home), "tmp")
+	cache := filepath.Join(home, ".cache")
 	envPath := l.path
 	if x.CLIRoot != "" {
 		envPath = filepath.Join(x.CLIRoot, "bin") + string(os.PathListSeparator) + envPath
 	}
-	env := []string{"PATH=" + envPath, "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share")}
+	env := []string{"PATH=" + envPath, "TMPDIR=" + temp, "TMP=" + temp, "TEMP=" + temp, "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"), "XDG_DATA_HOME=" + filepath.Join(home, ".local", "share")}
 	values := []string{}
 	for key, ref := range x.CLIEnv {
-		if key == "" || strings.ContainsAny(key, "=\x00") || key == "HOME" || key == "PATH" || strings.HasPrefix(key, "XDG_") || strings.HasPrefix(key, "CCLOW_") {
+		if key == "" || strings.ContainsAny(key, "=\x00") || key == "HOME" || key == "PATH" || key == "TMPDIR" || key == "TMP" || key == "TEMP" || strings.HasPrefix(key, "XDG_") || strings.HasPrefix(key, "CCLOW_") {
 			return nil, nil, core.Invalid("INVALID_CLI_ENV", "reserved local environment name")
 		}
 		value, e := secret.Resolve(ctx, l.storage.secrets, tenant, "cli", ref)
@@ -313,6 +316,11 @@ func (l *Local) processEnv(ctx context.Context, tenant string, x *core.Execution
 		return nil, nil, e
 	}
 	env, authValues := authEnvironment(env, material, material.Profile)
+	for i, item := range env {
+		if strings.HasPrefix(item, "XDG_CACHE_HOME=") {
+			env[i] = "XDG_CACHE_HOME=" + cache
+		}
+	}
 	values = append(values, authValues...)
 	if material.Profile != "" {
 		profileValues, e := ProfileCredentialValues(material.Profile)

@@ -41,7 +41,7 @@ func (c *Config) skillCLI(t Tenant, a Agent, packages []core.SkillPackage) (Agen
 		}
 		command.RequiredBy = []string{skill}
 		if version != "" {
-			command.Constraints = []string{version}
+			command.Constraints = append(command.Constraints, version)
 		}
 		commands = append(commands, command)
 	}
@@ -56,7 +56,8 @@ func (c *Config) skillCLI(t Tenant, a Agent, packages []core.SkillPackage) (Agen
 				if b.EnvironmentID != "" && b.EnvironmentID != env {
 					continue
 				}
-				if b.ID == r.Name || slices.Contains(b.Provides, r.Name) {
+				if b.ID == r.Name || slices.Contains(b.Provides, r.Name) ||
+					len(b.Provides) == 0 && len(b.Command) > 0 && filepath.Base(b.Command[0]) == r.Name {
 					candidates = append(candidates, b)
 					if slices.Contains(explicit, b.ID) {
 						selected = append(selected, b)
@@ -80,6 +81,9 @@ func (c *Config) skillCLI(t Tenant, a Agent, packages []core.SkillPackage) (Agen
 				command.ID = b.ID
 				command.Command = slices.Clone(b.Command)
 				command.VersionArgs = slices.Clone(b.VersionArgs)
+				if b.VersionConstraint != "" {
+					command.Constraints = []string{b.VersionConstraint}
+				}
 				if !slices.Contains(a.CLIBindingIDs, b.ID) {
 					a.CLIBindingIDs = append(a.CLIBindingIDs, b.ID)
 				}

@@ -417,6 +417,11 @@
           "type": "string"
         },
         "description": "版本检查追加参数；缺省 --version，不携带账号。"
+      },
+      "version_constraint": {
+        "type": "string",
+        "maxLength": 128,
+        "description": "可选 SemVer 范围。选择公共软件时保存实际版本的精确约束。"
       }
     },
     "required": [
@@ -505,12 +510,40 @@
             "name"
           ]
         }
+      },
+      "platform_ref": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,96}$"
+          },
+          "revision_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,96}$"
+          }
+        },
+        "required": [
+          "id",
+          "revision_id"
+        ]
       }
     },
-    "required": [
-      "path"
+    "type": "object",
+    "oneOf": [
+      {
+        "required": [
+          "path"
+        ]
+      },
+      {
+        "required": [
+          "platform_ref"
+        ]
+      }
     ],
-    "type": "object"
+    "description": "提供项目托管路径，或仅使用 platform_ref 引用固定的公共版本。"
   },
   "mcp-servers": {
     "additionalProperties": false,

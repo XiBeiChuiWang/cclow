@@ -216,3 +216,44 @@ func TestResponsesProviderErrorsAndCancellation(t *testing.T) {
 		t.Fatal("cancellation ignored")
 	}
 }
+
+func TestResponsesStreamsDisplaySummaryOnlyDuringDebug(t *testing.T) {
+	t.Setenv("MODEL_TEST_KEY", "key")
+	for _, debug := range []bool{true, false} {
+		t.Run(fmt.Sprint(debug), func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Reasoning map[string]string `json:"reasoning"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if (body.Reasoning["summary"] == "auto") != debug || body.Reasoning["effort"] != "medium" {
+					t.Errorf("unexpected reasoning options: %v", body.Reasoning)
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				responseEvent(w, "response.reasoning_text.delta", map[string]any{"delta": "private"})
+				responseEvent(w, "response.reasoning_summary_text.delta", map[string]any{"delta": "Check totals."})
+				completeResponse(w, `[{"type":"reasoning","id":"rs1","summary":[{"type":"summary_text","text":"Check totals."}],"encrypted_content":"opaque"},{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"done"}]}]`)
+			}))
+			defer srv.Close()
+			req := responsesRequest(srv.URL)
+			req.Debug = debug
+			req.Config.Parameters = map[string]json.RawMessage{"reasoning": json.RawMessage(`{"effort":"medium","summary":"auto"}`)}
+			var summary string
+			got, err := model.New(srv.Client()).Generate(t.Context(), req, func(delta core.Delta) {
+				if delta.Type == "reasoning_summary.delta" {
+					summary += delta.Text
+				}
+				if strings.Contains(delta.Text, "private") || strings.Contains(delta.Text, "opaque") {
+					t.Fatal("internal reasoning was exposed")
+				}
+			})
+			expected := ""
+			if debug {
+				expected = "Check totals."
+			}
+			if err != nil || got.Text != "done" || summary != expected || got.ReasoningSummary != expected {
+				t.Fatalf("text=%q summary=%q committed=%q err=%v", got.Text, summary, got.ReasoningSummary, err)
+			}
+		})
+	}
+}

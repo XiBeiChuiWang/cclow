@@ -2,6 +2,7 @@ package core
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -16,6 +17,7 @@ type ToolResultView struct {
 	ArtifactIDs []string `json:"artifact_refs"`
 }
 type ToolInvocationView struct {
+	SkillName             string                 `json:"skill_name,omitempty"`
 	ExecutionAttemptID    string                 `json:"execution_attempt_id"`
 	ExecutionAttempts     []ToolExecutionAttempt `json:"execution_attempts,omitempty"`
 	AttemptHistoryLimited bool                   `json:"attempt_history_limited,omitempty"`
@@ -60,12 +62,30 @@ func ProjectTool(v ToolInvocation, runStatus string) ToolInvocationView {
 	return out
 }
 
+// AdminTool adds the name of a successfully read Skill without exposing its
+// content, path, or model-supplied arguments.
+func AdminTool(v ToolInvocation, runStatus string) ToolInvocationView {
+	out := ProjectTool(v, runStatus)
+	if v.ToolCall.Name == "skill_read" && v.Result != nil && v.Result.ExitCode == 0 && v.Result.Error == nil {
+		var data struct {
+			Skill string `json:"skill"`
+		}
+		if json.Unmarshal(v.Result.Data, &data) == nil {
+			out.SkillName = data.Skill
+		}
+	}
+	return out
+}
+
 type ContextBoundary struct {
 	BaseCompactionID string `json:"base_compaction_id,omitempty"`
 	FirstMessageSeq  string `json:"first_message_seq,omitempty"`
 	LastMessageSeq   string `json:"last_message_seq,omitempty"`
 }
 type ModelAttemptView struct {
+	ReasoningEffort  string           `json:"reasoning_effort,omitempty"`
+	ReasoningSummary string           `json:"reasoning_summary,omitempty"`
+	ReasoningTokens  int64            `json:"reasoning_tokens,omitempty"`
 	ContextBoundary  *ContextBoundary `json:"context_boundary,omitempty"`
 	ID               string           `json:"id"`
 	RunID            string           `json:"run_id"`

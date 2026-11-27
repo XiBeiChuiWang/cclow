@@ -77,6 +77,7 @@ export const labels: Record<string, string> = {
   cli_root: "CLI 软件根目录（绝对路径）",
   provides: "提供的 CLI 名称",
   version_args: "版本检查参数",
+  version_constraint: "软件版本约束",
   cli_requirements: "补充 CLI 依赖",
   cli_mounts: "CLI 只读挂载",
   command: "启动命令",
@@ -166,6 +167,7 @@ export const defaults: Record<string, Record<string, unknown>> = {
     timeout_seconds: 120,
   },
   agents: {
+    skill_names: [],
     max_steps: 24,
     max_attempts: 3,
     max_run_seconds: 600,
@@ -173,9 +175,7 @@ export const defaults: Record<string, Record<string, unknown>> = {
   },
   "channel-bindings": { kind: "api" },
   environments: {
-    driver: "docker",
-    network: "none",
-    memory_mib: 512,
+    driver: "local",
     timeout_seconds: 60,
   },
   "mcp-servers": { transport: "http", timeout_seconds: 30 },

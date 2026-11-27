@@ -110,7 +110,7 @@ func (s *Store) ConfigurationSnapshot(ctx context.Context) (map[string][]core.Co
 func (s *Store) MutatePlatformResource(ctx context.Context, p core.Principal, m core.ResourceMutation) (core.ControlResource, bool, error) {
 	var out core.ControlResource
 	replay := false
-	if !p.IsAdmin() || (m.Kind != "model-profiles" && m.Kind != "secrets") {
+	if !p.IsAdmin() || (m.Kind != "model-profiles" && m.Kind != "secrets" && m.Kind != "skills") {
 		return out, false, core.Forbidden()
 	}
 	if m.Key == "" || len(m.Key) > 256 {

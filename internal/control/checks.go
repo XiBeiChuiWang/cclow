@@ -244,17 +244,12 @@ func (r *CheckRunner) Run(ctx context.Context, j core.CheckJob) (map[string]any,
 		}
 		result["message_sent"] = false
 	case "skills":
-		var source core.SkillSource
-		var body map[string]json.RawMessage
-		json.Unmarshal(j.Resource.Body, &body)
-		delete(body, "id")
-		raw, _ := json.Marshal(body)
-		json.Unmarshal(raw, &source)
-		packages, e := r.registry.Snapshot(nil, []core.SkillSource{source})
+		pack, e := r.manager.SkillPackage(ctx, j.Resource)
 		if e != nil {
-			return nil, core.Invalid("INVALID_SKILL", "Skill package could not be prepared")
+			return nil, e
 		}
-		raw, _ = json.Marshal(packages)
+		packages := []core.SkillPackage{pack}
+		raw, _ := json.Marshal(packages)
 		if e = r.manager.Store.PutCheckCapabilityCache(ctx, j, core.CapabilityCache{TenantID: j.Operation.TenantID, Kind: j.Resource.Kind, ResourceID: j.Resource.ID, ResourceRevision: j.Resource.RevisionID, DiscoveredAt: time.Now().UTC(), Data: raw}); e != nil {
 			return nil, e
 		}

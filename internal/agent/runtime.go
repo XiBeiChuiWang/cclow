@@ -302,6 +302,7 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 			if shouldStop() {
 				break
 			}
+			request.Debug = claim.Run.Trigger == "debug"
 			attempt, err := r.store.StartAttempt(r.ctx, claim.Lease, request)
 			if err != nil {
 				code := core.AsError(err).Code
@@ -314,6 +315,9 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 				return
 			}
 			response, err := r.provider.Generate(core.WithCallScope(ctx, core.CallScope{RunID: claim.Run.ID, AttemptID: attempt.ID}), request, func(delta core.Delta) {
+				if delta.Type == "reasoning_summary.delta" && !request.Debug {
+					return
+				}
 				delta.TenantID = claim.Run.TenantID
 				delta.ConversationID = claim.Run.ConversationID
 				delta.RunID = claim.Run.ID
@@ -331,6 +335,10 @@ func (r *Runtime) execute(claim core.ClaimedRun) {
 				break
 			}
 			if err == nil {
+				if !request.Debug {
+					response.ReasoningSummary = ""
+					response.ReasoningTokens = 0
+				}
 				if len(response.ToolCalls) > 0 {
 					if len(request.Tools) == 0 {
 						err = core.Conflict("TOOLS_UNAVAILABLE", "no tools are configured")

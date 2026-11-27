@@ -123,6 +123,9 @@ func (a *dependencies) streamConversation(ctx context.Context, c *app.RequestCon
 				_ = write("", "stream.error", map[string]string{"code": "RECONNECT_REQUIRED"})
 				return nil
 			}
+			if delta.Type == "reasoning_summary.delta" && !p.IsAdmin() {
+				continue
+			}
 			if !gate.allow(delta) {
 				continue
 			}

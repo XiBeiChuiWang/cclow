@@ -203,6 +203,26 @@ export function ResourceForm({
       if (!signal.aborted) setBusy(false);
     }
   };
+  const parameters = (values.parameters || {}) as Record<string, unknown>;
+  const reasoning =
+    parameters.reasoning && typeof parameters.reasoning === "object"
+      ? (parameters.reasoning as Record<string, unknown>)
+      : {};
+  const responsesProtocol = values.protocol === "openai_responses";
+  const updateReasoning = (field: "effort" | "summary", value: string) => {
+    const next = { ...parameters };
+    if (!responsesProtocol) {
+      if (value) next.reasoning_effort = value;
+      else delete next.reasoning_effort;
+    } else {
+      const options = { ...reasoning };
+      if (value) options[field] = value;
+      else delete options[field];
+      if (Object.keys(options).length) next.reasoning = options;
+      else delete next.reasoning;
+    }
+    update("parameters", next);
+  };
   const commonId = (
     <Field
       label="资源 ID *"
@@ -378,6 +398,58 @@ export function ResourceForm({
                     onChange={(e) => setPassword(e.target.value)}
                   />
                 </Field>
+                <Field label="推理强度" hint="可选档位由模型提供方决定。">
+                  <select
+                    value={String(
+                      (responsesProtocol
+                        ? reasoning.effort
+                        : parameters.reasoning_effort) || "",
+                    )}
+                    onChange={(e) => updateReasoning("effort", e.target.value)}
+                  >
+                    <option value="">模型默认</option>
+                    {Array.from(
+                      new Set([
+                        "none",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                        String(
+                          (responsesProtocol
+                            ? reasoning.effort
+                            : parameters.reasoning_effort) || "",
+                        ),
+                      ]),
+                    )
+                      .filter(Boolean)
+                      .map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+                {responsesProtocol && (
+                  <Field
+                    label="调试推理摘要"
+                    hint="需要模型及账号支持，仅在调试任务请求摘要。"
+                  >
+                    <select
+                      value={String(reasoning.summary || "")}
+                      onChange={(e) =>
+                        updateReasoning("summary", e.target.value)
+                      }
+                    >
+                      <option value="">关闭</option>
+                      <option value="auto">自动</option>
+                      <option value="concise">简洁</option>
+                      <option value="detailed">详细</option>
+                    </select>
+                  </Field>
+                )}
                 <details className="wide form-subsection">
                   <summary>生成参数与上下文预算</summary>
                   <div className="form-grid">
@@ -434,7 +506,7 @@ export function ResourceForm({
                       update("environment_id", e.target.value || undefined)
                     }
                   >
-                    <option value="">使用项目默认 / 不执行本地命令</option>
+                    <option value="">继承项目默认环境</option>
                     {choices.environments?.map((env) => (
                       <option key={env.id} value={env.id}>
                         {env.id} · {String(env.driver || "docker")}

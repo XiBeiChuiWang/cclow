@@ -366,7 +366,7 @@ func (a *adminAPI) toolInvocations(ctx context.Context, c *app.RequestContext, p
 	if e != nil {
 		return e
 	}
-	items, e := a.control.Store.ToolInvocationViews(ctx, p.TenantID, run.ID, run.Status, o)
+	items, e := a.control.Store.AdminToolInvocationViews(ctx, p.TenantID, run.ID, run.Status, o)
 	if e == nil {
 		writeJSON(c, 200, items)
 	}
@@ -378,7 +378,7 @@ func (a *adminAPI) toolInvocation(ctx context.Context, c *app.RequestContext, p 
 	if e != nil {
 		return e
 	}
-	view := core.ProjectTool(tool, run.Status)
+	view := core.AdminTool(tool, run.Status)
 	history, e := a.control.Store.ToolExecutionAttempts(ctx, p.TenantID, tool.ID)
 	if e != nil {
 		return e

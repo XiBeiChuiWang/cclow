@@ -20,7 +20,7 @@ func (l *Local) MCPCommand(ctx context.Context, tenant, conversation string, s c
 	if e := l.Prepare(ctx, v, cfg); e != nil {
 		return nil, nil, e
 	}
-	env, _, e := l.processEnv(ctx, tenant, s.Execution)
+	env, _, e := l.processEnv(ctx, v, s.Execution)
 	if e != nil {
 		return nil, nil, e
 	}

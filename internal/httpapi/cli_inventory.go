@@ -9,6 +9,27 @@ import (
 
 func (a *adminAPI) registerCLIInventory(h *server.Hertz) {
 	path := "/admin/v1/tenants/:tenant_id/environments/:resource_id"
+	shared := func(refresh bool) app.HandlerFunc {
+		return a.wrap(func(ctx context.Context, c *app.RequestContext, _ core.Principal) error {
+			if err := a.management(); err != nil {
+				return err
+			}
+			if refresh {
+				var input struct{}
+				if err := body(c, &input); err != nil {
+					return err
+				}
+			}
+			out, err := a.control.SharedCLIInventory(ctx, refresh)
+			if err != nil {
+				return err
+			}
+			writeJSON(c, 200, out)
+			return nil
+		})
+	}
+	h.GET("/admin/v1/cli-tools", shared(false))
+	h.POST("/admin/v1/cli-tools/checks", shared(true))
 	h.GET(path+"/cli-tools", a.wrap(func(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 		if e := a.management(); e != nil {
 			return e

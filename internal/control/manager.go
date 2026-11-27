@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -255,7 +256,16 @@ func (m *Manager) composeWithPlatform(all map[string][]core.ControlResource, pla
 				var x map[string]json.RawMessage
 				json.Unmarshal(r.Body, &x)
 				if r.Kind == "skills" {
-					delete(x, "id")
+					var source core.SkillSource
+					if e := json.Unmarshal(r.Body, &source); e != nil {
+						return nil, e
+					}
+					source, e := m.resolveSkillSource(context.Background(), source)
+					if e != nil {
+						return nil, e
+					}
+					x = map[string]json.RawMessage{}
+					json.Unmarshal(j(source), &x)
 				}
 				out = append(out, x)
 			}
@@ -405,7 +415,7 @@ func (m *Manager) Mutate(ctx context.Context, p core.Principal, kind, id string,
 		return core.ControlResource{}, false, core.Invalid("INVALID_ID", "resource ID is invalid")
 	}
 	var value map[string]json.RawMessage
-	if json.Unmarshal(raw, &value) != nil {
+	if json.Unmarshal(raw, &value) != nil || value == nil {
 		return core.ControlResource{}, false, core.Invalid("INVALID_CONFIGURATION", "JSON resource object required")
 	}
 	value["id"] = j(id)
@@ -421,7 +431,21 @@ func (m *Manager) Mutate(ctx context.Context, p core.Principal, kind, id string,
 		private = cipher
 	}
 
+	if kind == "skills" && !retired && len(value["pinned_content_version"]) > 0 {
+		return core.ControlResource{}, false, core.Invalid("INVALID_SKILL", "pinned_content_version is managed by the platform")
+	}
+	var publicRef *core.PlatformSkillRef
 	if kind == "skills" && !retired {
+		if raw, ok := value["platform_ref"]; ok {
+			if e := Decode(raw, &publicRef); e != nil {
+				return core.ControlResource{}, false, e
+			}
+			if publicRef == nil {
+				delete(value, "platform_ref")
+			}
+		}
+	}
+	if kind == "skills" && !retired && publicRef == nil {
 		var path string
 		json.Unmarshal(value["path"], &path)
 		old, e := m.Store.GetResource(ctx, p.TenantID, kind, id)
@@ -440,11 +464,26 @@ func (m *Manager) Mutate(ctx context.Context, p core.Principal, kind, id string,
 		}
 	}
 	body := j(value)
-	result, replayed, e := m.Store.MutateResource(ctx, p, core.ResourceMutation{Kind: kind, ID: id, Body: body, Private: private, ExpectedVersion: expected, Retired: retired, Key: key, RequestHash: requestHash, Validate: func(ctx context.Context, resources []core.ControlResource) error {
+	var defaultEnvironment json.RawMessage
+	if kind == "tenant" && expected == 0 && !retired {
+		var deployment config.Config
+		if e := json.Unmarshal(m.base, &deployment); e != nil {
+			return core.ControlResource{}, false, e
+		}
+		if slices.Contains(deployment.Environment.EnabledDrivers, "local") {
+			defaultEnvironment = j(config.EnvironmentProfile{ID: "default", ExecutionConfig: core.ExecutionConfig{Driver: "local"}})
+		}
+	}
+	result, replayed, e := m.Store.MutateResource(ctx, p, core.ResourceMutation{Kind: kind, ID: id, Body: body, Private: private, DefaultEnvironment: defaultEnvironment, ExpectedVersion: expected, Retired: retired, Key: key, RequestHash: requestHash, Validate: func(ctx context.Context, resources []core.ControlResource) error {
 		if len(resources) > 1024 {
 			return core.Invalid("RESOURCE_LIMIT", "at most 1024 managed resources per tenant")
 		}
 		if !retired {
+			if publicRef != nil {
+				if e := m.checkPublicSkillSelection(ctx, p.TenantID, id, *publicRef); e != nil {
+					return e
+				}
+			}
 			if e := m.validateResource(ctx, p.TenantID, kind, body, resources); e != nil {
 				return e
 			}

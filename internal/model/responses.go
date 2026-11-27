@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"github.com/XiBeiChuiWang/cclow/internal/secret"
@@ -24,7 +25,23 @@ type responsesState struct {
 	Output    []json.RawMessage `json:"output"`
 }
 
+const maxReasoningSummary = 32 << 10
+
+func summaryPart(text string, remaining int) string {
+	if len(text) <= remaining {
+		return text
+	}
+	for remaining > 0 && !utf8.RuneStart(text[remaining]) {
+		remaining--
+	}
+	return text[:remaining]
+}
+
 type responsesOutput struct {
+	Summary []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"summary"`
 	Type      string `json:"type"`
 	Status    string `json:"status"`
 	Role      string `json:"role"`
@@ -109,6 +126,17 @@ func (c *Client) generateResponses(parent context.Context, request core.ModelReq
 		case "model", "input", "messages", "stream", "stream_options", "tools", "max_tokens", "max_completion_tokens", "max_output_tokens", "store", "previous_response_id", "conversation", "background", "include":
 			return empty, failure("MODEL_CONFIGURATION_INVALID", "reserved model parameter override", false)
 		}
+		if name == "reasoning" && !request.Debug {
+			var reasoning map[string]json.RawMessage
+			if json.Unmarshal(value, &reasoning) == nil && reasoning != nil {
+				delete(reasoning, "summary")
+				delete(reasoning, "generate_summary")
+				if len(reasoning) > 0 {
+					body[name] = reasoning
+				}
+				continue
+			}
+		}
 		body[name] = value
 	}
 	encoded, err := json.Marshal(body)
@@ -163,6 +191,7 @@ func (c *Client) generateResponses(parent context.Context, request core.ModelReq
 	var frame []string
 	var streamed strings.Builder
 	index := 0
+	summaryIndex, summaryBytes := 0, 0
 	consume := func(data string) (core.ModelResponse, bool, error) {
 		var event struct {
 			Type     string `json:"type"`
@@ -172,9 +201,12 @@ func (c *Client) generateResponses(parent context.Context, request core.ModelReq
 				Status string            `json:"status"`
 				Output []json.RawMessage `json:"output"`
 				Usage  struct {
-					Input  int64 `json:"input_tokens"`
-					Output int64 `json:"output_tokens"`
-					Total  int64 `json:"total_tokens"`
+					Input   int64 `json:"input_tokens"`
+					Output  int64 `json:"output_tokens"`
+					Total   int64 `json:"total_tokens"`
+					Details struct {
+						Reasoning int64 `json:"reasoning_tokens"`
+					} `json:"output_tokens_details"`
 				} `json:"usage"`
 				Error struct {
 					Code string `json:"code"`
@@ -191,6 +223,15 @@ func (c *Client) generateResponses(parent context.Context, request core.ModelReq
 				emit(core.Delta{Type: "assistant.delta", Index: index, Text: event.Delta})
 				index++
 			}
+		case "response.reasoning_summary_text.delta":
+			if request.Debug && emit != nil && summaryBytes < maxReasoningSummary {
+				part := summaryPart(event.Delta, maxReasoningSummary-summaryBytes)
+				if part != "" {
+					emit(core.Delta{Type: "reasoning_summary.delta", Index: summaryIndex, Text: part})
+					summaryBytes += len(part)
+					summaryIndex++
+				}
+			}
 		case "response.completed":
 			if event.Response.Status != "completed" {
 				return empty, false, failure("MODEL_PROTOCOL_ERROR", "invalid model completion status", false)
@@ -198,6 +239,9 @@ func (c *Client) generateResponses(parent context.Context, request core.ModelReq
 			out, err := completedResponse(request, event.Response.Output)
 			if err != nil {
 				return empty, false, err
+			}
+			if request.Debug && event.Response.Usage.Details.Reasoning > 0 {
+				out.ReasoningTokens = event.Response.Usage.Details.Reasoning
 			}
 			out.Usage = core.Usage{InputTokens: event.Response.Usage.Input, OutputTokens: event.Response.Usage.Output, TotalTokens: event.Response.Usage.Total}
 			if out.Usage.InputTokens < 0 || out.Usage.OutputTokens < 0 || out.Usage.TotalTokens < 0 {
@@ -258,7 +302,7 @@ func (c *Client) generateResponses(parent context.Context, request core.ModelReq
 
 func completedResponse(request core.ModelRequest, output []json.RawMessage) (core.ModelResponse, error) {
 	var out core.ModelResponse
-	var text strings.Builder
+	var text, summary strings.Builder
 	seen := map[string]bool{}
 	for _, raw := range output {
 		var item responsesOutput
@@ -266,7 +310,18 @@ func completedResponse(request core.ModelRequest, output []json.RawMessage) (cor
 			return core.ModelResponse{}, failure("MODEL_PROTOCOL_ERROR", "invalid completed model output", false)
 		}
 		switch item.Type {
-		case "reasoning": // Preserve opaque reasoning as-is, never emit it.
+		case "reasoning":
+			if request.Debug {
+				for _, part := range item.Summary {
+					if part.Type != "summary_text" || part.Text == "" || summary.Len() >= maxReasoningSummary-2 {
+						continue
+					}
+					if summary.Len() > 0 {
+						summary.WriteString("\n\n")
+					}
+					summary.WriteString(summaryPart(part.Text, maxReasoningSummary-summary.Len()))
+				}
+			}
 		case "message":
 			if item.Role != "assistant" {
 				return core.ModelResponse{}, failure("MODEL_PROTOCOL_ERROR", "invalid model output role", false)
@@ -303,6 +358,7 @@ func completedResponse(request core.ModelRequest, output []json.RawMessage) (cor
 		}
 	}
 	out.Text = text.String()
+	out.ReasoningSummary = summary.String()
 	out.FinishReason = "stop"
 	if len(out.ToolCalls) > 0 {
 		out.FinishReason = "tool_calls"

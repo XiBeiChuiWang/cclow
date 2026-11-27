@@ -174,6 +174,9 @@ func (r *Registry) snapshot(source core.SkillSource) (core.SkillPackage, error) 
 	}
 	manifest, _ := json.Marshal(p)
 	p.Version = checksum(manifest)
+	if source.PinnedContentVersion != "" && p.Version != source.PinnedContentVersion {
+		return p, fmt.Errorf("pinned Skill package content changed")
+	}
 	destination := filepath.Join(r.root, p.Version)
 	if info, e := os.Lstat(destination); e == nil {
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {

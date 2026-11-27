@@ -332,3 +332,45 @@ func TestLocalRedactsSecretAtSavedLogBoundary(t *testing.T) {
 		t.Fatal("missing stdout artifact")
 	}
 }
+
+func TestLocalSessionStateIsSeparateWithinProject(t *testing.T) {
+	env, cfg, _, _ := localFixture(t)
+	run := func(conversation string) string {
+		t.Helper()
+		v := invocation(core.NewID("inv"), "shell", `{"command":"test -d \"$TMPDIR\" && test -d \"$XDG_CACHE_HOME\" && printf '%s|%s|%s|%s' \"$PWD\" \"$HOME\" \"$XDG_CACHE_HOME\" \"$TMPDIR\""}`)
+		v.ConversationID = conversation
+		if err := env.Prepare(t.Context(), v, cfg); err != nil {
+			t.Fatal(err)
+		}
+		out, err := env.Execute(t.Context(), v, cfg)
+		if err != nil || out.ExitCode != 0 {
+			t.Fatalf("session directories unavailable: %+v, %v", out, err)
+		}
+		return out.Stdout
+	}
+	first, second := strings.Split(run("first"), "|"), strings.Split(run("second"), "|")
+	if len(first) != 4 || len(second) != 4 {
+		t.Fatalf("expected four paths: %v, %v", first, second)
+	}
+	for i, path := range first {
+		if path == "" || path == second[i] {
+			t.Fatalf("shared session path: %v, %v", first, second)
+		}
+	}
+	if strings.Join(first, "|") != run("first") {
+		t.Fatal("session paths did not persist")
+	}
+}
+
+func TestLocalScriptCanCallConfiguredCLIByName(t *testing.T) {
+	env, cfg, _, _ := localFixture(t)
+	installed := filepath.Join(t.TempDir(), "versioned-binary")
+	if err := os.WriteFile(installed, []byte("#!/bin/sh\nprintf 'configured-cli\\n'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg.CLICommands = []core.CLICommand{{ID: "my-tool", Name: "configured-tool", Command: []string{installed}}}
+	result, _ := localCall(t, env, cfg, "shell", map[string]string{"command": "configured-tool"})
+	if result.ExitCode != 0 || result.Stdout != "configured-cli\n" {
+		t.Fatalf("configured CLI not on the task path: %+v", result)
+	}
+}

@@ -7,6 +7,11 @@ import {
   ManagementHistory,
   type ManagementJob,
 } from "./ManagementJob";
+import {
+  PublicSkillPicker,
+  PublishSkill,
+  type PublicSkillRef,
+} from "./PublicResources";
 import { SkillDependencies } from "./SkillDependencies";
 import { useList } from "./useLoad";
 import type { Resource } from "./types";
@@ -24,6 +29,8 @@ export function SkillManagement({ api }: { api: Api }) {
     [error, setError] = useState(""),
     [history, setHistory] = useState<Resource | null>(null),
     [dependency, setDependency] = useState<Resource | null>(null),
+    [publicPicker, setPublicPicker] = useState(false),
+    [publication, setPublication] = useState<Resource | null>(null),
     [update, setUpdate] = useState<Resource | undefined>();
   const open = (mode: "upload" | "github", target?: Resource) => {
     setUpdate(target);
@@ -41,6 +48,39 @@ export function SkillManagement({ api }: { api: Api }) {
       setError(errorText(e));
     }
   };
+  const upgrade = async (item: Resource) => {
+    setError("");
+    try {
+      const ref = item.platform_ref as PublicSkillRef;
+      const current = await api.request<Resource>(
+        `/admin/v1/skills/${encodeURIComponent(ref.id)}`,
+      );
+      if (current.revision_id === ref.revision_id) {
+        setNotice("已使用最新公共版本。");
+        return;
+      }
+      if (
+        !window.confirm(
+          `将「${item.name || item.id}」更新至公共版本 v${current.version}？`,
+        )
+      )
+        return;
+      await api.request(
+        api.projectPath(`/skills/${encodeURIComponent(item.id)}`),
+        {
+          method: "PATCH",
+          version: item.version,
+          body: {
+            platform_ref: { id: current.id, revision_id: current.revision_id },
+          },
+        },
+      );
+      list.refresh();
+      setNotice("公共 Skill 已升级，新任务生效。");
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
   return (
     <>
       <div className="capability-intro">
@@ -52,6 +92,9 @@ export function SkillManagement({ api }: { api: Api }) {
           </p>
         </div>
         <div className="button-row">
+          <button className="button" onClick={() => setPublicPicker(true)}>
+            从公共库选择
+          </button>
           <button className="button" onClick={() => open("github")}>
             <Github size={16} />从 GitHub 导入
           </button>
@@ -86,7 +129,9 @@ export function SkillManagement({ api }: { api: Api }) {
                 <span className="resource-icon">
                   <BookOpen size={20} />
                 </span>
-                <span className="status-pill">已导入</span>
+                <span className="status-pill">
+                  {item.platform_ref ? "公共引用" : "已导入"}
+                </span>
               </div>
               <h3>{String(item.name || item.id)}</h3>
               <p>{String(item.description || "可在 Agent 中勾选使用。")}</p>
@@ -108,14 +153,31 @@ export function SkillManagement({ api }: { api: Api }) {
                     className="text-button"
                     onClick={() => setDependency(item)}
                   >
-                    CLI 依赖
+                    配置与启用
                   </button>
-                  <button
-                    className="text-button"
-                    onClick={() => open("upload", item)}
-                  >
-                    更新
-                  </button>
+                  {item.platform_ref ? (
+                    <button
+                      className="text-button"
+                      onClick={() => upgrade(item)}
+                    >
+                      升级公共版本
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        className="text-button"
+                        onClick={() => open("upload", item)}
+                      >
+                        更新
+                      </button>
+                      <button
+                        className="text-button"
+                        onClick={() => setPublication(item)}
+                      >
+                        发布到公共库
+                      </button>
+                    </>
+                  )}
                   <button
                     className="text-button"
                     onClick={() => setHistory(item)}
@@ -135,6 +197,32 @@ export function SkillManagement({ api }: { api: Api }) {
         </div>
       )}
       <ManagementHistory api={api} />
+      {publicPicker && (
+        <PublicSkillPicker
+          api={api}
+          existing={list.items}
+          onClose={() => {
+            setPublicPicker(false);
+            list.refresh();
+          }}
+          onSaved={() => {
+            setPublicPicker(false);
+            list.refresh();
+            setNotice("公共 Skill 已添加，可在 Agent 中选择。");
+          }}
+        />
+      )}
+      {publication && (
+        <PublishSkill
+          api={api}
+          resource={publication}
+          onClose={() => setPublication(null)}
+          onSaved={() => {
+            setPublication(null);
+            setNotice("已发布到公共能力库。");
+          }}
+        />
+      )}
       {source && (
         <SkillImport
           api={api}
@@ -154,10 +242,9 @@ export function SkillManagement({ api }: { api: Api }) {
           api={api}
           resource={dependency}
           onClose={() => setDependency(null)}
-          onSaved={() => {
-            setDependency(null);
+          onSaved={(resource) => {
+            setDependency(resource);
             list.refresh();
-            setNotice("CLI 依赖已保存，新任务生效。");
           }}
         />
       )}

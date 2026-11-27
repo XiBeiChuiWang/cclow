@@ -154,14 +154,18 @@ export function CLIManagement({ api }: { api: Api }) {
     </>
   );
 }
-function InstallCLI({
+export function InstallCLI({
   api,
   existing,
+  dependency,
+  initialEnvironment,
   onClose,
   onSubmitted,
 }: {
   api: Api;
   existing?: Resource;
+  dependency?: string;
+  initialEnvironment?: string;
   onClose: () => void;
   onSubmitted: (job: ManagementJob) => void;
 }) {
@@ -169,15 +173,22 @@ function InstallCLI({
     api,
     api.projectPath("/environments?limit=100"),
   );
-  const [id, setID] = useState(existing?.id || ""),
+  const isFeishu = dependency === "lark-cli";
+  const feishuInstaller =
+    "npm install --prefix . --no-audit --no-fund -- @larksuite/cli\nnode node_modules/@larksuite/cli/scripts/install.js";
+  const [id, setID] = useState(existing?.id || dependency || ""),
     [environment, setEnvironment] = useState(
-      String(existing?.environment_id || ""),
+      String(existing?.environment_id || initialEnvironment || ""),
     ),
-    [kind, setKind] = useState("npm"),
-    [pkg, setPackage] = useState(""),
+    [kind, setKind] = useState(isFeishu ? "command" : "npm"),
+    [pkg, setPackage] = useState(
+      dependency === "lark-cli" ? "@larksuite/cli" : "",
+    ),
     [version, setVersion] = useState(""),
-    [executable, setExecutable] = useState(""),
-    [script, setScript] = useState(""),
+    [executable, setExecutable] = useState(
+      dependency === "lark-cli" ? "node_modules/.bin/lark-cli" : "",
+    ),
+    [script, setScript] = useState(isFeishu ? feishuInstaller : ""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const submit = async (e: FormEvent) => {
@@ -222,12 +233,10 @@ function InstallCLI({
             type="button"
             className="button"
             onClick={() => {
-              setID(existing?.id || "feishu-cli");
+              setID(existing?.id || "lark-cli");
               setKind("command");
               setPackage("@larksuite/cli");
-              setScript(
-                "npm install --prefix . --no-audit --no-fund -- @larksuite/cli\nnode node_modules/@larksuite/cli/scripts/install.js",
-              );
+              setScript(feishuInstaller);
               setExecutable("node_modules/.bin/lark-cli");
             }}
           >

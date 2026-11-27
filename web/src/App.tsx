@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Api, errorText, type Session } from "./api";
 import { Logo, Loading, Notice } from "./components";
+import { PublicResources } from "./PublicResources";
 import { Platform, ProjectSettings } from "./Platform";
 import { Settings } from "./Settings";
 import { Workbench } from "./Workbench";
@@ -225,7 +226,11 @@ function Console({
         <nav className="platform-links">
           <a
             href="#/projects"
-            className={!projectId && root !== "models" ? "active" : ""}
+            className={
+              !projectId && root !== "models" && root !== "public-resources"
+                ? "active"
+                : ""
+            }
           >
             <FolderKanban size={18} />
             所有项目
@@ -233,6 +238,13 @@ function Console({
           <a href="#/models" className={root === "models" ? "active" : ""}>
             <SlidersHorizontal size={18} />
             公共模型
+          </a>
+          <a
+            href="#/public-resources"
+            className={root === "public-resources" ? "active" : ""}
+          >
+            <Code2 size={18} />
+            公共能力
           </a>
         </nav>
         {projectId && (
@@ -313,7 +325,13 @@ function Console({
             )}
             <ChevronRight size={14} />
             <strong>
-              {projectId ? title : root === "models" ? "公共模型" : "所有项目"}
+              {projectId
+                ? title
+                : root === "models"
+                  ? "公共模型"
+                  : root === "public-resources"
+                    ? "公共能力"
+                    : "所有项目"}
             </strong>
           </div>
           <span className="service-label">
@@ -330,6 +348,8 @@ function Console({
                 scope="platform"
                 projects={projects.items}
               />
+            ) : root === "public-resources" ? (
+              <PublicResources api={globalApi} />
             ) : (
               <Platform api={globalApi} projects={projects} drivers={drivers} />
             )

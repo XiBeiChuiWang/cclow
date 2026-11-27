@@ -55,7 +55,8 @@ const mergeMessages = (old: Message[], incoming: Message[]) =>
 export function useConversation(api: Api, id: string) {
   const [messages, setMessages] = useState<Message[]>([]),
     [runs, setRuns] = useState<Run[]>([]),
-    [drafts, setDrafts] = useState<Draft[]>([]);
+    [drafts, setDrafts] = useState<Draft[]>([]),
+    [summaries, setSummaries] = useState<Draft[]>([]);
   const [blocked, setBlocked] = useState(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
@@ -70,6 +71,7 @@ export function useConversation(api: Api, id: string) {
     setMessages([]);
     setRuns([]);
     setDrafts([]);
+    setSummaries([]);
     setError("");
     setStream("");
     setBlocked(false);
@@ -181,6 +183,10 @@ export function useConversation(api: Api, id: string) {
             }
             if (event.event === "assistant.delta")
               setDrafts((old) => mergeDelta(old, committed, data));
+            if (event.event === "reasoning_summary.delta")
+              setSummaries((old) =>
+                mergeDelta(old, committed, data).slice(-128),
+              );
             if (event.event === "message.committed") {
               const message = data.data as Message;
               committed.add(message.id);
@@ -241,6 +247,7 @@ export function useConversation(api: Api, id: string) {
     messages,
     runs,
     drafts,
+    summaries,
     blocked,
     loading,
     error,

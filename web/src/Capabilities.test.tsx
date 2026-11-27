@@ -251,11 +251,12 @@ test("project tools expose installation, Skill import and accounts as separate w
   fixture();
   const { Settings } = await import("./Settings");
   render(<Settings api={api} section="tools" />);
-  expect(await screen.findByRole("button", { name: "安装 CLI" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Skills" }));
   expect(
     await screen.findByRole("button", { name: "上传 Skill" }),
   ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "从公共库选择" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /^CLI$/ }));
+  expect(await screen.findByRole("button", { name: "安装 CLI" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "账号授权" }));
   expect(
     await screen.findByRole("button", { name: "添加授权账号" }),
@@ -329,7 +330,7 @@ test("Feishu preset completes the official binary installer even when npm blocks
   fireEvent.click(screen.getByRole("button", { name: "开始安装" }));
   await screen.findByText("installed 1.0");
   expect(writes[0].body).toEqual({
-    id: "feishu-cli",
+    id: "lark-cli",
     environment_id: "local",
     kind: "command",
     install_command: [

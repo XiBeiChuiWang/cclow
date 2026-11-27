@@ -81,6 +81,18 @@ test("submits only real debug commands and cancels through management", async ()
           ],
           has_more: false,
         });
+      if (path.includes("/model-attempts?"))
+        return Response.json({
+          items: [
+            {
+              id: "a1",
+              model_id: "model",
+              attempt_number: 1,
+              reasoning_summary: "先核对运行状态",
+            },
+          ],
+          has_more: false,
+        });
       if (path.includes("/runs?"))
         return Response.json({ items: run ? [run] : [], has_more: false });
       return Response.json({ items: [], has_more: false });
@@ -97,6 +109,7 @@ test("submits only real debug commands and cancels through management", async ()
   });
   fireEvent.click(screen.getByRole("button", { name: "发送" }));
   await screen.findByRole("button", { name: "停止任务" });
+  expect(await screen.findByText("先核对运行状态")).toBeTruthy();
   expect(window.location.hash).toContain("conversation=debug-c");
   expect(
     calls.find((c) => c.path.endsWith("/debug/conversations/debug-c/runs"))

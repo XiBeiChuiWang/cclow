@@ -37,13 +37,14 @@ type ControlResource struct {
 	UpdatedAt  time.Time       `json:"updated_at"`
 }
 type ResourceMutation struct {
-	Kind, ID, Key   string
-	Body            json.RawMessage
-	Private         []byte
-	ExpectedVersion int64
-	Retired         bool
-	RequestHash     []byte
-	Validate        func(context.Context, []ControlResource) error
+	DefaultEnvironment json.RawMessage // Provisioned atomically with a newly created tenant.
+	Kind, ID, Key      string
+	Body               json.RawMessage
+	Private            []byte
+	ExpectedVersion    int64
+	Retired            bool
+	RequestHash        []byte
+	Validate           func(context.Context, []ControlResource) error
 }
 type AccessCredential struct {
 	ID                string     `json:"id"`

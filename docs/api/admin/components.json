@@ -1098,6 +1098,11 @@
             "type": "string"
           },
           "description": "版本检查追加参数；缺省 --version，不携带账号。"
+        },
+        "version_constraint": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "可选 SemVer 范围。选择公共软件时保存实际版本的精确约束。"
         }
       },
       "required": [
@@ -1175,6 +1180,11 @@
             "type": "string"
           },
           "description": "版本检查追加参数；缺省 --version，不携带账号。"
+        },
+        "version_constraint": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "可选 SemVer 范围。选择公共软件时保存实际版本的精确约束。"
         }
       },
       "required": [
@@ -2165,12 +2175,25 @@
           "items": {
             "$ref": "#/components/schemas/CLIRequirement"
           }
+        },
+        "platform_ref": {
+          "$ref": "#/components/schemas/PlatformSkillRef"
         }
       },
-      "required": [
-        "path"
+      "type": "object",
+      "oneOf": [
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "platform_ref"
+          ]
+        }
       ],
-      "type": "object"
+      "description": "提供项目托管路径，或仅使用 platform_ref 引用固定的公共版本。"
     },
     "Skill": {
       "additionalProperties": false,
@@ -2235,6 +2258,9 @@
           "items": {
             "$ref": "#/components/schemas/CLIRequirement"
           }
+        },
+        "platform_ref": {
+          "$ref": "#/components/schemas/PlatformSkillRef"
         }
       },
       "required": [
@@ -2654,6 +2680,18 @@
             "total_tokens"
           ],
           "type": "object"
+        },
+        "reasoning_effort": {
+          "type": "string"
+        },
+        "reasoning_summary": {
+          "type": "string",
+          "description": "调试任务中可展示的提供方推理摘要，最多 32 KiB。"
+        },
+        "reasoning_tokens": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "提供方返回的调试推理 Token 数。"
         }
       },
       "required": [
@@ -2838,6 +2876,10 @@
         },
         "tool_name": {
           "type": "string"
+        },
+        "skill_name": {
+          "type": "string",
+          "description": "成功读取的 Skill 名称。"
         }
       },
       "required": [
@@ -6166,6 +6208,10 @@
         },
         "authorization_configured": {
           "type": "boolean"
+        },
+        "authorization_status": {
+          "type": "string",
+          "description": "项目账号状态，或 per_user。仅表示已保存的连接状态。"
         }
       },
       "required": [
@@ -6206,6 +6252,117 @@
         "content_version",
         "environment_id",
         "items"
+      ]
+    },
+    "PlatformSkillWrite": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "source_project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "source_skill": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "source_revision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        }
+      },
+      "required": [
+        "source_project",
+        "source_skill"
+      ]
+    },
+    "PlatformSkill": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "scope",
+        "revision_id",
+        "version",
+        "name",
+        "description",
+        "content_version"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "source_project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "source_skill": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "scope": {
+          "const": "platform"
+        },
+        "revision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "content_version": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "cli_requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CLIRequirement"
+          }
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "source": {
+          "const": "managed"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PlatformSkillRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "revision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        }
+      },
+      "required": [
+        "id",
+        "revision_id"
       ]
     }
   }

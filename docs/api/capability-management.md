@@ -4,7 +4,7 @@
 
 ## 开始前
 
-运行 Core 和管理 Web，设置稳定的 `CCLOW_MASTER_KEY`；静态账号与 OAuth Token 需要该主密钥加密。项目先建立执行环境：`local` 在本机执行且不提供操作系统隔离，Docker 使用项目选定镜像及持久安装目录。部署默认只启用 Docker；需要 local 时在部署的 `environment.enabled_drivers` 中明确启用，不会自动回退。
+运行 Core 和管理 Web，设置稳定的 `CCLOW_MASTER_KEY`；静态账号与 OAuth Token 需要该主密钥加密。项目先建立执行环境：`local` 在本机执行且不提供操作系统隔离，Docker 使用项目选定镜像及持久安装目录。部署在 environment.enabled_drivers 中允许 local 后，新建项目自动获得本地默认环境。Agent 可显式覆盖，已有项目继续使用原环境。
 
 CLI 软件版本、授权 Provider、授权 Connection、Agent 的 CLI Binding 是四个对象。安装成功只证明可执行文件已发布，不能代表业务账号已经登录。CLI 自己仍负责业务权限及审批。
 

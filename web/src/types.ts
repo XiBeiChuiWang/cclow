@@ -35,6 +35,7 @@ export interface Message {
   created_at: string;
 }
 export interface Run {
+  trigger_type?: string;
   id: string;
   status: string;
   conversation_id: string;

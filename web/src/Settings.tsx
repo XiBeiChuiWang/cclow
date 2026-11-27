@@ -41,7 +41,7 @@ const descriptions: Record<string, { title: string; description: string }> = {
   environments: {
     title: "执行环境",
     description:
-      "项目分别选择部署启用的 local 或 Docker 模式，Agent 绑定具名环境。",
+      "新项目默认使用本地环境。Agent 继承项目设置，也可选择其他环境。",
   },
   "cli-bindings": {
     title: "CLI",
@@ -88,7 +88,7 @@ export function Settings({
   projects?: Resource[];
   enabledDrivers?: string[];
 }) {
-  const [tab, setTab] = useState("cli-bindings"),
+  const [tab, setTab] = useState("skills"),
     [modelScope, setModelScope] = useState<"project" | "platform">("project");
   if (section === "overview") return <Overview api={api} project={project!} />;
   if (section === "schedules") return <Schedules api={api} />;
@@ -102,9 +102,9 @@ export function Settings({
         />
         <div className="tabs">
           {[
+            "skills",
             "cli-bindings",
             "cli-accounts",
-            "skills",
             "mcp-servers",
             "knowledge-sources",
             "process-tools",

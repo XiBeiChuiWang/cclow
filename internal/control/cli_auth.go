@@ -18,7 +18,7 @@ var authID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$`)
 var authEnv = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,95}$`)
 
 func safeAuthEnv(s string) bool {
-	return authEnv.MatchString(s) && s != "HOME" && s != "PATH" && s != "ENV" && s != "BASH_ENV" && s != "NODE_OPTIONS" && !strings.HasPrefix(s, "XDG_") && !strings.HasPrefix(s, "LD_") && !strings.HasPrefix(s, "DYLD_") && !strings.HasPrefix(s, "CCLOW_") && !strings.HasPrefix(s, "PYTHON")
+	return authEnv.MatchString(s) && s != "HOME" && s != "PATH" && s != "TMPDIR" && s != "TMP" && s != "TEMP" && s != "ENV" && s != "BASH_ENV" && s != "NODE_OPTIONS" && !strings.HasPrefix(s, "XDG_") && !strings.HasPrefix(s, "LD_") && !strings.HasPrefix(s, "DYLD_") && !strings.HasPrefix(s, "CCLOW_") && !strings.HasPrefix(s, "PYTHON")
 }
 func (m *Manager) CreateCLIAuthProvider(ctx context.Context, p core.Principal, v core.CLIAuthProvider, keys ...string) (core.CLIAuthProvider, error) {
 	if !p.IsAdmin() {

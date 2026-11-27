@@ -47,7 +47,7 @@ func TestApprovedHTTPContractMatchesRoutesAndOpenAPI(t *testing.T) {
 		normalized[parts[0]+" "+canonical(parts[1])] = true
 	}
 	expected = normalized
-	if len(expected) != 192 {
+	if len(expected) != 199 {
 		t.Fatalf("approved target count: %d", len(expected))
 	}
 	documented := map[string]bool{}
@@ -55,7 +55,7 @@ func TestApprovedHTTPContractMatchesRoutesAndOpenAPI(t *testing.T) {
 	for _, domain := range []struct {
 		name  string
 		count int
-	}{{"runtime", 41}, {"admin", 151}} {
+	}{{"runtime", 41}, {"admin", 158}} {
 		raw, e := os.ReadFile("../../docs/api/" + domain.name + ".json")
 		if e != nil {
 			t.Fatal(e)

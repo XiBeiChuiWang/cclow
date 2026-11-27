@@ -243,9 +243,11 @@ export function Inspection({
   api,
   run,
   onChanged,
+  summaries = [],
 }: {
   api: Api;
   run: Run;
+  summaries?: { attempt_id: string; text: string; incomplete?: boolean }[];
   onChanged?: () => void;
 }) {
   const [models, setModels] = useState<Resource[]>([]),
@@ -342,7 +344,7 @@ export function Inspection({
       <dl className="run-facts">
         <div>
           <dt>触发来源</dt>
-          <dd>{String((run as unknown as Resource).trigger_type || "—")}</dd>
+          <dd>{String(run.trigger_type || "—")}</dd>
         </div>
         <div>
           <dt>配置快照</dt>
@@ -367,6 +369,54 @@ export function Inspection({
           </button>
         </div>
       )}
+      {run.trigger_type === "debug" && (
+        <>
+          <h4>推理摘要</h4>
+          {models
+            .filter((m) => m.reasoning_summary)
+            .map((model) => (
+              <details
+                className="trace-item"
+                key={model.id}
+                open={
+                  summaries.some((s) => s.attempt_id === model.id) || undefined
+                }
+              >
+                <summary>模型调用 {String(model.attempt_number)}</summary>
+                <p style={{ whiteSpace: "pre-wrap" }}>
+                  {String(model.reasoning_summary)}
+                </p>
+              </details>
+            ))}
+          {summaries
+            .filter(
+              (s) =>
+                !models.some(
+                  (m) => m.id === s.attempt_id && m.reasoning_summary,
+                ),
+            )
+            .map((summary) => (
+              <details className="trace-item" key={summary.attempt_id} open>
+                <summary>
+                  {summary.incomplete ||
+                  ["succeeded", "failed", "canceled"].includes(run.status) ||
+                  models.some(
+                    (m) =>
+                      m.id === summary.attempt_id && m.status !== "running",
+                  )
+                    ? "推理摘要 · 部分内容"
+                    : "推理摘要 · 接收中"}
+                </summary>
+                <p style={{ whiteSpace: "pre-wrap" }}>{summary.text}</p>
+              </details>
+            ))}
+          {!summaries.length && !models.some((m) => m.reasoning_summary) && (
+            <p className="muted-text">
+              暂无摘要。可在 Responses 模型配置中开启调试推理摘要。
+            </p>
+          )}
+        </>
+      )}
       <h4>
         模型调用 <span>{models.length}</span>
       </h4>
@@ -374,10 +424,29 @@ export function Inspection({
         models.map((model, index) => (
           <details className="trace-item" key={model.id || index}>
             <summary>
-              模型调用 {index + 1}
-              <span>{String(model.status || model.finish_reason || "")}</span>
+              {String(model.model_id || `模型调用 ${index + 1}`)}
+              <span>
+                {[
+                  model.reasoning_effort,
+                  model.status,
+                  typeof model.reasoning_tokens === "number"
+                    ? `${model.reasoning_tokens} 推理 Token`
+                    : null,
+                  model.finished_at && model.started_at
+                    ? `${((Date.parse(String(model.finished_at)) - Date.parse(String(model.started_at))) / 1000).toFixed(1)} 秒`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             </summary>
-            <pre>{JSON.stringify(model, null, 2)}</pre>
+            <pre>
+              {JSON.stringify(
+                { ...model, reasoning_summary: undefined },
+                null,
+                2,
+              )}
+            </pre>
           </details>
         ))
       ) : (
@@ -390,7 +459,9 @@ export function Inspection({
         tools.map((tool) => (
           <details className="trace-item" key={tool.id}>
             <summary>
-              {String(tool.tool_name || tool.name || tool.id)}
+              {tool.skill_name
+                ? `读取 Skill · ${String(tool.skill_name)}`
+                : String(tool.tool_name || tool.name || tool.id)}
               <span>{String(tool.confirmation || tool.state || "")}</span>
             </summary>
             <pre>{JSON.stringify(tool, null, 2)}</pre>

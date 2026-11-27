@@ -203,6 +203,7 @@ type ModelMessage struct {
 	ModelState       json.RawMessage `json:"-"`
 }
 type ModelRequest struct {
+	Debug           bool             `json:"debug,omitempty"`
 	ContextBoundary *ContextBoundary `json:"context_boundary,omitempty"`
 	TenantID        string           `json:"tenant_id,omitempty"`
 	Purpose         string           `json:"purpose,omitempty"`
@@ -216,12 +217,14 @@ type Usage struct {
 	TotalTokens  int64 `json:"total_tokens"`
 }
 type ModelResponse struct {
-	ModelState   json.RawMessage `json:"-"`
-	Text         string          `json:"text"`
-	Reasoning    string          `json:"reasoning,omitempty"`
-	ToolCalls    []ToolCall      `json:"tool_calls,omitempty"`
-	FinishReason string          `json:"finish_reason"`
-	Usage        Usage           `json:"usage"`
+	ReasoningSummary string          `json:"reasoning_summary,omitempty"`
+	ReasoningTokens  int64           `json:"reasoning_tokens,omitempty"`
+	ModelState       json.RawMessage `json:"-"`
+	Text             string          `json:"text"`
+	Reasoning        string          `json:"reasoning,omitempty"`
+	ToolCalls        []ToolCall      `json:"tool_calls,omitempty"`
+	FinishReason     string          `json:"finish_reason"`
+	Usage            Usage           `json:"usage"`
 }
 type Delta struct {
 	Type           string `json:"type"`

@@ -100,7 +100,11 @@ func resolveCLICommands(t Tenant, a Agent) []core.CLICommand {
 	for _, id := range a.CLIBindingIDs {
 		for _, cli := range t.CLIBindings {
 			if cli.ID == id {
-				out = append(out, core.CLICommand{ID: cli.ID, Command: cli.Command, VersionArgs: cli.VersionArgs})
+				command := core.CLICommand{ID: cli.ID, Command: cli.Command, VersionArgs: cli.VersionArgs}
+				if cli.VersionConstraint != "" {
+					command.Constraints = []string{cli.VersionConstraint}
+				}
+				out = append(out, command)
 			}
 		}
 	}

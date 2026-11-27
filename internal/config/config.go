@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/XiBeiChuiWang/cclow/internal/cliversion"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 )
 
@@ -500,6 +501,9 @@ func (c *Config) validateExecution() error {
 			}
 		}
 		for _, cli := range c.Tenants[i].CLIBindings {
+			if e := cliversion.Validate(cli.VersionConstraint); e != nil {
+				return fmt.Errorf("invalid CLI binding version constraint")
+			}
 			if cli.Auth != nil {
 				if e := cli.Auth.Validate(); e != nil {
 					return e

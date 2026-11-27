@@ -9,12 +9,19 @@ type SkillRequirements struct {
 	CLI []CLIRequirement `json:"cli,omitempty" yaml:"cli,omitempty"`
 }
 
+type PlatformSkillRef struct {
+	ID         string `json:"id"`
+	RevisionID string `json:"revision_id"`
+}
+
 type SkillSource struct {
-	CLIRequirements []CLIRequirement `json:"cli_requirements,omitempty"`
-	Path            string           `json:"path"`
-	Alias           string           `json:"alias,omitempty"`
-	Override        bool             `json:"override,omitempty"`
-	Provenance      *SkillProvenance `json:"provenance,omitempty"`
+	PlatformRef          *PlatformSkillRef `json:"platform_ref,omitempty"`
+	PinnedContentVersion string            `json:"pinned_content_version,omitempty"`
+	CLIRequirements      []CLIRequirement  `json:"cli_requirements,omitempty"`
+	Path                 string            `json:"path,omitempty"`
+	Alias                string            `json:"alias,omitempty"`
+	Override             bool              `json:"override,omitempty"`
+	Provenance           *SkillProvenance  `json:"provenance,omitempty"`
 }
 type SkillPackage struct {
 	Requires    *SkillRequirements `json:"requires,omitempty"`

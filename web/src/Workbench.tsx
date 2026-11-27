@@ -312,6 +312,15 @@ export function Workbench({ api }: { api: Api }) {
                 </div>
               </article>
             ))}
+            {running && !state.drafts.some((d) => d.run_id === running.id) && (
+              <p className="muted-text" role="status">
+                {running.status === "queued"
+                  ? "等待执行…"
+                  : running.status === "running"
+                    ? "Agent 正在处理，可在右侧查看进度。"
+                    : ""}
+              </p>
+            )}
             {state.runs.find((r) => r.status === "failed")?.error && (
               <Notice>
                 {state.runs.find((r) => r.status === "failed")!.error!.message}
@@ -440,7 +449,14 @@ export function Workbench({ api }: { api: Api }) {
             </select>
           )}
           {inspected ? (
-            <Inspection api={api} run={inspected} onChanged={state.reload} />
+            <Inspection
+              api={api}
+              run={inspected}
+              summaries={state.summaries.filter(
+                (summary) => summary.run_id === inspected.id,
+              )}
+              onChanged={state.reload}
+            />
           ) : (
             <Empty title="等待一次运行">
               提交后查看模型调用、工具执行、日志和产物。

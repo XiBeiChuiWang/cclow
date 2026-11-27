@@ -573,3 +573,15 @@ Web 还须验证管理 Key 不在包、浏览器存储、响应和日志中；�
 | `GET /admin/v1/tenants/{tenant_id}/environments/{resource_id}/cli-tools` | 当前节点缓存的软件清单 |
 | `POST /admin/v1/tenants/{tenant_id}/environments/{resource_id}/cli-checks` | 幂等管理检查任务 |
 | `GET /admin/v1/tenants/{tenant_id}/skills/{resource_id}/dependencies` | Skill 依赖与环境缓存对照 |
+
+### 公共 Skills 和本地软件（2026-11-28）
+
+| 操作 | 用途 |
+| --- | --- |
+| `GET /admin/v1/skills` | 列出公共 Skills |
+| `POST /admin/v1/skills` | 从项目已有 Skill 发布公共版本 |
+| `GET /admin/v1/skills/{resource_id}` | 查看最新公共版本 |
+| `PATCH /admin/v1/skills/{resource_id}` | 使用版本条件发布新公共版本 |
+| `DELETE /admin/v1/skills/{resource_id}` | 将 Skill 从公共库退役，保留已引用的历史修订 |
+| `GET /admin/v1/cli-tools` | 查看平台软件目录与当前节点缓存 |
+| `POST /admin/v1/cli-tools/checks` | 检查平台软件目录 |

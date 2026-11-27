@@ -31,7 +31,7 @@ func (c *Config) validateDrivers() error {
 	return nil
 }
 func reservedLocalEnv(name string) bool {
-	return name == "HOME" || name == "PATH" || strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "CCLOW_")
+	return name == "HOME" || name == "PATH" || name == "TMPDIR" || name == "TMP" || name == "TEMP" || strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "CCLOW_")
 }
 func (c *Config) normalizeExecution(x *core.ExecutionConfig, limits core.RuntimeLimits) error {
 	if x.CLIRoot != "" && (!filepath.IsAbs(x.CLIRoot) || filepath.Clean(x.CLIRoot) == "/" || strings.ContainsRune(x.CLIRoot, 0)) {

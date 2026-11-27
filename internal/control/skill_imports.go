@@ -338,6 +338,21 @@ func (m *Manager) ApplySkillImport(ctx context.Context, p core.Principal, jobID 
 		source.Override = old.Override
 		source.CLIRequirements = old.CLIRequirements
 	}
+	if strings.TrimSuffix(strings.TrimSuffix(provenance.Repository, "/"), ".git") == "https://github.com/larksuite/cli" &&
+		strings.HasPrefix(packageMeta.Name, "lark-") {
+		known := false
+		if packageMeta.Requires != nil {
+			for _, dependency := range packageMeta.Requires.CLI {
+				known = known || dependency.Name == "lark-cli"
+			}
+		}
+		for _, dependency := range source.CLIRequirements {
+			known = known || dependency.Name == "lark-cli"
+		}
+		if !known {
+			source.CLIRequirements = append(source.CLIRequirements, core.CLIRequirement{Name: "lark-cli"})
+		}
+	}
 	return m.Mutate(ctx, p, "skills", in.ID, j(source), in.ExpectedVersion, false, key, commandHash[:])
 }
 func (m *Manager) RestoreSkill(ctx context.Context, p core.Principal, id string, in SkillRestoreRequest, key string) (core.ControlResource, bool, error) {
@@ -362,7 +377,13 @@ func (m *Manager) RestoreSkill(ctx context.Context, p core.Principal, id string,
 			continue
 		}
 		var source core.SkillSource
-		if json.Unmarshal(revision.Body, &source) != nil || revision.Retired || source.Provenance == nil || source.Provenance.ContentVersion == "" {
+		if json.Unmarshal(revision.Body, &source) != nil || revision.Retired {
+			return core.ControlResource{}, false, core.Invalid("INVALID_SKILL_RESTORATION", "revision is unavailable")
+		}
+		if source.PlatformRef != nil {
+			return m.Mutate(ctx, p, "skills", id, j(source), in.ExpectedVersion, false, key, commandHash[:])
+		}
+		if source.Provenance == nil || source.Provenance.ContentVersion == "" {
 			return core.ControlResource{}, false, core.Invalid("INVALID_SKILL_RESTORATION", "revision must reference an immutable imported package")
 		}
 		version := source.Provenance.ContentVersion

@@ -12,15 +12,16 @@ type EnvironmentProfile struct {
 	core.ExecutionConfig
 }
 type CLIBinding struct {
-	Provides       []string             `json:"provides,omitempty"`
-	VersionArgs    []string             `json:"version_args,omitempty"`
-	Auth           *core.CLIAuthBinding `json:"auth,omitempty"`
-	InstallationID string               `json:"installation_id,omitempty"`
-	ID             string               `json:"id"`
-	EnvironmentID  string               `json:"environment_id"`
-	Command        []string             `json:"command"`
-	EnvRefs        map[string]string    `json:"env_refs,omitempty"`
-	Mounts         map[string]string    `json:"mounts,omitempty"`
+	VersionConstraint string               `json:"version_constraint,omitempty"`
+	Provides          []string             `json:"provides,omitempty"`
+	VersionArgs       []string             `json:"version_args,omitempty"`
+	Auth              *core.CLIAuthBinding `json:"auth,omitempty"`
+	InstallationID    string               `json:"installation_id,omitempty"`
+	ID                string               `json:"id"`
+	EnvironmentID     string               `json:"environment_id"`
+	Command           []string             `json:"command"`
+	EnvRefs           map[string]string    `json:"env_refs,omitempty"`
+	Mounts            map[string]string    `json:"mounts,omitempty"`
 }
 
 func (c *Config) resolveExecution(t Tenant, a Agent) (*core.ExecutionConfig, error) {

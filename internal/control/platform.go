@@ -83,7 +83,7 @@ func (m *Manager) PlatformMutate(ctx context.Context, p core.Principal, kind, id
 	if !p.IsAdmin() {
 		return core.ControlResource{}, false, core.Forbidden()
 	}
-	if kind != "model-profiles" && kind != "secrets" {
+	if kind != "model-profiles" && kind != "secrets" && kind != "skills" {
 		return core.ControlResource{}, false, core.NotFound()
 	}
 	if !config.ValidID(id) {
@@ -114,6 +114,15 @@ func (m *Manager) PlatformMutate(ctx context.Context, p core.Principal, kind, id
 		raw, private, e = m.prepareSecret(ctx, core.ScopePlatform, "", id, body, expected)
 		if e != nil {
 			return core.ControlResource{}, false, e
+		}
+	} else if kind == "skills" {
+		raw = j(body)
+		if !retired {
+			var e error
+			raw, e = m.preparePublicSkill(ctx, raw)
+			if e != nil {
+				return core.ControlResource{}, false, e
+			}
 		}
 	} else {
 		var profile core.ModelConfig

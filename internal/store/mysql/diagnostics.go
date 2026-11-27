@@ -39,6 +39,14 @@ func (s *Store) GetRawToolInvocation(ctx context.Context, tenant, id string) (co
 	return v, e
 }
 func (s *Store) ToolInvocationViews(ctx context.Context, tenant, run, status string, o core.ListOptions) (core.Page[core.ToolInvocationView], error) {
+	return s.toolInvocationViews(ctx, tenant, run, status, o, core.ProjectTool)
+}
+
+func (s *Store) AdminToolInvocationViews(ctx context.Context, tenant, run, status string, o core.ListOptions) (core.Page[core.ToolInvocationView], error) {
+	return s.toolInvocationViews(ctx, tenant, run, status, o, core.AdminTool)
+}
+
+func (s *Store) toolInvocationViews(ctx context.Context, tenant, run, status string, o core.ListOptions, project func(core.ToolInvocation, string) core.ToolInvocationView) (core.Page[core.ToolInvocationView], error) {
 	out := core.Page[core.ToolInvocationView]{Items: []core.ToolInvocationView{}}
 	c, e := diagnosticOffset(tenant, run, "tools", o.Cursor)
 	if e != nil {
@@ -62,7 +70,7 @@ func (s *Store) ToolInvocationViews(ctx context.Context, tenant, run, status str
 		if e = json.Unmarshal(raw, &v); e != nil {
 			return out, e
 		}
-		out.Items = append(out.Items, core.ProjectTool(v, status))
+		out.Items = append(out.Items, project(v, status))
 	}
 	if len(out.Items) > n {
 		out.Items = out.Items[:n]
@@ -102,6 +110,15 @@ func (s *Store) ModelAttemptViews(ctx context.Context, tenant, run string, o cor
 			return out, e
 		}
 		v.ContextBoundary = q.ContextBoundary
+		if q.Config.Protocol == "openai_responses" {
+			var reasoning struct {
+				Effort string `json:"effort"`
+			}
+			_ = json.Unmarshal(q.Config.Parameters["reasoning"], &reasoning)
+			v.ReasoningEffort = reasoning.Effort
+		} else {
+			_ = json.Unmarshal(q.Config.Parameters["reasoning_effort"], &v.ReasoningEffort)
+		}
 		v.ModelProfileID = q.Config.ID
 		v.ModelID = q.Config.ModelID
 		v.Purpose = q.Purpose
@@ -114,6 +131,9 @@ func (s *Store) ModelAttemptViews(ctx context.Context, tenant, run string, o cor
 				return out, e
 			}
 			v.Usage = r.Usage
+			if q.Debug {
+				v.ReasoningSummary, v.ReasoningTokens = r.ReasoningSummary, r.ReasoningTokens
+			}
 		}
 		if len(problem) > 0 {
 			var p core.Error

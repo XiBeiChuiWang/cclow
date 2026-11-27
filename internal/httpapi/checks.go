@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
-	"github.com/XiBeiChuiWang/cclow/internal/skills"
 	"github.com/cloudwego/hertz/pkg/app"
 	"strconv"
 	"strings"
@@ -55,30 +54,13 @@ func (a *adminAPI) managedResourceView(ctx context.Context, r core.ControlResour
 	if r.Kind != "skills" {
 		return out, nil
 	}
-	live, e := a.cfg.Current()
+	p, e := a.control.SkillPackage(ctx, r)
 	if e != nil {
 		return nil, e
 	}
-	reg, e := skills.NewRegistry(live.Environment.DataRoot)
-	if e != nil {
-		return nil, e
-	}
-	var source core.SkillSource
-	var body map[string]json.RawMessage
-	json.Unmarshal(r.Body, &body)
-	delete(body, "id")
-	raw, _ := json.Marshal(body)
-	json.Unmarshal(raw, &source)
-	packages, e := reg.Snapshot(nil, []core.SkillSource{source})
-	if e != nil {
-		return nil, core.Invalid("INVALID_SKILL", "Skill package could not be prepared")
-	}
-	if len(packages) == 1 {
-		p := packages[0]
-		out["name"] = p.Name
-		out["description"] = p.Description
-		out["content_version"] = p.Version
-		out["files"] = p.Files
-	}
+	out["name"] = p.Name
+	out["description"] = p.Description
+	out["content_version"] = p.Version
+	out["files"] = p.Files
 	return out, nil
 }

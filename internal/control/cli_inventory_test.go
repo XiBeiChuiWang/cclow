@@ -120,7 +120,7 @@ func TestSkillDeclaredDependenciesAreVisibleBeforeAndAfterSoftwareCheck(t *testi
 		t.Fatal(e)
 	}
 	item := result["items"].([]control.SkillCLIDependency)[0]
-	if item.Status != "version_mismatch" || item.ActualVersion != "1.2.3" || item.AuthorizationConfigured {
+	if item.Status != "version_mismatch" || item.ActualVersion != "1.2.3" || item.AuthorizationConfigured || item.BindingID != "" {
 		t.Fatal(item)
 	}
 	p.TenantID = "b"

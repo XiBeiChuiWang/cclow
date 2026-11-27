@@ -1,13 +1,17 @@
 package httpapi_test
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 )
 
 func debugConversation(t *testing.T, f *fixture, key string) core.Conversation {
@@ -88,4 +92,73 @@ func TestDebugAttachmentsCannotCrossDomains(t *testing.T) {
 	expect(t, res, raw, 404)
 	res, raw = f.request(t, "DELETE", "/admin/v1/tenants/a/debug/files/"+business.ID, "admin-key", "delete-business", nil)
 	expect(t, res, raw, 404)
+}
+
+func TestDebugReasoningSummaryStaysInAdminDiagnostics(t *testing.T) {
+	providerReady := make(chan struct{})
+	release := make(chan struct{})
+	f := setup(t, provider(func(ctx context.Context, request core.ModelRequest, emit func(core.Delta)) (core.ModelResponse, error) {
+		if request.Debug {
+			emit(core.Delta{Type: "reasoning_summary.delta", Text: "Check the numbers."})
+			close(providerReady)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		}
+		return core.ModelResponse{Text: "Done.", FinishReason: "stop", Reasoning: "private-raw-reasoning", ReasoningSummary: "Check the numbers.", ReasoningTokens: 42}, nil
+	}))
+	debug := debugConversation(t, f, "reasoning-debug")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, "GET", f.url+"/admin/v1/tenants/a/conversations/"+debug.ID+"/events/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Authorization", "Bearer admin-key")
+	stream, err := f.client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	res, raw := f.request(t, "POST", "/admin/v1/tenants/a/debug/conversations/"+debug.ID+"/runs", "admin-key", "reasoning-run", `{"source_request_id":"reasoning-run","input":{"content":[{"type":"text","text":"Review totals"}]}}`)
+	expect(t, res, raw, 202)
+	run := decode[core.Run](t, raw)
+	select {
+	case <-providerReady:
+	case <-ctx.Done():
+		t.Fatal("debug request did not request a summary")
+	}
+	scan := bufio.NewScanner(stream.Body)
+	summary := false
+	for scan.Scan() {
+		line := scan.Text()
+		if strings.Contains(line, "reasoning_summary.delta") {
+			summary = true
+		}
+		if summary && strings.Contains(line, "Check the numbers.") {
+			break
+		}
+	}
+	close(release)
+	if !summary || scan.Err() != nil {
+		t.Fatalf("unavailable debug summary stream: %v", scan.Err())
+	}
+	run = f.adminTerminal(t, run.ID)
+	res, raw = f.request(t, "GET", "/admin/v1/tenants/a/runs/"+run.ID+"/model-attempts", "admin-key", "", nil)
+	expect(t, res, raw, 200)
+	page := decode[core.Page[core.ModelAttemptView]](t, raw)
+	if len(page.Items) != 1 || page.Items[0].ReasoningSummary != "Check the numbers." || page.Items[0].ReasoningTokens != 42 || strings.Contains(string(raw), "private-raw-reasoning") {
+		t.Fatalf("unsafe or incomplete debug model view: %s", raw)
+	}
+	res, raw = f.request(t, "GET", "/v1/conversations/"+debug.ID, "key-a", "", nil)
+	expect(t, res, raw, 404)
+	prod := f.conversation(t, "key-a", "binding", "agent")
+	business := f.submit(t, prod, "key-a", "ordinary-run")
+	f.terminal(t, business.ID)
+	res, raw = f.request(t, "GET", "/admin/v1/tenants/a/runs/"+business.ID+"/model-attempts", "admin-key", "", nil)
+	expect(t, res, raw, 200)
+	if strings.Contains(string(raw), "Check the numbers.") || strings.Contains(string(raw), "private-raw-reasoning") {
+		t.Fatalf("business attempt exposed private data: %s", raw)
+	}
 }

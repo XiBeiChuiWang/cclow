@@ -24,7 +24,7 @@ func (d *Docker) cliAuthMaterial(ctx context.Context, tenant, runID string, x *c
 			return out, e
 		}
 		for k, value := range v.Env {
-			if k == "" || strings.ContainsAny(k, "=\x00") || k == "HOME" || k == "PATH" || strings.HasPrefix(k, "XDG_") {
+			if k == "" || strings.ContainsAny(k, "=\x00") || k == "HOME" || k == "PATH" || k == "TMPDIR" || k == "TMP" || k == "TEMP" || strings.HasPrefix(k, "XDG_") {
 				return out, core.Invalid("INVALID_CLI_ENV", "reserved authorization environment name")
 			}
 			if _, ok := x.CLIEnv[k]; ok {
@@ -57,7 +57,10 @@ func authEnvironment(env []string, material core.CLIAuthMaterial, home string) (
 		}
 		env = filtered
 		env = append(env, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"))
-		if material.ProfileEnv != "" {
+		switch material.ProfileEnv {
+		case "", "TMPDIR", "TMP", "TEMP":
+			// Older providers may have used a reserved temp alias.
+		default:
 			env = append(env, material.ProfileEnv+"="+home)
 		}
 	}

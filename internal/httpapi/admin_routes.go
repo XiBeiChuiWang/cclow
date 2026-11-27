@@ -76,7 +76,7 @@ func (a *adminAPI) register(h *server.Hertz) {
 			return nil
 		}))
 	}
-	for _, kind := range []string{"model-profiles", "secrets"} {
+	for _, kind := range []string{"model-profiles", "secrets", "skills"} {
 		kind := kind
 		handler := a.wrap(func(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 			return a.platformResource(ctx, c, p, kind)

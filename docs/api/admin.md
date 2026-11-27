@@ -2607,6 +2607,13 @@ Requires administrator identity. Configuration writes validate dependency and se
               "type": "string"
             },
             "description": "版本检查追加参数；缺省 --version，不携带账号。"
+          },
+          "version_constraint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
           }
         },
         "type": "object"
@@ -3239,6 +3246,9 @@ Requires administrator identity. Configuration writes validate dependency and se
             "items": {
               "$ref": "#/components/schemas/CLIRequirement"
             }
+          },
+          "platform_ref": {
+            "$ref": "#/components/schemas/PlatformSkillRef"
           }
         },
         "type": "object"
@@ -8128,7 +8138,7 @@ Manage independent application tenant
 
 鉴权：管理员。
 
-Requires administrator identity. Configuration writes validate dependency and secret ownership; resource revisions are immutable.
+Requires administrator identity. Configuration writes validate dependency and secret ownership; resource revisions are immutable. 部署启用 local 时，新建项目同时生成 ID 为 default 的本地执行环境。
 
 | 参数 | 位置 | 必填 | 定义 |
 | --- | --- | --- | --- |
@@ -12127,7 +12137,7 @@ Replay facts and observe live progress
 
 鉴权：管理员。
 
-Durable IDs are conversation_id:seq (seq serialized as decimal string). Transient deltas and stream.ready/error controls have no ID. Resume only from the last durable ID; reconcile snapshot after reconnect. Slow clients reconnect; disconnect does not cancel the run. Transient progress is best effort and can precede replayed facts. Reverse proxies must disable buffering. Send Authorization: Bearer in headers; browser clients should use fetch streaming when custom authorization headers are needed. Cursor is exclusive; query/header cursors must agree. Invalid or unauthorized requests return problem JSON before opening the stream. Heartbeats are comments approximately every 10 seconds. The stream remains open after a run finishes because it belongs to the conversation. Ignore unknown event types; transient frames must not inherit a durable ID from the previous frame. See docs/http-sse-integration.md.
+Durable IDs are conversation_id:seq (seq serialized as decimal string). Transient deltas and stream.ready/error controls have no ID. Resume only from the last durable ID; reconcile snapshot after reconnect. Slow clients reconnect; disconnect does not cancel the run. Transient progress is best effort and can precede replayed facts. Reverse proxies must disable buffering. Send Authorization: Bearer in headers; browser clients should use fetch streaming when custom authorization headers are needed. Cursor is exclusive; query/header cursors must agree. Invalid or unauthorized requests return problem JSON before opening the stream. Heartbeats are comments approximately every 10 seconds. The stream remains open after a run finishes because it belongs to the conversation. Ignore unknown event types; transient frames must not inherit a durable ID from the previous frame. See docs/http-sse-integration.md. 管理调试任务支持无 ID 的 reasoning_summary.delta。data 为与回答增量同结构的信封，按 attempt_id 和 delta_index 合并。已完成摘要可通过模型调用详情读取。
 
 | 参数 | 位置 | 必填 | 定义 |
 | --- | --- | --- | --- |
@@ -17028,6 +17038,841 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
 }
 ```
 
+## GET /admin/v1/skills
+
+读取平台公共 Skill
+
+鉴权：管理员。
+
+平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `limit` | query | 否 | `{"type": "integer", "minimum": 1, "maximum": 100, "default": 20}` |
+| `cursor` | query | 否 | `{"type": "string"}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "Success",
+    "content": {
+      "application/json": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/PlatformSkill"
+              }
+            },
+            "next_cursor": {
+              "type": "string"
+            },
+            "has_more": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "items"
+          ]
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/skills
+
+发布项目 Skill 到公共库
+
+鉴权：管理员。
+
+平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "maxLength": 256}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/PlatformSkillWrite"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "201": {
+    "description": "Success",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/PlatformSkill"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/skills/{resource_id}
+
+读取平台公共 Skill
+
+鉴权：管理员。
+
+平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `resource_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "Success",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/PlatformSkill"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## PATCH /admin/v1/skills/{resource_id}
+
+发布公共 Skill 的新版本
+
+鉴权：管理员。
+
+平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "maxLength": 256}` |
+| `If-Match` | header | 是 | `{"type": "string"}` |
+| `resource_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/merge-patch+json": {
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,96}$"
+          },
+          "source_project": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,96}$"
+          },
+          "source_skill": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,96}$"
+          },
+          "source_revision_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,96}$"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "Success",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/PlatformModelProfile"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## DELETE /admin/v1/skills/{resource_id}
+
+从公共库退役 Skill
+
+鉴权：管理员。
+
+平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "maxLength": 256}` |
+| `If-Match` | header | 是 | `{"type": "string"}` |
+| `resource_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+返回定义：
+
+```json
+{
+  "204": {
+    "description": "Success"
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/cli-tools
+
+读取平台公共软件清单
+
+鉴权：管理员。
+
+只读当前节点的公共本地软件检查缓存。
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "Success",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/CLIInventory"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/cli-tools/checks
+
+检查平台公共软件
+
+鉴权：管理员。
+
+以临时 HOME 探测公共软件目录，更新当前节点缓存并返回清单。
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "type": "object",
+        "additionalProperties": false
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "Success",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/CLIInventory"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
 # 数据结构
 
 ## Principal
@@ -18250,6 +19095,11 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
         "type": "string"
       },
       "description": "版本检查追加参数；缺省 --version，不携带账号。"
+    },
+    "version_constraint": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "可选 SemVer 范围。选择公共软件时保存实际版本的精确约束。"
     }
   },
   "required": [
@@ -18332,6 +19182,11 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
         "type": "string"
       },
       "description": "版本检查追加参数；缺省 --version，不携带账号。"
+    },
+    "version_constraint": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "可选 SemVer 范围。选择公共软件时保存实际版本的精确约束。"
     }
   },
   "required": [
@@ -19387,12 +20242,25 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
       "items": {
         "$ref": "#/components/schemas/CLIRequirement"
       }
+    },
+    "platform_ref": {
+      "$ref": "#/components/schemas/PlatformSkillRef"
     }
   },
-  "required": [
-    "path"
+  "type": "object",
+  "oneOf": [
+    {
+      "required": [
+        "path"
+      ]
+    },
+    {
+      "required": [
+        "platform_ref"
+      ]
+    }
   ],
-  "type": "object"
+  "description": "提供项目托管路径，或仅使用 platform_ref 引用固定的公共版本。"
 }
 ```
 
@@ -19462,6 +20330,9 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
       "items": {
         "$ref": "#/components/schemas/CLIRequirement"
       }
+    },
+    "platform_ref": {
+      "$ref": "#/components/schemas/PlatformSkillRef"
     }
   },
   "required": [
@@ -19921,6 +20792,18 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
         "total_tokens"
       ],
       "type": "object"
+    },
+    "reasoning_effort": {
+      "type": "string"
+    },
+    "reasoning_summary": {
+      "type": "string",
+      "description": "调试任务中可展示的提供方推理摘要，最多 32 KiB。"
+    },
+    "reasoning_tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "提供方返回的调试推理 Token 数。"
     }
   },
   "required": [
@@ -20110,6 +20993,10 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     },
     "tool_name": {
       "type": "string"
+    },
+    "skill_name": {
+      "type": "string",
+      "description": "成功读取的 Skill 名称。"
     }
   },
   "required": [
@@ -23748,6 +24635,10 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     },
     "authorization_configured": {
       "type": "boolean"
+    },
+    "authorization_status": {
+      "type": "string",
+      "description": "项目账号状态，或 per_user。仅表示已保存的连接状态。"
     }
   },
   "required": [
@@ -23793,6 +24684,132 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     "content_version",
     "environment_id",
     "items"
+  ]
+}
+```
+
+## PlatformSkillWrite
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "source_project": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "source_skill": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "source_revision_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    }
+  },
+  "required": [
+    "source_project",
+    "source_skill"
+  ]
+}
+```
+
+## PlatformSkill
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "scope",
+    "revision_id",
+    "version",
+    "name",
+    "description",
+    "content_version"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "source_project": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "source_skill": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "scope": {
+      "const": "platform"
+    },
+    "revision_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "version": {
+      "type": "integer"
+    },
+    "name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "content_version": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "cli_requirements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/CLIRequirement"
+      }
+    },
+    "retired": {
+      "type": "boolean"
+    },
+    "source": {
+      "const": "managed"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
+```
+
+## PlatformSkillRef
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "revision_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    }
+  },
+  "required": [
+    "id",
+    "revision_id"
   ]
 }
 ```

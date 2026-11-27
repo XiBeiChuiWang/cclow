@@ -135,6 +135,16 @@ func (s *Store) MutateResource(ctx context.Context, p core.Principal, m core.Res
 		if !exists {
 			result.CreatedAt = at
 		}
+		var initial *core.ControlResource
+		if !exists && m.Kind == "tenant" && len(m.DefaultEnvironment) > 0 {
+			var previous int
+			if e = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM control_resources WHERE tenant_id=? AND kind='environments' AND id='default'", p.TenantID).Scan(&previous); e != nil {
+				return e
+			}
+			if previous == 0 {
+				initial = &core.ControlResource{Scope: core.ScopeProject, TenantID: p.TenantID, Kind: "environments", ID: "default", RevisionID: core.NewID("rev"), Version: 1, Body: m.DefaultEnvironment, CreatedAt: at, UpdatedAt: at}
+			}
+		}
 		if m.Validate != nil {
 			all, e := listControl(ctx, tx, p.TenantID)
 			if e != nil {
@@ -150,6 +160,9 @@ func (s *Store) MutateResource(ctx context.Context, p core.Principal, m core.Res
 			if !replaced {
 				all = append(all, result)
 			}
+			if initial != nil {
+				all = append(all, *initial)
+			}
 			if e = m.Validate(ctx, all); e != nil {
 				return e
 			}
@@ -161,6 +174,15 @@ func (s *Store) MutateResource(ctx context.Context, p core.Principal, m core.Res
 		_, e = tx.ExecContext(ctx, "INSERT INTO control_revisions(tenant_id,id,kind,resource_id,version,data,private_value) VALUES (?,?,?,?,?,?,?)", p.TenantID, result.RevisionID, m.Kind, m.ID, result.Version, jsonData(result), m.Private)
 		if e != nil {
 			return e
+		}
+		if initial != nil {
+			data := jsonData(*initial)
+			if _, e = tx.ExecContext(ctx, "INSERT INTO control_resources(tenant_id,kind,id,version,data) VALUES(?,?,?,?,?)", p.TenantID, initial.Kind, initial.ID, initial.Version, data); e != nil {
+				return e
+			}
+			if _, e = tx.ExecContext(ctx, "INSERT INTO control_revisions(tenant_id,id,kind,resource_id,version,data) VALUES(?,?,?,?,?,?)", p.TenantID, initial.RevisionID, initial.Kind, initial.ID, initial.Version, data); e != nil {
+				return e
+			}
 		}
 		if e = s.applyResourceStop(ctx, tx, p, result); e != nil {
 			return e
