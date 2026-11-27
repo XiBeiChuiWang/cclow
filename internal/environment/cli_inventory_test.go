@@ -127,3 +127,33 @@ func TestCLIProbeUnsupportedVersionFlagRemainsUsableWithoutRange(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestLegacyPATHCLIIsResolvedBeforePin(t *testing.T) {
+	cfg := core.AgentConfig{Execution: &core.ExecutionConfig{Driver: "local"}, CLICommands: []core.CLICommand{{ID: "shell", Command: []string{"sh"}}}}
+	m := NewCLIMonitor(Options{})
+	m.Pin(&cfg)
+	if cfg.CLICommands[0].DependencyError != "" || !filepath.IsAbs(cfg.CLICommands[0].Command[0]) {
+		t.Fatal(cfg.CLICommands)
+	}
+	if e := m.Validate(t.Context(), cfg); e != nil {
+		t.Fatal(e)
+	}
+}
+func TestCLIPinDetectsAtomicReplacementWithPreservedMetadata(t *testing.T) {
+	root := t.TempDir()
+	p := software(t, root, "tool", "echo 'tool 1.0.0'\n")
+	info, _ := os.Stat(p)
+	cfg := core.AgentConfig{Execution: &core.ExecutionConfig{Driver: "local", CLIRoot: root}, CLICommands: []core.CLICommand{{ID: "tool", Command: []string{p}, Constraints: []string{"^1.0.0"}}}}
+	m := NewCLIMonitor(Options{})
+	m.Pin(&cfg)
+	if e := m.Validate(t.Context(), cfg); e != nil {
+		t.Fatal(e)
+	}
+	replacement := p + "-new"
+	os.WriteFile(replacement, []byte("#!/bin/sh\necho 'tool 9.0.0'\n"), info.Mode().Perm())
+	os.Chtimes(replacement, info.ModTime(), info.ModTime())
+	os.Rename(replacement, p)
+	if e := m.Validate(t.Context(), cfg); core.AsError(e).Code != "CLI_SOFTWARE_CHANGED" {
+		t.Fatal("timestamp-preserving replacement accepted", e)
+	}
+}

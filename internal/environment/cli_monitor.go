@@ -218,7 +218,43 @@ func (m *CLIMonitor) Validate(ctx context.Context, cfg core.AgentConfig) error {
 	if cfg.Execution == nil {
 		return core.Conflict("CLI_ENVIRONMENT_REQUIRED", "Skill CLI dependencies require an execution environment")
 	}
-	for _, command := range cfg.CLICommands {
+	var dockerIdentities []core.CLIToolStatus
+	if core.ExecutionDriver(cfg.Execution) == "docker" {
+		for _, command := range cfg.CLICommands {
+			if command.DependencyError != "" {
+				return core.Conflict(command.DependencyError, "CLI "+command.ID+" dependency is unavailable")
+			}
+		}
+		select {
+		case m.slots <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		call, cancel := context.WithTimeout(ctx, 10*time.Second)
+		o := m.options
+		o.TenantID = cfg.TenantID
+		identities, e := probeDockerCLIState(call, cleanCLIExecution(*cfg.Execution), cfg.CLICommands, o, false, true)
+		cancel()
+		<-m.slots
+		if e != nil {
+			return e
+		}
+		if len(identities) != len(cfg.CLICommands) {
+			return core.Conflict("CLI_PROBE_FAILED", "runtime identity check returned an incomplete inventory")
+		}
+		dockerIdentities = identities
+	}
+	for i, command := range cfg.CLICommands {
+		if dockerIdentities != nil {
+			identity := dockerIdentities[i]
+			if identity.Status != "available" || command.Fingerprint != "" && identity.Fingerprint != command.Fingerprint {
+				code := identity.ErrorCode
+				if code == "" {
+					code = "CLI_SOFTWARE_CHANGED"
+				}
+				return core.Conflict(code, "CLI "+command.ID+" is unavailable or changed; check software and submit a new task")
+			}
+		}
 		if command.DependencyError != "" {
 			return core.Conflict(command.DependencyError, "CLI "+command.ID+" is unavailable; inspect the Skill dependencies and software inventory")
 		}

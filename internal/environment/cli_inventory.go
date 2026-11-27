@@ -51,10 +51,35 @@ func cliIdentity(x core.ExecutionConfig, c core.CLICommand) core.CLIToolStatus {
 	if c.DependencyError != "" {
 		return cliFailure(s, "unavailable", c.DependencyError)
 	}
-	if len(c.Command) == 0 || !filepath.IsAbs(c.Command[0]) {
+	if len(c.Command) == 0 {
 		return cliFailure(s, "invalid_path", "CLI_INVALID_EXECUTABLE")
 	}
-	resolved, e := filepath.EvalSymlinks(c.Command[0])
+	executable := c.Command[0]
+	if !filepath.IsAbs(executable) {
+		if strings.ContainsAny(executable, "/\\") {
+			return cliFailure(s, "invalid_path", "CLI_INVALID_EXECUTABLE")
+		}
+		executable = ""
+		search := os.Getenv("PATH")
+		if x.CLIRoot != "" {
+			search = filepath.Join(x.CLIRoot, "bin") + string(os.PathListSeparator) + search
+		}
+		for _, dir := range filepath.SplitList(search) {
+			if !filepath.IsAbs(dir) {
+				continue
+			}
+			candidate := filepath.Join(dir, c.Command[0])
+			info, err := os.Stat(candidate)
+			if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0 {
+				executable = candidate
+				break
+			}
+		}
+		if executable == "" {
+			return cliFailure(s, "not_installed", "CLI_DEPENDENCY_MISSING")
+		}
+	}
+	resolved, e := filepath.EvalSymlinks(executable)
 	if e != nil {
 		if os.IsNotExist(e) {
 			return cliFailure(s, "not_installed", "CLI_DEPENDENCY_MISSING")
@@ -74,7 +99,7 @@ func cliIdentity(x core.ExecutionConfig, c core.CLICommand) core.CLIToolStatus {
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
 		return cliFailure(s, "not_executable", "CLI_NOT_EXECUTABLE")
 	}
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d\x00%d", resolved, info.Size(), info.ModTime().UnixNano(), info.Mode().Perm())))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d\x00%d\x00%s", resolved, info.Size(), info.ModTime().UnixNano(), info.Mode().Perm(), cliObjectIdentity(info))))
 	s.ResolvedPath = resolved
 	s.Fingerprint = hex.EncodeToString(sum[:])
 	s.Status = "available"
@@ -231,15 +256,16 @@ func probeLocalCLI(ctx context.Context, x core.ExecutionConfig, c core.CLIComman
 }
 
 // Only this private helper serializes command definitions into the probe container.
-func dockerProbeTargets(x core.ExecutionConfig, targets []core.CLICommand, scan bool) (string, error) {
+func dockerProbeTargets(x core.ExecutionConfig, targets []core.CLICommand, scan bool, identityOnly ...bool) (string, error) {
 	if len(targets) > 128 {
 		return "", core.Invalid("CLI_INVENTORY_LIMIT", "at most 128 explicit CLI entries may be inspected")
 	}
 	raw, e := json.Marshal(struct {
-		Scan    bool              `json:"scan"`
-		Root    string            `json:"root"`
-		Targets []core.CLICommand `json:"targets"`
-	}{scan, x.CLIRoot, targets})
+		Scan         bool              `json:"scan"`
+		IdentityOnly bool              `json:"identity_only"`
+		Root         string            `json:"root"`
+		Targets      []core.CLICommand `json:"targets"`
+	}{scan, len(identityOnly) > 0 && identityOnly[0], x.CLIRoot, targets})
 	if len(raw) > 96<<10 {
 		return "", core.Invalid("CLI_INVENTORY_LIMIT", "CLI inspection arguments are too large")
 	}

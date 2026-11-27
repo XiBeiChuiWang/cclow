@@ -12,7 +12,10 @@ import (
 // Probing in the selected image keeps image-installed executables and permissions
 // distinct from the host. No account, deployment environment or profile is mounted.
 func probeDockerCLIs(ctx context.Context, x core.ExecutionConfig, targets []core.CLICommand, o Options, scan bool) ([]core.CLIToolStatus, error) {
-	payload, e := dockerProbeTargets(x, targets, scan)
+	return probeDockerCLIState(ctx, x, targets, o, scan, false)
+}
+func probeDockerCLIState(ctx context.Context, x core.ExecutionConfig, targets []core.CLICommand, o Options, scan, identityOnly bool) ([]core.CLIToolStatus, error) {
+	payload, e := dockerProbeTargets(x, targets, scan, identityOnly)
 	if e != nil {
 		return nil, e
 	}
@@ -60,7 +63,7 @@ func cliProbeMounts(x core.ExecutionConfig, o Options) ([]map[string]any, error)
 	return mounts, nil
 }
 
-const cliProbePython = `import os,sys,json,stat,time,tempfile,subprocess,signal,hashlib,re,datetime,concurrent.futures,threading
+const cliProbePython = `import os,sys,json,stat,time,tempfile,subprocess,signal,hashlib,re,datetime,concurrent.futures,threading,shutil
 spec=json.loads(sys.argv[1]);root=spec['root'];targets=spec['targets'] or [];root_real=os.path.realpath(root) if root else ''
 def contained(root,p):
  try:return os.path.commonpath([root,p])==root and p!=root
@@ -79,15 +82,21 @@ def probe(c):
  r={'id':c['id'],'name':c.get('name') or c['id'],'command':c.get('command',[]),'from_root':c.get('from_root',False),'status':'unchecked','checked_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}
  def fail(status,code):r.update(status=status,error_code=code);return r
  if c.get('dependency_error'):return fail('unavailable',c['dependency_error'])
- if not r['command'] or not os.path.isabs(r['command'][0]):return fail('invalid_path','CLI_INVALID_EXECUTABLE')
- p=os.path.realpath(r['command'][0])
+ if not r['command']:return fail('invalid_path','CLI_INVALID_EXECUTABLE')
+ executable=r['command'][0]
+ if not os.path.isabs(executable):
+  if '/' in executable or '\\' in executable:return fail('invalid_path','CLI_INVALID_EXECUTABLE')
+  executable=shutil.which(executable,path=os.environ['PATH'])
+  if not executable:return fail('not_installed','CLI_DEPENDENCY_MISSING')
+ p=os.path.realpath(executable)
  if c.get('from_root') and not contained(root_real,p):return fail('invalid_path','CLI_PATH_ESCAPE')
  try:s=os.stat(p)
  except OSError:return fail('not_installed','CLI_DEPENDENCY_MISSING')
  if not stat.S_ISREG(s.st_mode) or not os.access(p,os.X_OK):return fail('not_executable','CLI_NOT_EXECUTABLE')
- identity=lambda s:hashlib.sha256((p+'\0'+str(s.st_size)+'\0'+str(s.st_mtime_ns)+'\0'+str(s.st_mode&0o777)).encode()).hexdigest()
+ identity=lambda s:hashlib.sha256((p+'\0'+str(s.st_size)+'\0'+str(s.st_mtime_ns)+'\0'+str(s.st_mode&0o777)+'\0'+str(s.st_dev)+':'+str(s.st_ino)+':'+str(s.st_ctime_ns//1000000000)+':'+str(s.st_ctime_ns%1000000000)).encode()).hexdigest()
  fingerprint=identity(s);r.update(resolved_path=p,fingerprint=fingerprint,status='available')
  if c.get('fingerprint') and c['fingerprint']!=fingerprint:return fail('changed','CLI_SOFTWARE_CHANGED')
+ if spec.get('identity_only'):return r
  with tempfile.TemporaryDirectory(prefix='cli-probe-') as home:
   env={'PATH':os.environ['PATH'],'HOME':home,'XDG_CONFIG_HOME':home,'XDG_CACHE_HOME':home,'LANG':'C.UTF-8','PYTHONNOUSERSITE':'1','NPM_CONFIG_USERCONFIG':'/dev/null','PIP_CONFIG_FILE':'/dev/null'}
   try:

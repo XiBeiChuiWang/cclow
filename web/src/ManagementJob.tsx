@@ -134,6 +134,7 @@ export function ManagementHistory({ api }: { api: Api }) {
               {(
                 {
                   cli_install: "CLI 安装",
+                  cli_check: "软件检查",
                   skill_import: "Skill 导入",
                   cli_login: "账号登录",
                   cli_status: "登录检查",

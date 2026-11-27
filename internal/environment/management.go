@@ -204,11 +204,23 @@ func runConfiguredDocker(ctx context.Context, root, target string, x core.Execut
 			return "", unavailable()
 		}
 		if !state.State.Running {
-			logs, e := readManagementDockerLogs(ctx, d, path+"/logs?stdout=1&stderr=1")
+			var logs []byte
+			var e error
+			if probe {
+				logs, e = readDockerLogBytes(ctx, d, path+"/logs?stdout=1&stderr=1", (256<<10)*9+1)
+			} else {
+				logs, e = readManagementDockerLogs(ctx, d, path+"/logs?stdout=1&stderr=1")
+			}
 			if e != nil {
 				return "", e
 			}
 			output := dockerManagementLogs(logs)
+			if probe {
+				if len(logs) > (256<<10)*9 {
+					return "", core.Invalid("CLI_PROBE_FAILED", "CLI inventory transport limit exceeded")
+				}
+				output = dockerManagementLogsLimit(logs, (256<<10)+1)
+			}
 			if log != nil {
 				log(output)
 			}
@@ -224,7 +236,8 @@ func runConfiguredDocker(ctx context.Context, root, target string, x core.Execut
 		}
 	}
 }
-func dockerManagementLogs(raw []byte) string {
+func dockerManagementLogs(raw []byte) string { return dockerManagementLogsLimit(raw, 64<<10) }
+func dockerManagementLogsLimit(raw []byte, limit int) string {
 	var out strings.Builder
 	for len(raw) >= 8 && (raw[0] == 1 || raw[0] == 2) && raw[1] == 0 && raw[2] == 0 && raw[3] == 0 {
 		n := int(binary.BigEndian.Uint32(raw[4:8]))
@@ -236,13 +249,16 @@ func dockerManagementLogs(raw []byte) string {
 		raw = raw[n:]
 	}
 	if out.Len() == 0 {
-		return string(raw[:min(len(raw), 64<<10)])
+		return string(raw[:min(len(raw), limit)])
 	}
 	s := out.String()
-	return s[:min(len(s), 64<<10)]
+	return s[:min(len(s), limit)]
 }
 
 func readManagementDockerLogs(ctx context.Context, d *Docker, path string) ([]byte, error) {
+	return readDockerLogBytes(ctx, d, path, 64<<10)
+}
+func readDockerLogBytes(ctx context.Context, d *Docker, path string, limit int64) ([]byte, error) {
 	call, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	request, e := http.NewRequestWithContext(call, http.MethodGet, d.base+path, nil)
@@ -257,5 +273,5 @@ func readManagementDockerLogs(ctx context.Context, d *Docker, path string) ([]by
 	if response.StatusCode != 200 {
 		return nil, unavailable()
 	}
-	return io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	return io.ReadAll(io.LimitReader(response.Body, limit))
 }
