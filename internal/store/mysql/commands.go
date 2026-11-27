@@ -194,6 +194,9 @@ func (s *Store) submitRunInTx(ctx context.Context, tx *sql.Tx, p core.Principal,
 		if err = ensureProtocolEvent(ctx, tx, p.TenantID, cfg.BindingID, cmd.ProtocolEventID, hash, result.ID); err != nil {
 			return err
 		}
+		if err = s.enqueueFeishuFeedback(ctx, tx, &c, result, target, core.FeishuReceivedEvent); err != nil {
+			return err
+		}
 		return saveKey(ctx, tx, p, op, key, result)
 	}()
 	return result, replay, e

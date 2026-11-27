@@ -87,3 +87,43 @@ test("legacy webhook setup builds binding specific callback without changing dep
   ).toBeTruthy();
   expect(await screen.findByText("等待第一条消息")).toBeTruthy();
 });
+test("processing feedback is never reported as a delivered final answer", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) =>
+      Response.json(
+        path.includes("/connection")
+          ? { status: "connected" }
+          : path.includes("/runs")
+            ? { items: [{ id: "run-1", status: "running" }] }
+            : path.includes("/deliveries")
+              ? {
+                  items: [
+                    {
+                      id: "receipt",
+                      status: "delivered",
+                      event_type: "channel.feishu.received",
+                    },
+                  ],
+                }
+              : {},
+      ),
+    ),
+  );
+  render(
+    <FeishuSetup
+      api={new Api("docs")}
+      bindings={[
+        {
+          id: "bot",
+          version: 1,
+          kind: "feishu",
+          feishu: { mode: "websocket" },
+        },
+      ]}
+    />,
+  );
+  expect(await screen.findByText("任务状态：running")).toBeTruthy();
+  expect(screen.queryByText("回复已送达")).toBeNull();
+  expect(screen.getByText("暂无回复投递")).toBeTruthy();
+});

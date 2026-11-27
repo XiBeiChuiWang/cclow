@@ -50,6 +50,9 @@ func deliveryError(code, message string, retry bool) *core.Error {
 func (s *Sender) Send(ctx context.Context, claim core.DeliveryClaim) (core.DeliveryOutcome, error) {
 	ctx = core.WithCallScope(ctx, core.CallScope{RunID: claim.RunID, DeliveryID: claim.ID})
 	if claim.Target.Kind == "feishu" {
+		if core.IsFeishuFeedback(claim.EventType) {
+			return s.feishuFeedback(ctx, claim)
+		}
 		return s.feishu(ctx, claim)
 	}
 	if claim.Target.Kind != "webhook" || claim.Target.Webhook == nil {

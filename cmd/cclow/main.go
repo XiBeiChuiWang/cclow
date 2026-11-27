@@ -180,13 +180,22 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 		defer cancel()
 		_ = schedules.Close(closeCtx)
 	}()
-	deliveries := delivery.NewWorker(store, delivery.NewSender(nil).WithSecrets(manager.Secrets), delivery.Options{Policy: func(ctx context.Context, v core.DeliveryClaim) (bool, error) {
+	deliverySender := delivery.NewSender(nil).WithSecrets(manager.Secrets)
+	deliveryOptions := delivery.Options{Policy: func(ctx context.Context, v core.DeliveryClaim) (bool, error) {
 		live, e := manager.Snapshot(ctx)
 		if e != nil {
 			return false, e
 		}
 		return live.DeliveryEnabled(v.TenantID, v.BindingID, v.TargetKind, v.EndpointID), nil
-	}})
+	}}
+	deliveries := delivery.NewWorker(store, deliverySender, deliveryOptions)
+	feedback := delivery.NewFeishuFeedbackWorker(store, deliverySender, deliveryOptions)
+	feedback.Start(ctx)
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = feedback.Close(closeCtx)
+	}()
 	deliveries.Start(ctx)
 	defer func() {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -237,6 +246,7 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	checkErr := checks.Close(shutdown)
 	scheduleErr := schedules.Close(shutdown)
 	runtimeErr := runtime.Close(shutdown)
+	feedbackErr := feedback.Close(shutdown)
 	deliveryErr := deliveries.Close(shutdown)
 	httpErr := h.Shutdown(shutdown)
 	_ = h.Engine.Close()
@@ -254,6 +264,9 @@ func run(ctx context.Context, path string, listener net.Listener) error {
 	}
 	if scheduleErr != nil {
 		return fmt.Errorf("schedule shutdown timed out")
+	}
+	if feedbackErr != nil {
+		return fmt.Errorf("Feishu feedback shutdown timed out")
 	}
 	if deliveryErr != nil {
 		return fmt.Errorf("delivery shutdown timed out")

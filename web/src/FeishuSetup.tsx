@@ -55,7 +55,7 @@ export function FeishuSetup({
       <h2>飞书接入向导</h2>
       <ol className="capability-steps">
         <li>
-          在飞书开放平台创建企业自建应用，启用机器人，配置接收消息和发送消息权限。
+          在飞书开放平台创建企业自建应用，启用机器人，配置接收消息和发送消息权限。建议同时开通“发送、删除消息表情回复”（im:message.reactions:write_only）。
         </li>
         <li>
           在本页新建接入渠道，选择 Agent，填写 App ID 和 App
@@ -93,7 +93,7 @@ export function FeishuSetup({
         <BotStatus key={b.id} api={api} binding={b} publicURL={publicURL} />
       ))}
       <p className="capability-help">
-        “检查”仅验证应用凭证；连接状态、收到消息、任务完成和回复送达分别验证不同环节。回复目前在任务完成后发送文本。
+        收到消息后先显示处理中表情，任务结束后撤销并发送正式回复；表情权限未开通时，先回复“收到，正在处理…”。“检查”仅验证应用凭证。
       </p>
     </section>
   );
@@ -119,7 +119,7 @@ function BotStatus({
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const [state, runs, deliveries] = await Promise.all([
+        const [state, runs] = await Promise.all([
           api.request<Status>(
             api.projectPath(
               `/channel-bindings/${encodeURIComponent(binding.id)}/connection`,
@@ -132,17 +132,24 @@ function BotStatus({
             ),
             { signal: c.signal },
           ),
-          api.request<Page<Resource>>(
-            api.projectPath(
-              `/deliveries?binding_id=${encodeURIComponent(binding.id)}&limit=1`,
-            ),
-            { signal: c.signal },
-          ),
         ]);
+        const latestRun = runs.items[0];
+        const deliveries = latestRun
+          ? await api.request<Page<Resource>>(
+              api.projectPath(
+                `/deliveries?binding_id=${encodeURIComponent(binding.id)}&run_id=${encodeURIComponent(latestRun.id)}&limit=100`,
+              ),
+              { signal: c.signal },
+            )
+          : { items: [] };
         if (!c.signal.aborted) {
           setStatus(state);
           setRun(runs.items[0] || null);
-          setDelivery(deliveries.items[0] || null);
+          setDelivery(
+            deliveries.items.find(
+              (d) => !String(d.event_type || "").startsWith("channel.feishu."),
+            ) || null,
+          );
           setError("");
         }
       } catch (e) {

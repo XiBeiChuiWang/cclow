@@ -17,8 +17,24 @@ type Options struct {
 	Enabled      func(core.DeliveryClaim) bool
 	Policy       func(context.Context, core.DeliveryClaim) (bool, error)
 }
+type deliveryQueue interface {
+	ClaimDelivery(context.Context, string, time.Duration) (*core.DeliveryClaim, error)
+	CompleteDelivery(context.Context, core.DeliveryClaim, core.DeliveryOutcome) error
+}
+type feedbackQueue struct{ core.FeishuFeedbackStore }
+
+func (s feedbackQueue) ClaimDelivery(ctx context.Context, owner string, ttl time.Duration) (*core.DeliveryClaim, error) {
+	return s.ClaimFeishuFeedback(ctx, owner, ttl)
+}
+func NewFeishuFeedbackWorker(s core.FeishuFeedbackStore, sender DeliverySender, o Options) *Worker {
+	if o.PollInterval < 10*time.Millisecond {
+		o.PollInterval = 100 * time.Millisecond
+	}
+	return NewWorker(feedbackQueue{s}, sender, o)
+}
+
 type Worker struct {
-	store    core.DeliveryStore
+	store    deliveryQueue
 	sender   DeliverySender
 	options  Options
 	owner    string
@@ -30,7 +46,7 @@ type Worker struct {
 	doneOnce sync.Once
 }
 
-func NewWorker(s core.DeliveryStore, sender DeliverySender, o Options) *Worker {
+func NewWorker(s deliveryQueue, sender DeliverySender, o Options) *Worker {
 	if o.PollInterval < 10*time.Millisecond {
 		o.PollInterval = 200 * time.Millisecond
 	}
@@ -52,7 +68,11 @@ func (w *Worker) Once(ctx context.Context) (bool, error) {
 		outcome = core.DeliveryOutcome{Status: "retry", Error: &core.Error{Code: "DELIVERY_POLICY_UNAVAILABLE", Message: "delivery policy could not be read", HTTPStatus: 503, Retryable: true, Stage: "delivery"}}
 	}
 	if policyErr == nil && enabled {
-		call, cancel := context.WithTimeout(ctx, 15*time.Second)
+		timeout := 15 * time.Second
+		if core.IsFeishuFeedback(claim.EventType) {
+			timeout = 4 * time.Second
+		}
+		call, cancel := context.WithTimeout(ctx, timeout)
 		outcome, e = w.sender.Send(call, *claim)
 		cancel()
 		if ctx.Err() != nil {

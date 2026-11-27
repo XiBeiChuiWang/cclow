@@ -10,6 +10,9 @@ import (
 )
 
 func deliveryBudget(v deliveryRecord) int {
+	if v.EventType == core.FeishuReceivedEvent {
+		return 2
+	}
 	if v.Target.Webhook != nil && v.Target.Webhook.MaxAttempts > 0 {
 		return v.Target.Webhook.MaxAttempts
 	}
@@ -49,6 +52,14 @@ func updateDeliveryOperation(ctx context.Context, tx *sql.Tx, v deliveryRecord) 
 	return e
 }
 func (s *Store) ClaimDelivery(ctx context.Context, owner string, ttl time.Duration) (*core.DeliveryClaim, error) {
+	return s.claimDelivery(ctx, owner, ttl, false)
+}
+
+func (s *Store) ClaimFeishuFeedback(ctx context.Context, owner string, ttl time.Duration) (*core.DeliveryClaim, error) {
+	return s.claimDelivery(ctx, owner, ttl, true)
+}
+
+func (s *Store) claimDelivery(ctx context.Context, owner string, ttl time.Duration, feedback bool) (*core.DeliveryClaim, error) {
 	if owner == "" || ttl < 10*time.Millisecond || ttl > 5*time.Minute {
 		return nil, core.Invalid("INVALID_LEASE", "invalid delivery owner or lease duration")
 	}
@@ -57,7 +68,19 @@ func (s *Store) ClaimDelivery(ctx context.Context, owner string, ttl time.Durati
 		at := now()
 		var raw []byte
 		var epoch int64
-		err := tx.QueryRowContext(ctx, `SELECT d.data,d.epoch FROM deliveries d WHERE ((d.status='pending' AND d.next_attempt_at<=?) OR (d.status='sending' AND (d.lease_until IS NULL OR d.lease_until<=?))) AND NOT EXISTS (SELECT 1 FROM deliveries previous WHERE previous.tenant_id=d.tenant_id AND previous.conversation_id=d.conversation_id AND previous.order_id<d.order_id AND previous.status IN ('pending','sending')) ORDER BY d.order_id LIMIT 1 FOR UPDATE SKIP LOCKED`, at, at).Scan(&raw, &epoch)
+		order := "d.order_id"
+		lane := "NOT "
+		ordering := `AND NOT EXISTS (SELECT 1 FROM deliveries previous WHERE previous.tenant_id=d.tenant_id AND previous.conversation_id=d.conversation_id AND previous.order_id<d.order_id AND previous.status IN ('pending','sending') AND JSON_UNQUOTE(JSON_EXTRACT(previous.data,'$.event_type')) NOT IN ('channel.feishu.received','channel.feishu.feedback_finished'))`
+		if feedback {
+			lane = ""
+			ordering = ""
+			order = "(JSON_UNQUOTE(JSON_EXTRACT(d.data,'$.event_type'))='channel.feishu.received') DESC,d.order_id"
+		}
+		// A cleanup or final answer waits only for its own receipt; other receipts
+		// and failed/retrying final answers never block the feedback lane.
+		ownReceipt := `AND NOT EXISTS (SELECT 1 FROM deliveries receipt WHERE receipt.tenant_id=d.tenant_id AND receipt.conversation_id=d.conversation_id AND JSON_UNQUOTE(JSON_EXTRACT(receipt.data,'$.run_id'))=JSON_UNQUOTE(JSON_EXTRACT(d.data,'$.run_id')) AND JSON_UNQUOTE(JSON_EXTRACT(receipt.data,'$.event_type'))='channel.feishu.received' AND receipt.order_id<>d.order_id AND receipt.status IN ('pending','sending'))`
+		query := `SELECT d.data,d.epoch FROM deliveries d WHERE ((d.status='pending' AND d.next_attempt_at<=?) OR (d.status='sending' AND (d.lease_until IS NULL OR d.lease_until<=?))) AND ` + lane + `JSON_UNQUOTE(JSON_EXTRACT(d.data,'$.event_type')) IN ('channel.feishu.received','channel.feishu.feedback_finished') ` + ordering + ownReceipt + ` ORDER BY ` + order + ` LIMIT 1 FOR UPDATE SKIP LOCKED`
+		err := tx.QueryRowContext(ctx, query, at, at).Scan(&raw, &epoch)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -91,6 +114,10 @@ func (s *Store) ClaimDelivery(ctx context.Context, owner string, ttl time.Durati
 		if v.Part < 0 || v.Part >= len(v.Parts) {
 			return core.Conflict("INVALID_DELIVERY_STATE", "delivery part is out of bounds")
 		}
+		feedbackState, err := s.claimFeishuFeedbackState(ctx, tx, &v)
+		if err != nil {
+			return err
+		}
 		v.Status = "sending"
 		v.Attempts++
 		v.UpdatedAt = at
@@ -108,7 +135,7 @@ func (s *Store) ClaimDelivery(ctx context.Context, owner string, ttl time.Durati
 		if err = updateDeliveryOperation(ctx, tx, v); err != nil {
 			return err
 		}
-		out = &core.DeliveryClaim{Delivery: v.Delivery, Target: v.Target, Payload: v.Payload, Text: v.Parts[v.Part], Owner: owner, Epoch: epoch + 1, AttemptID: a.ID}
+		out = &core.DeliveryClaim{Delivery: v.Delivery, Target: v.Target, Payload: v.Payload, Text: v.Parts[v.Part], Owner: owner, Epoch: epoch + 1, AttemptID: a.ID, FeishuFeedback: feedbackState}
 		return nil
 	})
 	return out, e
@@ -153,6 +180,9 @@ func (s *Store) CompleteDelivery(ctx context.Context, claim core.DeliveryClaim, 
 		if _, err = tx.ExecContext(ctx, "UPDATE delivery_attempts SET data=? WHERE tenant_id=? AND id=?", jsonData(attempt), v.TenantID, attempt.ID); err != nil {
 			return err
 		}
+		if outcome.FeishuFeedback != nil {
+			v.Feedback = outcome.FeishuFeedback
+		}
 		v.UpdatedAt = at
 		v.Error = outcome.Error
 		v.NextAttemptAt = nil
@@ -182,6 +212,11 @@ func (s *Store) CompleteDelivery(ctx context.Context, claim core.DeliveryClaim, 
 				delay = max(delay, outcome.RetryAfter)
 				delay = min(delay, 300*time.Second)
 				next := at.Add(delay)
+				if v.EventType == core.FeishuReceivedEvent {
+					if deadline := v.CreatedAt.Add(30 * time.Second); next.After(deadline) {
+						next = deadline
+					}
+				}
 				v.NextAttemptAt = &next
 			}
 		case "failed":
@@ -220,6 +255,9 @@ func (s *Store) Redeliver(ctx context.Context, p core.Principal, id, key string)
 		}
 		if !p.AllowsAgent(v.AgentID) {
 			return core.NotFound()
+		}
+		if core.IsFeishuFeedback(v.EventType) {
+			return core.Conflict("FEEDBACK_REDELIVERY_UNSUPPORTED", "processing feedback cannot be replayed manually")
 		}
 		if v.Status == "pending" || v.Status == "sending" {
 			return core.Conflict("DELIVERY_ACTIVE", "delivery already has a pending sender")

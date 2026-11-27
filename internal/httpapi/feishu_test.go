@@ -161,6 +161,10 @@ func TestFeishuReceiveRunOutboxAndReplyEndToEnd(t *testing.T) {
 			w.Write([]byte(`{"code":0,"tenant_access_token":"token","expire":7200}`))
 			return
 		}
+		if strings.Contains(r.URL.Path, "/reactions") {
+			w.Write([]byte(`{"code":0,"data":{"reaction_id":"typing-id"}}`))
+			return
+		}
 		if r.URL.Path != "/open-apis/im/v1/messages/origin/reply" || r.Header.Get("Authorization") != "Bearer token" {
 			t.Error("wrong origin/auth", r.URL.Path)
 		}
@@ -173,7 +177,9 @@ func TestFeishuReceiveRunOutboxAndReplyEndToEnd(t *testing.T) {
 	f := feishuFixture(t, host.URL)
 	worker := delivery.NewWorker(f.store, delivery.NewSender(nil), delivery.Options{PollInterval: 10 * time.Millisecond})
 	worker.Start(context.Background())
-	t.Cleanup(func() { worker.Close(context.Background()) })
+	feedback := delivery.NewFeishuFeedbackWorker(f.store, delivery.NewSender(nil), delivery.Options{PollInterval: 10 * time.Millisecond})
+	feedback.Start(context.Background())
+	t.Cleanup(func() { feedback.Close(context.Background()); worker.Close(context.Background()) })
 	res, b := postFeishu(t, f, "feishu-plain", feishuEvent("event", "origin", "chat", "p2p", "", "user", ""), false, nil)
 	expect(t, res, b, 200)
 	select {
@@ -204,5 +210,72 @@ func TestFeishuProtocolEventIdentityCannotBeReused(t *testing.T) {
 	page, err := f.store.ListRuns(t.Context(), "a", core.ListOptions{Limit: 100})
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal(page, err)
+	}
+}
+
+func TestFeishuAcknowledgementPrecedesSlowModelAndIsCleaned(t *testing.T) {
+	ack, reply, cleared := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+	release := make(chan struct{})
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "tenant_access_token"):
+			w.Write([]byte(`{"code":0,"tenant_access_token":"token","expire":7200}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/reactions"):
+			ack <- struct{}{}
+			w.Write([]byte(`{"code":0,"data":{"reaction_id":"typing"}}`))
+		case r.Method == http.MethodDelete:
+			if !strings.HasSuffix(r.URL.Path, "/reactions/typing") {
+				t.Error("wrong cleanup target", r.URL.Path)
+			}
+			cleared <- struct{}{}
+			w.Write([]byte(`{"code":0,"data":{"reaction_id":"typing"}}`))
+		default:
+			reply <- struct{}{}
+			w.Write([]byte(`{"code":0,"data":{"message_id":"final"}}`))
+		}
+	}))
+	defer host.Close()
+	t.Setenv("FS_VERIFY", "verification-token")
+	t.Setenv("FS_SECRET", "secret")
+	model := provider(func(ctx context.Context, _ core.ModelRequest, _ func(core.Delta)) (core.ModelResponse, error) {
+		select {
+		case <-release:
+			return core.ModelResponse{Text: "answer", FinishReason: "stop"}, nil
+		case <-ctx.Done():
+			return core.ModelResponse{}, ctx.Err()
+		}
+	})
+	f := setupConfigured(t, model, func(cfg *config.Config) {
+		cfg.Tenants[0].Bindings = append(cfg.Tenants[0].Bindings, config.Binding{ID: "feishu-slow", Kind: "feishu", AgentID: "agent", Feishu: &core.FeishuConfig{AppID: "app", AppSecretEnv: "FS_SECRET", VerificationTokenEnv: "FS_VERIFY", BotOpenID: "bot", APIBase: host.URL}})
+	})
+	sender := delivery.NewSender(nil)
+	worker := delivery.NewWorker(f.store, sender, delivery.Options{PollInterval: 10 * time.Millisecond})
+	worker.Start(t.Context())
+	defer worker.Close(context.Background())
+	feedback := delivery.NewFeishuFeedbackWorker(f.store, sender, delivery.Options{PollInterval: 10 * time.Millisecond})
+	feedback.Start(t.Context())
+	defer feedback.Close(context.Background())
+	res, b := postFeishu(t, f, "feishu-slow", feishuEvent("slow-event", "slow-origin", "chat", "p2p", "", "user", ""), false, nil)
+	expect(t, res, b, 200)
+	select {
+	case <-ack:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no acknowledgement while model is waiting")
+	}
+	select {
+	case <-reply:
+		t.Fatal("final answer sent before model finished")
+	default:
+	}
+	close(release)
+	select {
+	case <-reply:
+	case <-time.After(3 * time.Second):
+		t.Fatal("final answer was not sent")
+	}
+	select {
+	case <-cleared:
+	case <-time.After(3 * time.Second):
+		t.Fatal("processing reaction was not cleared")
 	}
 }

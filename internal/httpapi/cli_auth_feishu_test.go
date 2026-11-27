@@ -43,6 +43,10 @@ func TestCLIAuthFeishuPrivateLinkAndGroupGuidanceReachFinalReply(t *testing.T) {
 			w.Write([]byte(`{"code":0,"tenant_access_token":"fixture-token","expire":7200}`))
 			return
 		}
+		if strings.Contains(r.URL.Path, "/reactions") {
+			w.Write([]byte(`{"code":0,"data":{"reaction_id":"typing-id"}}`))
+			return
+		}
 		var in struct {
 			Content string `json:"content"`
 		}
@@ -77,6 +81,9 @@ func TestCLIAuthFeishuPrivateLinkAndGroupGuidanceReachFinalReply(t *testing.T) {
 	}
 	worker := delivery.NewWorker(f.store, delivery.NewSender(nil), delivery.Options{PollInterval: 10 * time.Millisecond})
 	worker.Start(context.Background())
+	feedback := delivery.NewFeishuFeedbackWorker(f.store, delivery.NewSender(nil), delivery.Options{PollInterval: 10 * time.Millisecond})
+	feedback.Start(context.Background())
+	defer feedback.Close(context.Background())
 	defer worker.Close(context.Background())
 	for _, tc := range []struct{ kind, want string }{{"p2p", "https://auth.example/connect/v1/sessions/"}, {"group", "个人账号工具只能在私聊中使用"}} {
 		res, body := postFeishu(t, f, "feishu-auth", feishuEvent("event-"+tc.kind, "message-"+tc.kind, "chat-"+tc.kind, tc.kind, "", "user", "bot"), false, nil)

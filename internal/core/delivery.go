@@ -64,21 +64,44 @@ type Delivery struct {
 	NextAttemptAt  *time.Time `json:"next_attempt_at,omitempty"`
 	FinishedAt     *time.Time `json:"finished_at,omitempty"`
 }
+
+const (
+	FeishuReceivedEvent         = "channel.feishu.received"
+	FeishuFeedbackFinishedEvent = "channel.feishu.feedback_finished"
+)
+
+func IsFeishuFeedback(event string) bool {
+	return event == FeishuReceivedEvent || event == FeishuFeedbackFinishedEvent
+}
+
+// FeishuFeedbackState is internal transport state, never model context.
+type FeishuFeedbackState struct {
+	ReactionID string `json:"reaction_id,omitempty"`
+	Uncertain  bool   `json:"uncertain,omitempty"`
+}
+
+type FeishuFeedbackStore interface {
+	ClaimFeishuFeedback(context.Context, string, time.Duration) (*DeliveryClaim, error)
+	CompleteDelivery(context.Context, DeliveryClaim, DeliveryOutcome) error
+}
+
 type DeliveryClaim struct {
 	Delivery
-	Target    DeliveryTarget
-	Payload   json.RawMessage
-	Text      string
-	Owner     string
-	Epoch     int64
-	AttemptID string
+	Target         DeliveryTarget
+	Payload        json.RawMessage
+	Text           string
+	Owner          string
+	Epoch          int64
+	AttemptID      string
+	FeishuFeedback *FeishuFeedbackState
 }
 type DeliveryOutcome struct {
-	Status     string
-	RemoteID   string
-	HTTPStatus int
-	Error      *Error
-	RetryAfter time.Duration
+	Status         string
+	RemoteID       string
+	HTTPStatus     int
+	Error          *Error
+	RetryAfter     time.Duration
+	FeishuFeedback *FeishuFeedbackState
 }
 type DeliveryAttempt struct {
 	ID         string     `json:"id"`

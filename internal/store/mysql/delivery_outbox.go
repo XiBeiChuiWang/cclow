@@ -13,10 +13,11 @@ import (
 
 type deliveryRecord struct {
 	core.Delivery
-	Target      core.DeliveryTarget `json:"_target"`
-	Payload     json.RawMessage     `json:"_payload"`
-	Parts       []string            `json:"_parts"`
-	OperationID string              `json:"_operation_id,omitempty"`
+	Target      core.DeliveryTarget       `json:"_target"`
+	Payload     json.RawMessage           `json:"_payload"`
+	Parts       []string                  `json:"_parts"`
+	OperationID string                    `json:"_operation_id,omitempty"`
+	Feedback    *core.FeishuFeedbackState `json:"_feishu_feedback,omitempty"`
 }
 
 func splitReply(text string) []string {
@@ -93,7 +94,10 @@ func (s *Store) enqueueDelivery(ctx context.Context, tx *sql.Tx, c *convRecord, 
 	if _, e = tx.ExecContext(ctx, "INSERT INTO deliveries (tenant_id,id,conversation_id,status,next_attempt_at,created_at,data) VALUES (?,?,?,?,?,?,?)", v.TenantID, v.ID, v.ConversationID, v.Status, at, at, jsonData(v)); e != nil {
 		return e
 	}
-	return s.appendEvent(ctx, tx, c, r.value.ID, "delivery.status_changed", map[string]any{"delivery_id": v.ID, "status": v.Status, "event_id": v.EventID})
+	if e = s.appendEvent(ctx, tx, c, r.value.ID, "delivery.status_changed", map[string]any{"delivery_id": v.ID, "status": v.Status, "event_id": v.EventID}); e != nil {
+		return e
+	}
+	return s.enqueueFeishuFeedback(ctx, tx, c, r.value, &target, core.FeishuFeedbackFinishedEvent)
 }
 func readDelivery(ctx context.Context, tx *sql.Tx, tenant, id string) (deliveryRecord, error) {
 	var v deliveryRecord

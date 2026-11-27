@@ -26,11 +26,18 @@ func tokenKey(tenant string, f *core.FeishuConfig, secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 func (s *Sender) postFeishu(ctx context.Context, path, token string, body any) (int, http.Header, []byte, error) {
-	raw, e := json.Marshal(body)
-	if e != nil {
-		return 0, nil, nil, e
+	return s.requestFeishu(ctx, http.MethodPost, path, token, body)
+}
+func (s *Sender) requestFeishu(ctx context.Context, method, path, token string, body any) (int, http.Header, []byte, error) {
+	var raw []byte
+	var e error
+	if body != nil {
+		raw, e = json.Marshal(body)
+		if e != nil {
+			return 0, nil, nil, e
+		}
 	}
-	req, e := http.NewRequestWithContext(ctx, "POST", path, bytes.NewReader(raw))
+	req, e := http.NewRequestWithContext(ctx, method, path, bytes.NewReader(raw))
 	if e != nil {
 		return 0, nil, nil, e
 	}
