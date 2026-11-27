@@ -80,6 +80,7 @@ type Tenant struct {
 	Bindings              []Binding              `json:"bindings"`
 }
 type Config struct {
+	FinalizeCLI                    func(*core.AgentConfig) `json:"-"`
 	PublicURL                      string                  `json:"public_url,omitempty"`
 	PlatformModels                 []core.ModelConfig      `json:"platform_models,omitempty"`
 	RequireModelCredentialVersions bool                    `json:"-"`
@@ -376,6 +377,7 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 					}
 					summary = &v
 				}
+				a, cliCommands := c.skillCLI(t, a, packages)
 				execution, e := c.resolveExecution(t, a)
 				if e != nil {
 					return core.AgentConfig{}, e
@@ -384,7 +386,7 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 				if e != nil {
 					return core.AgentConfig{}, e
 				}
-				result := core.AgentConfig{ModelRef: ref, ModelRevision: c.ModelRevisions[ModelVersionKey(tenantID, *ref)], SummaryModelRef: summaryRef, ProcessTools: processes, CLICommands: resolveCLICommands(t, a), BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summary, Skills: packages, Execution: execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
+				result := core.AgentConfig{ModelRef: ref, ModelRevision: c.ModelRevisions[ModelVersionKey(tenantID, *ref)], SummaryModelRef: summaryRef, ProcessTools: processes, CLICommands: cliCommands, BindingKind: b.Kind, Feishu: b.Feishu, Outputs: selectedOutputs(t, b), DefaultOutputID: b.DefaultOutputID, MCPServers: selectMCP(t.MCPServers, a.MCPServerIDs), KnowledgeSources: selectKnowledge(t.KnowledgeSources, a.KnowledgeSourceIDs), Context: policy, SummaryModel: summary, Skills: packages, Execution: execution, TenantID: t.ID, AgentID: a.ID, BindingID: b.ID, SystemPrompt: a.SystemPrompt, Model: m, MaxSteps: a.MaxSteps, MaxAttempts: a.MaxAttempts, MaxRunSeconds: a.MaxRunSeconds}
 				if summaryRef != nil {
 					result.SummaryModelRevision = c.ModelRevisions[ModelVersionKey(tenantID, *summaryRef)]
 				}
@@ -396,6 +398,9 @@ func (c *Config) Resolve(tenantID, bindingID, agentID string) (core.AgentConfig,
 							return core.AgentConfig{}, &core.Error{Code: "MODEL_CREDENTIAL_UNAVAILABLE", Message: "model credential must be configured and versioned before admitting work", HTTPStatus: 503, Stage: "credentials"}
 						}
 					}
+				}
+				if c.FinalizeCLI != nil {
+					c.FinalizeCLI(&result)
 				}
 				raw, _ := json.Marshal(result)
 				sum := sha256.Sum256(raw)
@@ -415,12 +420,16 @@ func (c *Config) DSN() (string, error) {
 }
 
 type Environment struct {
+	CLIRoot        string   `json:"cli_root,omitempty"`
 	EnabledDrivers []string `json:"enabled_drivers,omitempty"`
 	DataRoot       string   `json:"data_root,omitempty"`
 	DockerSocket   string   `json:"docker_socket,omitempty"`
 }
 
 func (c *Config) validateExecution() error {
+	if c.Environment.CLIRoot != "" && (!filepath.IsAbs(c.Environment.CLIRoot) || filepath.Clean(c.Environment.CLIRoot) == "/") {
+		return fmt.Errorf("CLI root must be an absolute software directory")
+	}
 	if e := c.validateDrivers(); e != nil {
 		return e
 	}

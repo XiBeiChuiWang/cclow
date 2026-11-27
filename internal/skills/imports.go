@@ -24,12 +24,13 @@ const MaxGitHubArchiveBytes = 64 << 20
 const MaxExtractedBytes = 128 << 20
 
 type ImportCandidate struct {
-	Path           string            `json:"path"`
-	Name           string            `json:"name"`
-	Description    string            `json:"description"`
-	Files          map[string]string `json:"files"`
-	ContentVersion string            `json:"content_version"`
-	Contents       map[string][]byte `json:"-"`
+	Requires       *core.SkillRequirements `json:"requires,omitempty"`
+	Path           string                  `json:"path"`
+	Name           string                  `json:"name"`
+	Description    string                  `json:"description"`
+	Files          map[string]string       `json:"files"`
+	ContentVersion string                  `json:"content_version"`
+	Contents       map[string][]byte       `json:"-"`
 }
 type GitHubImportRequest struct {
 	Repository    string `json:"repository"`
@@ -241,7 +242,7 @@ func ParseImport(filename string, data []byte, github bool, subdir string) ([]Im
 			return nil, importError(e.Error())
 		}
 		p := packages[0]
-		result = append(result, ImportCandidate{Path: root, Name: p.Name, Description: p.Description, Files: p.Files, ContentVersion: p.Version, Contents: files})
+		result = append(result, ImportCandidate{Requires: p.Requires, Path: root, Name: p.Name, Description: p.Description, Files: p.Files, ContentVersion: p.Version, Contents: files})
 	}
 	return result, nil
 }

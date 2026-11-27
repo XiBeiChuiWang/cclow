@@ -3,8 +3,10 @@ package config
 import (
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"github.com/XiBeiChuiWang/cclow/internal/skills"
 	"github.com/XiBeiChuiWang/cclow/internal/tooldefinition"
 	"slices"
+	"strings"
 )
 
 func environmentProfile(t Tenant, id string) (*core.ExecutionConfig, error) {
@@ -50,6 +52,21 @@ func (c *Config) validateProcesses() error {
 				return fmt.Errorf("invalid or duplicate CLI binding ID")
 			}
 			cliIDs[cli.ID] = true
+			reqs := []core.CLIRequirement{}
+			for _, name := range cli.Provides {
+				reqs = append(reqs, core.CLIRequirement{Name: name})
+			}
+			if e := skills.ValidateCLIRequirements(reqs); e != nil {
+				return e
+			}
+			if len(cli.VersionArgs) > 8 {
+				return fmt.Errorf("too many CLI version arguments")
+			}
+			for _, arg := range cli.VersionArgs {
+				if len(arg) > 4096 || strings.ContainsRune(arg, 0) {
+					return fmt.Errorf("invalid CLI version argument")
+				}
+			}
 			if _, e := environmentProfile(t, cli.EnvironmentID); e != nil {
 				return e
 			}
@@ -83,7 +100,7 @@ func resolveCLICommands(t Tenant, a Agent) []core.CLICommand {
 	for _, id := range a.CLIBindingIDs {
 		for _, cli := range t.CLIBindings {
 			if cli.ID == id {
-				out = append(out, core.CLICommand{ID: cli.ID, Command: cli.Command})
+				out = append(out, core.CLICommand{ID: cli.ID, Command: cli.Command, VersionArgs: cli.VersionArgs})
 			}
 		}
 	}

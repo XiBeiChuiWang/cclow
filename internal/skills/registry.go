@@ -70,6 +70,9 @@ func (r *Registry) Snapshot(defaults, tenant []core.SkillSource) ([]core.SkillPa
 }
 func (r *Registry) snapshot(source core.SkillSource) (core.SkillPackage, error) {
 	var p core.SkillPackage
+	if e := ValidateCLIRequirements(source.CLIRequirements); e != nil {
+		return p, e
+	}
 	info, e := os.Lstat(source.Path)
 	if e != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return p, fmt.Errorf("Skill source must be a regular managed directory")
@@ -149,6 +152,12 @@ func (r *Registry) snapshot(source core.SkillSource) (core.SkillPackage, error) 
 	if !nameValid(p.Name) || p.Description == "" || len(p.Description) > 2048 {
 		return p, fmt.Errorf("Skill needs valid name and description up to 2048 bytes")
 	}
+	if data, ok := contents["cclow.yaml"]; ok {
+		p.Requires, e = ParseManifest(data)
+		if e != nil {
+			return p, e
+		}
+	}
 	p.Files = map[string]string{}
 	for path, data := range contents {
 		p.Files[path] = checksum(data)
@@ -170,7 +179,7 @@ func (r *Registry) snapshot(source core.SkillSource) (core.SkillPackage, error) 
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			return p, fmt.Errorf("invalid Skill snapshot directory")
 		}
-		return p, nil
+		return supplement(p, source.CLIRequirements), nil
 	}
 	temp, e := os.MkdirTemp(r.root, ".snapshot-")
 	if e != nil {
@@ -191,7 +200,7 @@ func (r *Registry) snapshot(source core.SkillSource) (core.SkillPackage, error) 
 			return p, e
 		}
 	}
-	return p, nil
+	return supplement(p, source.CLIRequirements), nil
 }
 func Index(packages []core.SkillPackage) string {
 	if len(packages) == 0 {

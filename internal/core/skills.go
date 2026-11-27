@@ -1,17 +1,27 @@
 package core
 
 // SkillSource is operator-managed input; a package is never executed while loading.
+type CLIRequirement struct {
+	Name    string `json:"name" yaml:"name"`
+	Version string `json:"version,omitempty" yaml:"version,omitempty"`
+}
+type SkillRequirements struct {
+	CLI []CLIRequirement `json:"cli,omitempty" yaml:"cli,omitempty"`
+}
+
 type SkillSource struct {
-	Path       string           `json:"path"`
-	Alias      string           `json:"alias,omitempty"`
-	Override   bool             `json:"override,omitempty"`
-	Provenance *SkillProvenance `json:"provenance,omitempty"`
+	CLIRequirements []CLIRequirement `json:"cli_requirements,omitempty"`
+	Path            string           `json:"path"`
+	Alias           string           `json:"alias,omitempty"`
+	Override        bool             `json:"override,omitempty"`
+	Provenance      *SkillProvenance `json:"provenance,omitempty"`
 }
 type SkillPackage struct {
-	Name        string            `json:"name"`
-	Description string            `json:"description"`
-	Version     string            `json:"version"`
-	Files       map[string]string `json:"files"`
+	Requires    *SkillRequirements `json:"requires,omitempty"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Version     string             `json:"version"`
+	Files       map[string]string  `json:"files"`
 }
 
 // SkillProvenance describes an immutable imported package without credentials.

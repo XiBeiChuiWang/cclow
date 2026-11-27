@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	"path/filepath"
 )
 
 type EnvironmentProfile struct {
@@ -11,6 +12,8 @@ type EnvironmentProfile struct {
 	core.ExecutionConfig
 }
 type CLIBinding struct {
+	Provides       []string             `json:"provides,omitempty"`
+	VersionArgs    []string             `json:"version_args,omitempty"`
 	Auth           *core.CLIAuthBinding `json:"auth,omitempty"`
 	InstallationID string               `json:"installation_id,omitempty"`
 	ID             string               `json:"id"`
@@ -34,6 +37,18 @@ func (c *Config) resolveExecution(t Tenant, a Agent) (*core.ExecutionConfig, err
 		}
 	} else {
 		x = t.Execution
+	}
+	if x != nil {
+		raw, _ := json.Marshal(x)
+		var cloned core.ExecutionConfig
+		json.Unmarshal(raw, &cloned)
+		x = &cloned
+		if core.ExecutionDriver(x) == "local" && x.CLIRoot == "" {
+			x.CLIRoot = c.Environment.CLIRoot
+			if x.CLIRoot == "" {
+				x.CLIRoot, _ = filepath.Abs(filepath.Join(c.Environment.DataRoot, "tools"))
+			}
+		}
 	}
 	if len(a.CLIBindingIDs) == 0 {
 		return x, nil

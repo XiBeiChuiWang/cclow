@@ -20,6 +20,13 @@ type ProcessRequest struct {
 	Input   json.RawMessage `json:"input"`
 }
 type CLICommand struct {
-	ID      string   `json:"id"`
-	Command []string `json:"command"`
+	Name            string   `json:"name,omitempty"`
+	VersionArgs     []string `json:"version_args,omitempty"`
+	Constraints     []string `json:"version_requirements,omitempty"`
+	RequiredBy      []string `json:"required_by,omitempty"`
+	DependencyError string   `json:"dependency_error,omitempty"`
+	Fingerprint     string   `json:"fingerprint,omitempty"`
+	SoftwareVersion string   `json:"software_version,omitempty"`
+	ID              string   `json:"id"`
+	Command         []string `json:"command"`
 }

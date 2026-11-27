@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -33,6 +34,9 @@ func reservedLocalEnv(name string) bool {
 	return name == "HOME" || name == "PATH" || strings.HasPrefix(name, "XDG_") || strings.HasPrefix(name, "CCLOW_")
 }
 func (c *Config) normalizeExecution(x *core.ExecutionConfig, limits core.RuntimeLimits) error {
+	if x.CLIRoot != "" && (!filepath.IsAbs(x.CLIRoot) || filepath.Clean(x.CLIRoot) == "/" || strings.ContainsRune(x.CLIRoot, 0)) {
+		return fmt.Errorf("CLI root must be an absolute software directory")
+	}
 	x.Driver = core.ExecutionDriver(x)
 	if !slices.Contains(c.Environment.EnabledDrivers, x.Driver) {
 		return fmt.Errorf("execution driver %q is not enabled by deployment", x.Driver)
