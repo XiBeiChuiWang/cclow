@@ -1,0 +1,1118 @@
+{
+  "model-profiles": {
+    "additionalProperties": false,
+    "properties": {
+      "api_key_env": {
+        "type": "string"
+      },
+      "context_window": {
+        "type": "integer"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "max_output_tokens": {
+        "type": "integer"
+      },
+      "model_id": {
+        "type": "string"
+      },
+      "parameters": {
+        "additionalProperties": {},
+        "type": "object"
+      },
+      "protocol": {
+        "type": "string"
+      },
+      "timeout_seconds": {
+        "type": "integer"
+      },
+      "credential_ref": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "enum": [
+              "platform",
+              "project"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "scope",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "disabled": {
+        "type": "boolean"
+      },
+      "description": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "endpoint",
+      "model_id"
+    ],
+    "type": "object",
+    "anyOf": [
+      {
+        "required": [
+          "credential_ref"
+        ]
+      },
+      {
+        "required": [
+          "api_key_env"
+        ]
+      }
+    ]
+  },
+  "secrets": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "purpose": {
+        "type": "string",
+        "enum": [
+          "model",
+          "cli",
+          "mcp",
+          "retrieval",
+          "channel",
+          "webhook"
+        ]
+      },
+      "value": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 65536,
+        "writeOnly": true
+      },
+      "description": {
+        "type": "string"
+      },
+      "disabled": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "purpose",
+      "value"
+    ],
+    "additionalProperties": false
+  },
+  "agents": {
+    "additionalProperties": false,
+    "properties": {
+      "cli_binding_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "context": {
+        "additionalProperties": false,
+        "properties": {
+          "keep_recent_tokens": {
+            "type": "integer"
+          },
+          "max_compactions": {
+            "type": "integer"
+          },
+          "max_summary_attempts": {
+            "type": "integer"
+          },
+          "safety_tokens": {
+            "type": "integer"
+          },
+          "summary_tokens": {
+            "type": "integer"
+          },
+          "trigger_ratio": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "knowledge_source_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
+      },
+      "max_attempts": {
+        "type": "integer"
+      },
+      "max_run_seconds": {
+        "type": "integer"
+      },
+      "max_steps": {
+        "type": "integer"
+      },
+      "mcp_server_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
+      },
+      "process_tool_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部项目来源，[] 为禁用，非空数组为指定来源。"
+      },
+      "skill_names": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部，[] 为禁用，列表为指定 Skill。"
+      },
+      "system_prompt": {
+        "type": "string"
+      },
+      "model_ref": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "enum": [
+              "platform",
+              "project"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "scope",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "summary_model_ref": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "enum": [
+              "platform",
+              "project"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "scope",
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "model_ref"
+    ],
+    "type": "object"
+  },
+  "environments": {
+    "additionalProperties": false,
+    "properties": {
+      "cli_env_refs": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "cli_mounts": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "cpu_millis": {
+        "type": "integer"
+      },
+      "gid": {
+        "type": "integer"
+      },
+      "id": {
+        "type": "string"
+      },
+      "image": {
+        "type": "string"
+      },
+      "memory_mib": {
+        "type": "integer"
+      },
+      "network": {
+        "type": "string"
+      },
+      "pids": {
+        "type": "integer"
+      },
+      "timeout_seconds": {
+        "type": "integer"
+      },
+      "uid": {
+        "type": "integer"
+      },
+      "driver": {
+        "type": "string",
+        "enum": [
+          "docker",
+          "local"
+        ],
+        "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+      },
+      "cli_root": {
+        "type": "string",
+        "description": "软件根目录的绝对路径。local 缺省继承部署设置或 data_root/tools；Docker 为镜像内路径。bin 内入口只允许指向根目录内部。"
+      }
+    },
+    "type": "object"
+  },
+  "cli-bindings": {
+    "additionalProperties": false,
+    "properties": {
+      "command": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "env_refs": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "mounts": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "installation_id": {
+        "type": "string",
+        "description": "管理安装任务生成的安装版本 ID；发布后绑定到该版本目录。"
+      },
+      "auth": {
+        "type": "object",
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "description": "授权提供方 ID，项目内唯一。",
+            "minLength": 1,
+            "maxLength": 96,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "project",
+              "user"
+            ]
+          },
+          "connection_id": {
+            "type": "string",
+            "description": "project 模式必须明确选择同项目同 Provider 账号；user 模式不得指定其他用户账号。"
+          }
+        },
+        "required": [
+          "provider_id",
+          "mode"
+        ],
+        "additionalProperties": false,
+        "description": "软件安装、授权账号和 Agent 绑定相互独立。user 在实际工具调用时按 Run 的可信 UserID 查找，绝不回退管理员或项目账号。",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "project"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "connection_id"
+              ],
+              "properties": {
+                "connection_id": {
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "const": "user"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "connection_id": {
+                  "maxLength": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "provides": {
+        "type": "array",
+        "maxItems": 32,
+        "items": {
+          "type": "string"
+        },
+        "description": "提供的 CLI 逻辑名；缺省使用 binding ID。"
+      },
+      "version_args": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "type": "string"
+        },
+        "description": "版本检查追加参数；缺省 --version，不携带账号。"
+      },
+      "version_constraint": {
+        "type": "string",
+        "maxLength": 128,
+        "description": "可选 SemVer 范围。选择公共软件时保存实际版本的精确约束。"
+      }
+    },
+    "required": [
+      "environment_id",
+      "command"
+    ],
+    "type": "object"
+  },
+  "skills": {
+    "additionalProperties": false,
+    "properties": {
+      "alias": {
+        "type": "string"
+      },
+      "override": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string",
+        "description": "Relative existing path inside data_root/tenant-resources/SHA256(tenant_id); symlinks and host paths are rejected."
+      },
+      "id": {
+        "type": "string"
+      },
+      "provenance": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upload",
+              "github"
+            ]
+          },
+          "repository": {
+            "type": "string",
+            "description": "规范化 GitHub 仓库 HTTPS URL。"
+          },
+          "ref": {
+            "type": "string",
+            "description": "调用者请求的 branch/tag/commit；省略表示默认 HEAD。"
+          },
+          "commit": {
+            "type": "string",
+            "description": "下载前解析出的实际 commit SHA。",
+            "pattern": "^[a-f0-9]{40}$"
+          },
+          "path": {
+            "type": "string",
+            "description": "所选包在仓库中的相对路径；根包为 .。"
+          },
+          "content_version": {
+            "type": "string",
+            "description": "原始包的 SHA-256 内容版本，与资源 alias 独立。",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "import_job_id": {
+            "type": "string",
+            "description": "创建暂存包的管理任务 ID。"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "description": "导入来源元数据；无 Token、凭证引用或服务器暂存路径。用于历史包完整性校验。"
+      },
+      "cli_requirements": {
+        "type": "array",
+        "maxItems": 32,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$"
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "可选 SemVer 范围，例如 ^1.2.0 或 >=1.0.0 <2.0.0。"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "platform_ref": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,96}$"
+          },
+          "revision_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,96}$"
+          }
+        },
+        "required": [
+          "id",
+          "revision_id"
+        ]
+      }
+    },
+    "type": "object",
+    "oneOf": [
+      {
+        "required": [
+          "path"
+        ]
+      },
+      {
+        "required": [
+          "platform_ref"
+        ]
+      }
+    ],
+    "description": "提供项目托管路径，或仅使用 platform_ref 引用固定的公共版本。"
+  },
+  "mcp-servers": {
+    "additionalProperties": false,
+    "properties": {
+      "allowed_tools": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "省略/null 为全部，[] 为禁用，列表为允许工具。"
+      },
+      "bearer_token_env": {
+        "type": "string"
+      },
+      "command": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "execution": {
+        "additionalProperties": false,
+        "properties": {
+          "cli_env_refs": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "cli_mounts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "cpu_millis": {
+            "type": "integer"
+          },
+          "gid": {
+            "type": "integer"
+          },
+          "image": {
+            "type": "string"
+          },
+          "memory_mib": {
+            "type": "integer"
+          },
+          "network": {
+            "type": "string"
+          },
+          "pids": {
+            "type": "integer"
+          },
+          "timeout_seconds": {
+            "type": "integer"
+          },
+          "uid": {
+            "type": "integer"
+          },
+          "driver": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "local"
+            ],
+            "description": "Execution mode; omitted means docker. local requires explicit deployment opt-in and provides no OS tenant isolation."
+          }
+        },
+        "type": "object"
+      },
+      "id": {
+        "type": "string"
+      },
+      "prompt_names": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "resource_uris": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "timeout_seconds": {
+        "type": "integer"
+      },
+      "transport": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "transport",
+      "allowed_tools"
+    ],
+    "type": "object"
+  },
+  "knowledge-sources": {
+    "additionalProperties": false,
+    "properties": {
+      "api_key_env": {
+        "type": "string"
+      },
+      "endpoint": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "source_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "timeout_seconds": {
+        "type": "integer"
+      },
+      "top_k": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "endpoint",
+      "source_ids"
+    ],
+    "type": "object"
+  },
+  "process-tools": {
+    "additionalProperties": false,
+    "properties": {
+      "command": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "description": {
+        "type": "string"
+      },
+      "environment_id": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "input_schema": {},
+      "name": {
+        "type": "string"
+      },
+      "output_schema": {}
+    },
+    "required": [
+      "name",
+      "description",
+      "input_schema",
+      "command",
+      "environment_id"
+    ],
+    "type": "object",
+    "description": "Pinned container argv with object JSON stdin and one JSON stdout value (max 64 KiB), local schema references only. Execution/secret policy comes from same-tenant environment_id."
+  },
+  "channel-bindings": {
+    "additionalProperties": false,
+    "properties": {
+      "agent_id": {
+        "type": "string"
+      },
+      "allowed_agent_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "allowed_output_ids": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "default_output_id": {
+        "type": "string"
+      },
+      "disabled": {
+        "type": "boolean"
+      },
+      "feishu": {
+        "additionalProperties": false,
+        "properties": {
+          "api_base": {
+            "type": "string"
+          },
+          "app_id": {
+            "type": "string",
+            "description": "飞书自建应用 AppID；同一 App 只能有一个长连接消息接收 Binding。"
+          },
+          "app_secret_env": {
+            "type": "string",
+            "description": "本项目 channel-purpose 秘密引用（例如 secret:feishu_app_secret）或受信任部署环境引用；不是应用 Secret 明文。"
+          },
+          "bot_open_id": {
+            "type": "string"
+          },
+          "default_chat_id": {
+            "type": "string"
+          },
+          "encrypt_key_env": {
+            "type": "string",
+            "description": "可选 webhook Encrypt Key 引用，项目秘密 purpose=channel；不是密钥明文。"
+          },
+          "group_policy": {
+            "type": "string",
+            "description": "mention 默认仅群 @ 机器人时响应；all 接收全部符合条件消息。",
+            "enum": [
+              "mention",
+              "all",
+              ""
+            ],
+            "default": "mention"
+          },
+          "tenant_key": {
+            "type": "string"
+          },
+          "verification_token_env": {
+            "type": "string",
+            "description": "HTTP webhook 必填的 Verification Token 引用；websocket 不要求。项目秘密 purpose=channel。"
+          },
+          "mode": {
+            "type": "string",
+            "description": "websocket 为官方 SDK 长连接接收事件，无公网消息回调要求；省略/空保留 legacy webhook。两种模式共用私聊/群聊/话题及回复逻辑。",
+            "enum": [
+              "websocket",
+              "webhook",
+              ""
+            ],
+            "default": "webhook"
+          }
+        },
+        "required": [
+          "app_id",
+          "app_secret_env"
+        ],
+        "type": "object",
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "mode"
+              ],
+              "properties": {
+                "mode": {
+                  "const": "websocket"
+                }
+              }
+            },
+            "then": {},
+            "else": {
+              "required": [
+                "verification_token_env"
+              ]
+            }
+          }
+        ]
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "webhook": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "kind",
+      "agent_id"
+    ],
+    "type": "object"
+  },
+  "webhook-endpoints": {
+    "additionalProperties": false,
+    "properties": {
+      "disabled": {
+        "type": "boolean"
+      },
+      "id": {
+        "type": "string"
+      },
+      "max_attempts": {
+        "type": "integer"
+      },
+      "signing_key_env": {
+        "type": "string"
+      },
+      "signing_key_id": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "url",
+      "signing_key_id",
+      "signing_key_env"
+    ],
+    "type": "object"
+  },
+  "tenant": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "default_model_profile_id": {
+        "type": "string"
+      },
+      "default_max_steps": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "default_max_attempts": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10
+      },
+      "default_max_run_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "default_context": {
+        "additionalProperties": false,
+        "properties": {
+          "keep_recent_tokens": {
+            "type": "integer"
+          },
+          "max_compactions": {
+            "type": "integer"
+          },
+          "max_summary_attempts": {
+            "type": "integer"
+          },
+          "safety_tokens": {
+            "type": "integer"
+          },
+          "summary_tokens": {
+            "type": "integer"
+          },
+          "trigger_ratio": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "limits": {
+        "additionalProperties": false,
+        "properties": {
+          "max_active_checks": {
+            "type": "integer"
+          },
+          "max_active_runs": {
+            "type": "integer"
+          },
+          "max_check_jobs": {
+            "type": "integer"
+          },
+          "max_environment_cpu_millis": {
+            "type": "integer"
+          },
+          "max_environment_memory_mib": {
+            "type": "integer"
+          },
+          "max_environment_pids": {
+            "type": "integer"
+          },
+          "max_environment_seconds": {
+            "type": "integer"
+          },
+          "max_queued_runs": {
+            "type": "integer"
+          },
+          "max_ready_files": {
+            "type": "integer"
+          },
+          "max_schedules": {
+            "type": "integer"
+          },
+          "min_interval_seconds": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "additionalProperties": false
+  },
+  "schedules": {
+    "additionalProperties": false,
+    "properties": {
+      "agent_id": {
+        "type": "string"
+      },
+      "binding_id": {
+        "type": "string"
+      },
+      "conversation_policy": {
+        "additionalProperties": false,
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "independent",
+              "existing"
+            ],
+            "default": "independent"
+          }
+        },
+        "type": "object"
+      },
+      "delivery_endpoint_id": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean",
+        "default": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "input_template": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "file_id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "type": "object"
+      },
+      "metadata": {
+        "additionalProperties": {},
+        "type": "object"
+      },
+      "misfire_policy": {
+        "type": "string",
+        "enum": [
+          "coalesce",
+          "skip"
+        ],
+        "default": "coalesce"
+      },
+      "name": {
+        "type": "string"
+      },
+      "overlap_policy": {
+        "type": "string",
+        "enum": [
+          "skip"
+        ],
+        "default": "skip"
+      },
+      "timezone": {
+        "type": "string",
+        "default": "Asia/Shanghai"
+      },
+      "trigger": {
+        "additionalProperties": false,
+        "properties": {
+          "expression": {
+            "type": "string"
+          },
+          "interval_seconds": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "cron",
+              "interval"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object",
+        "oneOf": [
+          {
+            "properties": {
+              "type": {
+                "const": "cron"
+              }
+            },
+            "required": [
+              "expression"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "interval"
+              }
+            },
+            "required": [
+              "interval_seconds"
+            ]
+          }
+        ]
+      }
+    },
+    "required": [
+      "trigger",
+      "binding_id",
+      "input_template"
+    ],
+    "type": "object"
+  }
+}

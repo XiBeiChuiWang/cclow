@@ -1,0 +1,18 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "cclow admin API",
+    "version": "0.8.0-dev",
+    "description": "管理员协议：配置、CLI 安装/授权、Skill 导入与恢复、飞书连接诊断、运行观测和独立调试；只接受统一管理员。"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8080"
+    }
+  ],
+  "security": [
+    {
+      "adminKey": []
+    }
+  ]
+}

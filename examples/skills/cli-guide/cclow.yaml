@@ -1,0 +1,5 @@
+schema_version: 1
+requires:
+  cli:
+    - name: example-cli
+      version: ">=1.0.0 <2.0.0"

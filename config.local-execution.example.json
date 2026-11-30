@@ -1,0 +1,69 @@
+{
+  "listen": "127.0.0.1:8080",
+  "database": {
+    "dsn_env": "CCLOW_MYSQL_DSN"
+  },
+  "max_active": 20,
+  "poll_millis": 200,
+  "tenants": [
+    {
+      "id": "docs",
+      "models": [
+        {
+          "id": "deepseek",
+          "protocol": "openai_chat",
+          "endpoint": "https://api.deepseek.com",
+          "api_key_env": "DEEPSEEK_API_KEY",
+          "model_id": "deepseek-chat",
+          "context_window": 64000,
+          "max_output_tokens": 4096,
+          "timeout_seconds": 120
+        }
+      ],
+      "agents": [
+        {
+          "id": "assistant",
+          "system_prompt": "你是文档助手。请清楚地回答问题。",
+          "max_steps": 24,
+          "max_attempts": 3,
+          "max_run_seconds": 600,
+          "environment_id": "host",
+          "model_ref": {
+            "scope": "project",
+            "id": "deepseek"
+          }
+        }
+      ],
+      "bindings": [
+        {
+          "id": "web",
+          "kind": "api",
+          "agent_id": "assistant"
+        }
+      ],
+      "environments": [
+        {
+          "id": "host",
+          "driver": "local",
+          "timeout_seconds": 120
+        }
+      ]
+    }
+  ],
+  "access_keys": [
+    {
+      "tenant_id": "docs",
+      "subject_id": "docs-web",
+      "key_env": "CCLOW_APP_KEY",
+      "purpose": "app_runtime"
+    }
+  ],
+  "master_key_env": "CCLOW_MASTER_KEY",
+  "environment": {
+    "data_root": "./data",
+    "enabled_drivers": [
+      "local"
+    ]
+  },
+  "admin_key_env": "CCLOW_ADMIN_KEY"
+}
