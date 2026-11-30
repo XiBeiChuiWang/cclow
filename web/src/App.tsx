@@ -13,12 +13,14 @@ import {
   Layers3,
   LogOut,
   Menu,
+  MessagesSquare,
   Network,
   Settings2,
   SlidersHorizontal,
   X,
 } from "lucide-react";
 import { Api, errorText, type Session } from "./api";
+import { AdminAssistant } from "./admin-assistant/AdminAssistant";
 import { Logo, Loading, Notice } from "./components";
 import { PublicResources } from "./PublicResources";
 import { Platform, ProjectSettings } from "./Platform";
@@ -227,7 +229,8 @@ function Console({
           <a
             href="#/projects"
             className={
-              !projectId && root !== "models" && root !== "public-resources"
+              !projectId &&
+              !["models", "public-resources", "assistant"].includes(root)
                 ? "active"
                 : ""
             }
@@ -245,6 +248,13 @@ function Console({
           >
             <Code2 size={18} />
             公共能力
+          </a>
+          <a
+            href="#/assistant"
+            className={root === "assistant" ? "active" : ""}
+          >
+            <MessagesSquare size={18} />
+            配置助手
           </a>
         </nav>
         {projectId && (
@@ -331,7 +341,9 @@ function Console({
                   ? "公共模型"
                   : root === "public-resources"
                     ? "公共能力"
-                    : "所有项目"}
+                    : root === "assistant"
+                      ? "配置助手"
+                      : "所有项目"}
             </strong>
           </div>
           <span className="service-label">
@@ -350,6 +362,8 @@ function Console({
               />
             ) : root === "public-resources" ? (
               <PublicResources api={globalApi} />
+            ) : root === "assistant" ? (
+              <AdminAssistant api={globalApi} />
             ) : (
               <Platform api={globalApi} projects={projects} drivers={drivers} />
             )

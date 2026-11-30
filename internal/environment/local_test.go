@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,35 @@ func TestLocalFilesGeneratedScriptAndImmutableArtifact(t *testing.T) {
 	r, _ = localCall(t, env, cfg, "write_file", map[string]string{"path": "report.py", "content": "bad", "expected_sha256": strings.Repeat("0", 64)})
 	if r.ExitCode == 0 {
 		t.Fatal("stale write accepted")
+	}
+}
+
+func TestLocalDebugShowsWorkspaceChangesAndRedactsPaths(t *testing.T) {
+	env, cfg, _, _ := localFixture(t)
+	for _, path := range []string{"edited.txt", "deleted.txt"} {
+		result, _ := localCall(t, env, cfg, "write_file", map[string]string{"path": path, "content": "original"})
+		if result.ExitCode != 0 || result.WorkspaceChanges != nil {
+			t.Fatalf("normal execution should not have debug changes: %+v", result)
+		}
+	}
+	cfg.Execution.CLIEnv = map[string]string{"TOKEN": "secret:cli"}
+	v := invocation(core.NewID("inv"), "shell", `{"command":"printf changed > edited.txt; rm deleted.txt; touch \"$TOKEN.txt\"; printf '%s' \"$TOKEN\""}`)
+	v.DebugTrace = core.NewToolTrace(v, cfg)
+	if err := env.Prepare(t.Context(), v, cfg); err != nil {
+		t.Fatal(err)
+	}
+	expected := []core.WorkspaceChange{
+		{Path: "deleted.txt", Change: "deleted"},
+		{Path: "[REDACTED].txt", Change: "created"},
+		{Path: "edited.txt", Change: "modified"},
+	}
+	for _, authorized := range []bool{false, true} {
+		v.StartAuthorized = authorized
+		result, err := env.Execute(t.Context(), v, cfg)
+		if err != nil || result.ExitCode != 0 || result.Stdout != "[REDACTED]" ||
+			result.WorkspaceChanges == nil || result.WorkspaceChanges.Limited || !slices.Equal(result.WorkspaceChanges.Files, expected) {
+			t.Fatalf("unexpected debug result, authorized=%v: %+v changes=%+v err=%v", authorized, result, result.WorkspaceChanges, err)
+		}
 	}
 }
 func TestLocalDoesNotReplayCompletedOrUnknownCalls(t *testing.T) {

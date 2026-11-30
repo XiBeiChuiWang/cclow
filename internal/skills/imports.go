@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,6 +33,10 @@ type ImportCandidate struct {
 	ContentVersion string                  `json:"content_version"`
 	Contents       map[string][]byte       `json:"-"`
 }
+type ImportIssue struct {
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
 type GitHubImportRequest struct {
 	Repository    string `json:"repository"`
 	Ref           string `json:"ref,omitempty"`
@@ -39,9 +44,11 @@ type GitHubImportRequest struct {
 	CredentialRef string `json:"credential_ref,omitempty"`
 }
 
-// Transport allows protocol fixture injection. All request and redirect URLs are
-// still checked against the official HTTPS GitHub hosts.
-type GitHubImporter struct{ Transport http.RoundTripper }
+type GitHubImporter struct {
+	// URLs are checked against official HTTPS hosts even with a custom transport.
+	Transport http.RoundTripper
+	OnInvalid func(ImportIssue)
+}
 
 func importError(message string) error { return core.Invalid("INVALID_SKILL_IMPORT", message) }
 func safeImportPath(p string) bool {
@@ -79,6 +86,10 @@ func unsafeZIPExtra(extra []byte) bool {
 	return false
 }
 func ParseImport(filename string, data []byte, github bool, subdir string) ([]ImportCandidate, error) {
+	return parseImport(filename, data, github, subdir, nil)
+}
+
+func parseImport(filename string, data []byte, github bool, subdir string, onInvalid func(ImportIssue)) ([]ImportCandidate, error) {
 	limit := MaxUploadBytes
 	if github {
 		limit = MaxGitHubArchiveBytes
@@ -177,7 +188,7 @@ func ParseImport(filename string, data []byte, github bool, subdir string) ([]Im
 		}
 		contents = clean
 	}
-	roots := []string{}
+	var roots []string
 	for name := range contents {
 		if path.Base(name) == "SKILL.md" {
 			roots = append(roots, path.Dir(name))
@@ -201,50 +212,79 @@ func ParseImport(filename string, data []byte, github bool, subdir string) ([]Im
 		return nil, e
 	}
 	result := make([]ImportCandidate, 0, len(roots))
+	var firstInvalid error
 	for i, root := range roots {
-		files := map[string][]byte{}
-		total := 0
-		for name, b := range contents {
-			relative := name
-			if root != "." {
-				if !strings.HasPrefix(name, root+"/") {
-					continue
-				}
-				relative = strings.TrimPrefix(name, root+"/")
-			}
-			if len(b) > MaxFileBytes {
-				return nil, importError("Skill resource exceeds 1 MiB")
-			}
-			total += len(b)
-			if total > MaxPackageBytes {
-				return nil, importError("Skill package exceeds 8 MiB")
-			}
-			files[relative] = b
+		candidate, err := prepareImportCandidate(reg, filepath.Join(temporary, fmt.Sprintf("candidate-%d", i)), root, contents)
+		if err == nil {
+			result = append(result, candidate)
+			continue
 		}
-		if len(files) > MaxPackageFiles {
-			return nil, importError("Skill package exceeds 256 files")
+		var invalid invalidSkillPackage
+		if !errors.As(err, &invalid) {
+			return nil, err
 		}
-		dir := filepath.Join(temporary, fmt.Sprintf("candidate-%d", i))
-		if e = os.MkdirAll(dir, 0700); e != nil {
-			return nil, e
+		file := path.Join(subdir, root, "SKILL.md")
+		message := err.Error()
+		message = strings.ToValidUTF8(message[:min(len(message), 512)], "")
+		problem := importError(fmt.Sprintf("%q: %s", file, message))
+		if !github {
+			return nil, problem
 		}
-		for name, b := range files {
-			target := filepath.Join(dir, filepath.FromSlash(name))
-			if e = os.MkdirAll(filepath.Dir(target), 0700); e != nil {
-				return nil, e
-			}
-			if e = os.WriteFile(target, b, 0600); e != nil {
-				return nil, e
-			}
+		if firstInvalid == nil {
+			firstInvalid = problem
 		}
-		packages, e := reg.Snapshot(nil, []core.SkillSource{{Path: dir}})
-		if e != nil {
-			return nil, importError(e.Error())
+		if onInvalid != nil {
+			onInvalid(ImportIssue{Path: file, Message: message})
 		}
-		p := packages[0]
-		result = append(result, ImportCandidate{Requires: p.Requires, Path: root, Name: p.Name, Description: p.Description, Files: p.Files, ContentVersion: p.Version, Contents: files})
+	}
+	if len(result) == 0 {
+		return nil, firstInvalid
 	}
 	return result, nil
+}
+
+func prepareImportCandidate(reg *Registry, dir, root string, contents map[string][]byte) (ImportCandidate, error) {
+	var candidate ImportCandidate
+	files := map[string][]byte{}
+	total := 0
+	for name, b := range contents {
+		relative := name
+		if root != "." {
+			var included bool
+			relative, included = strings.CutPrefix(name, root+"/")
+			if !included {
+				continue
+			}
+		}
+		if len(b) > MaxFileBytes {
+			return candidate, invalidSkillPackage("Skill resource exceeds 1 MiB")
+		}
+		total += len(b)
+		if total > MaxPackageBytes {
+			return candidate, invalidSkillPackage("Skill package exceeds 8 MiB")
+		}
+		files[relative] = b
+	}
+	if len(files) > MaxPackageFiles {
+		return candidate, invalidSkillPackage("Skill package exceeds 256 files")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return candidate, err
+	}
+	for name, b := range files {
+		target := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+			return candidate, err
+		}
+		if err := os.WriteFile(target, b, 0600); err != nil {
+			return candidate, err
+		}
+	}
+	p, err := reg.snapshot(core.SkillSource{Path: dir})
+	if err != nil {
+		return candidate, err
+	}
+	return ImportCandidate{Requires: p.Requires, Path: root, Name: p.Name, Description: p.Description, Files: p.Files, ContentVersion: p.Version, Contents: files}, nil
 }
 func githubRepository(repository string) (string, error) {
 	if strings.HasPrefix(repository, "https://") {
@@ -354,6 +394,6 @@ func (g GitHubImporter) Import(ctx context.Context, in GitHubImportRequest, toke
 	if e != nil {
 		return nil, source, e
 	}
-	packages, e := ParseImport("github.zip", archive, true, in.Path)
+	packages, e := parseImport("github.zip", archive, true, in.Path, g.OnInvalid)
 	return packages, source, e
 }

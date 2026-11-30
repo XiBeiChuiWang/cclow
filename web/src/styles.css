@@ -2846,6 +2846,39 @@ a {
   border-radius: 4px;
   padding: 1px 5px;
 }
+.debug-run-trace {
+  margin: -9px 0 14px;
+  display: block;
+  border: 1px solid #e3e1f1;
+  border-radius: 7px;
+  background: #fbfaff;
+  padding: 6px 10px;
+  scroll-margin: 10px;
+  cursor: pointer;
+  color: #514775;
+  font-size: 11px;
+  font-weight: 550;
+}
+.debug-run-trace::before {
+  content: "▸";
+  margin-right: 6px;
+}
+.debug-run-trace[aria-expanded="true"]::before {
+  content: "▾";
+}
+.debug-turn > .trace-item {
+  margin-bottom: 14px;
+  border-left: 3px solid #ddd7f1;
+}
+.reasoning-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: #504d63;
+}
+.inspector-trace-link {
+  margin: 10px 18px 0;
+}
 .run-status-line {
   display: flex;
   justify-content: space-between;
@@ -2907,6 +2940,57 @@ a {
   background: #f9fafe;
   padding: 11px;
   border-radius: 6px;
+}
+.tool-activity summary,
+.tool-activity summary span {
+  font-size: 11px;
+  color: #4b4760;
+}
+.tool-activity summary strong {
+  overflow-wrap: anywhere;
+}
+.tool-activity summary span {
+  flex: none;
+}
+.tool-activity[data-status="执行中"] {
+  border-color: #cdc5f7;
+}
+.tool-activity[data-status="执行中"] summary span {
+  color: #5144a7;
+}
+.tool-activity-body {
+  margin-top: 7px;
+  font-size: 11px;
+}
+.tool-activity-body h5 {
+  margin: 10px 0 4px;
+  font-size: inherit;
+}
+.tool-activity-body p {
+  margin: 4px 0 0;
+}
+.tool-activity-body pre {
+  margin: 5px 0;
+  max-height: 185px;
+  font-size: 11px;
+  color: #504d63;
+}
+.tool-activity-body ul {
+  padding: 0;
+  margin: 4px 0;
+  list-style: none;
+}
+.tool-activity-body li {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+}
+.tool-activity-body li span {
+  flex: none;
+  color: #676077;
+}
+.tool-activity-body code {
+  overflow-wrap: anywhere;
 }
 .artifact-download {
   display: flex;

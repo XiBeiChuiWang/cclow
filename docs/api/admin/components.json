@@ -2633,6 +2633,10 @@
         "message_count": {
           "type": "integer"
         },
+        "message_id": {
+          "type": "string",
+          "description": "该模型调用关联的消息 ID，可用于将推理摘要与已保存的助手消息关联。"
+        },
         "model_id": {
           "type": "string"
         },
@@ -2687,6 +2691,15 @@
         "reasoning_summary": {
           "type": "string",
           "description": "调试任务中可展示的提供方推理摘要，最多 32 KiB。"
+        },
+        "reasoning_summary_status": {
+          "type": "string",
+          "enum": [
+            "requested",
+            "disabled",
+            "unsupported"
+          ],
+          "description": "调试模型调用的摘要请求状态。requested 表示已配置请求摘要，实际返回内容见 reasoning_summary。"
         },
         "reasoning_tokens": {
           "type": "integer",
@@ -2876,6 +2889,69 @@
         },
         "tool_name": {
           "type": "string"
+        },
+        "trace": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "管理员调试任务的执行详情。命令预览最多 2048 字节，标准输出和错误输出各最多 4096 字节。",
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "skill_name": {
+              "type": "string"
+            },
+            "stdout": {
+              "type": "string"
+            },
+            "stderr": {
+              "type": "string"
+            },
+            "output_limited": {
+              "type": "boolean"
+            },
+            "workspace_changes": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "工作区文件工具的结果，或命令前后从文件元数据检测到的变化，最多 100 项。",
+              "properties": {
+                "limited": {
+                  "type": "boolean"
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": {
+                        "type": "string"
+                      },
+                      "change": {
+                        "type": "string",
+                        "enum": [
+                          "created",
+                          "modified",
+                          "deleted",
+                          "written"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "change"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "files"
+              ]
+            }
+          }
         },
         "skill_name": {
           "type": "string",
@@ -5627,6 +5703,28 @@
           },
           "maxItems": 128
         },
+        "skipped": {
+          "type": "array",
+          "description": "GitHub 扫描中未通过单包校验的文件。有效候选仍可发布。",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "仓库相对 SKILL.md 路径。"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "message"
+            ]
+          }
+        },
         "source": {
           "$ref": "#/components/schemas/SkillProvenance"
         }
@@ -5659,7 +5757,7 @@
         },
         "path": {
           "type": "string",
-          "description": "可选仓库子目录；相对路径，不能含空段、.、..、反斜线或绝对路径。",
+          "description": "可选仓库相对子目录。递归查找 SKILL.md，留空时扫描整个仓库。路径不能含空段、.、..、反斜线或绝对路径。",
           "examples": [
             "skills"
           ]
@@ -5668,6 +5766,37 @@
           "type": "string",
           "description": "仅私有仓库需要：本项目密钥库 cli-purpose 引用 secret:<id>。不能填写原始 Token、平台密钥或环境变量。",
           "pattern": "^secret:[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": [
+        "repository"
+      ],
+      "additionalProperties": false
+    },
+    "PublicSkillImportRequest": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "description": "公开 GitHub 仓库的 owner/repo 或 https://github.com/owner/repo。",
+          "examples": [
+            "acme/agent-skills"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "description": "branch、tag 或 commit；支持带斜线的 ref。下载前固定为实际 commit。",
+          "maxLength": 1024,
+          "examples": [
+            "feature/updated-skill"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "description": "可选仓库相对子目录。递归查找 SKILL.md，留空时扫描整个仓库。路径不能含空段、.、..、反斜线或绝对路径。",
+          "examples": [
+            "skills"
+          ]
         }
       },
       "required": [
@@ -5887,7 +6016,8 @@
           "type": "string"
         },
         "tenant_id": {
-          "type": "string"
+          "type": "string",
+          "description": "关联项目 ID。平台任务使用空字符串。"
         },
         "conversation_id": {
           "type": "string"
@@ -6331,6 +6461,9 @@
             "$ref": "#/components/schemas/CLIRequirement"
           }
         },
+        "provenance": {
+          "$ref": "#/components/schemas/SkillProvenance"
+        },
         "retired": {
           "type": "boolean"
         },
@@ -6364,6 +6497,184 @@
         "id",
         "revision_id"
       ]
+    },
+    "PlatformSkillGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S"
+        },
+        "skills": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true,
+          "description": "按组内顺序排列的固定公共 Skill 修订。每个 Skill ID 只能出现一次。",
+          "items": {
+            "$ref": "#/components/schemas/PlatformSkillRef"
+          }
+        },
+        "scope": {
+          "const": "platform"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "revision_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "retired": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "skills",
+        "scope",
+        "version",
+        "revision_id",
+        "retired",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "PlatformSkillGroupWrite": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S"
+        },
+        "skills": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true,
+          "description": "按组内顺序排列的固定公共 Skill 修订。每个 Skill ID 只能出现一次。",
+          "items": {
+            "$ref": "#/components/schemas/PlatformSkillRef"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "skills"
+      ]
+    },
+    "PlatformSkillGroupPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,96}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S"
+        },
+        "skills": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true,
+          "description": "按组内顺序排列的固定公共 Skill 修订。每个 Skill ID 只能出现一次。",
+          "items": {
+            "$ref": "#/components/schemas/PlatformSkillRef"
+          }
+        }
+      }
+    },
+    "AdminAssistantTurn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_id",
+        "messages"
+      ],
+      "properties": {
+        "model_id": {
+          "type": "string",
+          "description": "已启用的公共模型资源 ID。"
+        },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 40,
+          "description": "当前会话的可见文本，最后一条必须是 user。每条最多 12 KiB UTF-8，总计最多 48 KiB。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "content"
+            ],
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "user",
+                  "assistant"
+                ]
+              },
+              "content": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "SharedCLIInstallation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "lark-cli"
+          ],
+          "description": "公共安装目录中可托管的 CLI。"
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "可选精确 SemVer。省略时优先复用公共目录当前版本，缺失时安装稳定版。"
+        }
+      }
     }
   }
 }

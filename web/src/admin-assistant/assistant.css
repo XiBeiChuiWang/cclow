@@ -1,0 +1,94 @@
+.debug-chat.assistant-chat {
+  height: min(760px, calc(100dvh - 235px));
+  min-height: 440px;
+}
+
+.debug-chat > .assistant-toolbar {
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+}
+
+.assistant-toolbar .field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+}
+
+.assistant-toolbar .field-label {
+  white-space: nowrap;
+}
+
+.assistant-toolbar select {
+  max-width: 320px;
+  text-overflow: ellipsis;
+}
+
+.assistant-transcript .debug-message .markdown {
+  font-size: 14px;
+}
+
+.assistant-transcript > .empty {
+  padding: 38px 10px;
+}
+
+.assistant-activity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: #555b71;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.assistant-activity > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.assistant-activity-state {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #f1effc;
+  color: #574a90;
+  white-space: nowrap;
+}
+
+.assistant-activity-state[data-state="succeeded"] {
+  background: #edf7f2;
+  color: #226048;
+}
+
+.assistant-activity-state[data-state="failed"],
+.assistant-activity-state[data-state="interrupted"] {
+  background: #fcf1ed;
+  color: #933a2e;
+}
+
+.assistant-auth-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.assistant-composer .composer-actions {
+  justify-content: flex-end;
+}
+
+.assistant-composer textarea {
+  font-size: 14px;
+}

@@ -89,7 +89,7 @@ func (s *Store) ModelAttemptViews(ctx context.Context, tenant, run string, o cor
 	if n < 1 || n > 100 {
 		n = 20
 	}
-	rows, e := s.db.QueryContext(ctx, "SELECT id,attempt_number,status,started_at,finished_at,request_json,response_json,error_json FROM model_attempts WHERE tenant_id=? AND run_id=? ORDER BY attempt_number LIMIT ? OFFSET ?", tenant, run, n+1, c.Offset)
+	rows, e := s.db.QueryContext(ctx, "SELECT id,message_id,attempt_number,status,started_at,finished_at,request_json,response_json,error_json FROM model_attempts WHERE tenant_id=? AND run_id=? ORDER BY attempt_number LIMIT ? OFFSET ?", tenant, run, n+1, c.Offset)
 	if e != nil {
 		return out, e
 	}
@@ -97,7 +97,7 @@ func (s *Store) ModelAttemptViews(ctx context.Context, tenant, run string, o cor
 		v := core.ModelAttemptView{RunID: run, SecretVersionIDs: []string{}}
 		var request, response, problem []byte
 		var finish sql.NullTime
-		if e = rows.Scan(&v.ID, &v.Number, &v.Status, &v.StartedAt, &finish, &request, &response, &problem); e != nil {
+		if e = rows.Scan(&v.ID, &v.MessageID, &v.Number, &v.Status, &v.StartedAt, &finish, &request, &response, &problem); e != nil {
 			rows.Close()
 			return out, e
 		}
@@ -112,12 +112,27 @@ func (s *Store) ModelAttemptViews(ctx context.Context, tenant, run string, o cor
 		v.ContextBoundary = q.ContextBoundary
 		if q.Config.Protocol == "openai_responses" {
 			var reasoning struct {
-				Effort string `json:"effort"`
+				Effort          string `json:"effort"`
+				Summary         string `json:"summary"`
+				GenerateSummary string `json:"generate_summary"`
 			}
 			_ = json.Unmarshal(q.Config.Parameters["reasoning"], &reasoning)
 			v.ReasoningEffort = reasoning.Effort
+			if q.Debug {
+				mode := reasoning.Summary
+				if mode == "" {
+					mode = reasoning.GenerateSummary
+				}
+				v.ReasoningSummaryStatus = "disabled"
+				if mode != "" && mode != "none" {
+					v.ReasoningSummaryStatus = "requested"
+				}
+			}
 		} else {
 			_ = json.Unmarshal(q.Config.Parameters["reasoning_effort"], &v.ReasoningEffort)
+			if q.Debug {
+				v.ReasoningSummaryStatus = "unsupported"
+			}
 		}
 		v.ModelProfileID = q.Config.ID
 		v.ModelID = q.Config.ModelID

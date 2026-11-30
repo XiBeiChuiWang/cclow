@@ -62,6 +62,29 @@ func TestImportStandaloneAndMultipleCandidates(t *testing.T) {
 		t.Fatal(p, e)
 	}
 }
+
+func TestGitHubImportFindsNestedSkillsDespiteInvalidCandidates(t *testing.T) {
+	archive := importZIP(t,
+		zipEntry{"repo-abc/skills/lark-doc/SKILL.md", []byte(skillMD), 0600},
+		zipEntry{"repo-abc/skills/lark-doc/references/guide.md", []byte("guide"), 0600},
+		zipEntry{"repo-abc/isolated/nested/good-skill/SKILL.md", []byte(skillMD), 0600},
+		zipEntry{"repo-abc/tests/bad-skill/SKILL.md", []byte("Missing frontmatter"), 0600},
+	)
+	p, e := skills.ParseImport("github.zip", archive, true, "")
+	if e != nil || len(p) != 2 || p[0].Path != "isolated/nested/good-skill" ||
+		p[1].Path != "skills/lark-doc" || len(p[1].Files) != 2 {
+		t.Fatalf("expected both valid packages at their repository-relative paths, got %v: %v", p, e)
+	}
+	p, e = skills.ParseImport("github.zip", archive, true, "isolated/nested/good-skill")
+	if e != nil || len(p) != 1 || p[0].Path != "." {
+		t.Fatalf("expected explicit path to override the default, got %v: %v", p, e)
+	}
+	_, e = skills.ParseImport("github.zip", archive, true, "tests/bad-skill")
+	if e == nil || !strings.Contains(e.Error(), "tests/bad-skill/SKILL.md") {
+		t.Fatalf("expected error to identify the rejected file, got %v", e)
+	}
+}
+
 func TestImportRejectsUnsafeArchiveEntries(t *testing.T) {
 	for _, entry := range []zipEntry{{"../escape", nil, 0600}, {"/absolute", nil, 0600}, {"C:/absolute", nil, 0600}, {"foo\\bar", nil, 0600}, {"foo/./bar", nil, 0600}, {"foo/../bar", nil, 0600}, {"link", []byte("SKILL.md"), os.ModeSymlink | 0777}, {"device", nil, os.ModeDevice | 0600}, {"pipe", nil, os.ModeNamedPipe | 0600}} {
 		t.Run(entry.name, func(t *testing.T) {
@@ -128,7 +151,11 @@ func (f fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestGitHubResolvesArbitraryRefBeforePrivateArchiveDownload(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	calls := 0
-	archive := importZIP(t, zipEntry{"wrapper/pkg/one/SKILL.md", []byte(skillMD), 0600}, zipEntry{"wrapper/pkg/two/SKILL.md", []byte(strings.Replace(skillMD, "example", "two", 1)), 0600})
+	archive := importZIP(t,
+		zipEntry{"wrapper/pkg/one/SKILL.md", []byte(skillMD), 0600},
+		zipEntry{"wrapper/pkg/two/SKILL.md", []byte(strings.Replace(skillMD, "example", "two", 1)), 0600},
+		zipEntry{"wrapper/pkg/test/invalid/SKILL.md", []byte("Missing frontmatter"), 0600},
+	)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if r.Header.Get("Authorization") != "Bearer private-fixture-token" {
@@ -150,10 +177,17 @@ func TestGitHubResolvesArbitraryRefBeforePrivateArchiveDownload(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	g := skills.GitHubImporter{Transport: fixtureTransport{strings.TrimPrefix(server.URL, "http://")}}
+	var skipped []skills.ImportIssue
+	g := skills.GitHubImporter{
+		Transport: fixtureTransport{strings.TrimPrefix(server.URL, "http://")},
+		OnInvalid: func(issue skills.ImportIssue) { skipped = append(skipped, issue) },
+	}
 	packages, source, e := g.Import(context.Background(), skills.GitHubImportRequest{Repository: "https://github.com/acme/skills", Ref: "feature/slash", Path: "pkg"}, "private-fixture-token")
 	if e != nil || len(packages) != 2 || source.Commit != sha || calls != 2 {
 		t.Fatal(packages, source, calls, e)
+	}
+	if len(skipped) != 1 || skipped[0].Path != "pkg/test/invalid/SKILL.md" || skipped[0].Message == "" {
+		t.Fatalf("incorrect diagnostics for skipped candidates: %+v", skipped)
 	}
 	raw, _ := json.Marshal(source)
 	if bytes.Contains(raw, []byte("private-fixture-token")) {

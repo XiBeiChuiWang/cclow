@@ -10,6 +10,7 @@ import (
 
 func (a *adminAPI) register(h *server.Hertz) {
 	a.registerManagement(h)
+	h.POST("/admin/v1/assistant/turns", a.wrap(a.assistantTurn))
 	a.registerCLIInventory(h)
 	a.registerSkillImports(h)
 	a.registerCLIAuth(h)
@@ -76,7 +77,7 @@ func (a *adminAPI) register(h *server.Hertz) {
 			return nil
 		}))
 	}
-	for _, kind := range []string{"model-profiles", "secrets", "skills"} {
+	for _, kind := range []string{"model-profiles", "secrets", "skills", "skill-groups"} {
 		kind := kind
 		handler := a.wrap(func(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 			return a.platformResource(ctx, c, p, kind)

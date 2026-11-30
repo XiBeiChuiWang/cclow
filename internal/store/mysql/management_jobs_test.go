@@ -1,8 +1,10 @@
 package mysql_test
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
 	"strings"
@@ -122,6 +124,40 @@ func TestManagementPublicationFencedAgainstCancellationAndLostLease(t *testing.T
 	called = false
 	if e = s.WithManagementPublication(ctx, *lease, func() error { called = true; return nil }); e == nil || called {
 		t.Fatal(e, called)
+	}
+}
+
+func TestManagementPublicationUnconfirmedCommitLeavesOutcomeForLeaseRecovery(t *testing.T) {
+	s, dsn := setup(t)
+	p := core.Principal{SubjectType: "admin", SubjectID: "operator"}
+	job, _, err := s.CreateManagementJob(ctx, p, "cli_install_shared", "cli", json.RawMessage(`{}`), "install")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := s.ClaimManagementJob(ctx, "owner", time.Minute)
+	if err != nil || lease == nil {
+		t.Fatal(lease, err)
+	}
+	commitCtx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	publications := 0
+	err = s.CompleteManagementPublication(commitCtx, *lease, map[string]any{"actual_version": "1.0.100"}, func() error {
+		publications++
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, storemysql.ErrManagementPublicationUncertain) || publications != 1 {
+		t.Fatalf("publication had an unconfirmed commit: calls=%d, err=%v", publications, err)
+	}
+	if state, _, err := s.CancelManagementJob(ctx, p, job.ID, "cancel-unknown"); err != nil || state.Status != "canceling" {
+		t.Fatal(state, err)
+	}
+	expireManagementLease(t, dsn, "", job.ID)
+	if next, err := s.ClaimManagementJob(ctx, "recovery", time.Minute); err != nil || next != nil {
+		t.Fatal(next, err)
+	}
+	if state, err := s.GetManagementJob(ctx, "", job.ID); err != nil || state.Status != "needs_attention" {
+		t.Fatal(state, err)
 	}
 }
 

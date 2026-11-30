@@ -16,12 +16,30 @@ import (
 const sharedCLIScope = "/shared"
 
 func (m *Manager) SharedCLIInventory(ctx context.Context, refresh bool) (core.CLIInventory, error) {
-	var cfg config.Config
-	if err := json.Unmarshal(m.base, &cfg); err != nil {
+	x, enabled, err := m.sharedCLIExecution()
+	if err != nil {
 		return core.CLIInventory{}, err
 	}
-	if !slices.Contains(cfg.Environment.EnabledDrivers, "local") {
+	if !enabled {
 		return core.CLIInventory{Driver: "local", EnvironmentID: "shared", Status: "disabled", Items: []core.CLIToolStatus{}}, nil
+	}
+	commands := sharedCLIVersionCommands(x.CLIRoot)
+	if !refresh {
+		return m.CLIMonitor.Cached(sharedCLIScope, x, commands), nil
+	}
+	call, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	inventory, _ := m.CLIMonitor.Refresh(call, sharedCLIScope, x, commands)
+	return inventory, nil
+}
+
+func (m *Manager) sharedCLIExecution() (core.ExecutionConfig, bool, error) {
+	var cfg config.Config
+	if err := json.Unmarshal(m.base, &cfg); err != nil {
+		return core.ExecutionConfig{}, false, err
+	}
+	if !slices.Contains(cfg.Environment.EnabledDrivers, "local") {
+		return core.ExecutionConfig{}, false, nil
 	}
 	root := cfg.Environment.CLIRoot
 	if root == "" {
@@ -29,16 +47,9 @@ func (m *Manager) SharedCLIInventory(ctx context.Context, refresh bool) (core.CL
 	}
 	root, err := filepath.Abs(root)
 	if err != nil {
-		return core.CLIInventory{}, err
+		return core.ExecutionConfig{}, false, err
 	}
-	x := core.ExecutionConfig{Driver: "local", CLIRoot: root}
-	if !refresh {
-		return m.CLIMonitor.Cached(sharedCLIScope, x, nil), nil
-	}
-	call, cancel := context.WithTimeout(ctx, 45*time.Second)
-	defer cancel()
-	inventory, _ := m.CLIMonitor.Refresh(call, sharedCLIScope, x, nil)
-	return inventory, nil
+	return core.ExecutionConfig{Driver: "local", CLIRoot: root}, true, nil
 }
 
 type cliInspection struct {

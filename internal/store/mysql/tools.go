@@ -60,6 +60,9 @@ func (s *Store) CommitToolBatch(ctx context.Context, l core.Lease, a core.Attemp
 		}
 		for position, call := range response.ToolCalls {
 			v := core.ToolInvocation{Definition: declarations[call.Name], ID: core.NewID("inv"), TenantID: l.TenantID, ConversationID: l.ConversationID, RunID: l.RunID, AttemptID: a.ID, ToolCall: call, Position: position, State: "pending", CreatedAt: now()}
+			if r.value.Trigger == "debug" {
+				v.DebugTrace = core.NewToolTrace(v, r.config)
+			}
 			if _, e = tx.ExecContext(ctx, "INSERT INTO tool_invocations (tenant_id,id,conversation_id,run_id,attempt_id,position,state,data) VALUES (?,?,?,?,?,?,?,?)", v.TenantID, v.ID, v.ConversationID, v.RunID, v.AttemptID, v.Position, v.State, jsonData(v)); e != nil {
 				return e
 			}
@@ -206,6 +209,9 @@ func (s *Store) completeToolLocked(ctx context.Context, tx *sql.Tx, c *convRecor
 	v.State = "completed"
 	v.Confirmation = confirmation
 	v.Result = &result
+	if v.DebugTrace != nil {
+		v.DebugTrace.WorkspaceChanges = result.WorkspaceChanges
+	}
 	if e = saveTool(ctx, tx, v); e != nil {
 		return e
 	}

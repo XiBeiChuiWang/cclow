@@ -583,5 +583,22 @@ Web 还须验证管理 Key 不在包、浏览器存储、响应和日志中；�
 | `GET /admin/v1/skills/{resource_id}` | 查看最新公共版本 |
 | `PATCH /admin/v1/skills/{resource_id}` | 使用版本条件发布新公共版本 |
 | `DELETE /admin/v1/skills/{resource_id}` | 将 Skill 从公共库退役，保留已引用的历史修订 |
+| `GET /admin/v1/skill-groups` | 列出公共 Skill 组 |
+| `POST /admin/v1/skill-groups` | 将公共 Skill 修订保存为一组 |
+| `GET /admin/v1/skill-groups/{resource_id}` | 读取组及其固定的 Skill 修订 |
+| `PATCH /admin/v1/skill-groups/{resource_id}` | 使用版本条件更新组名或成员 |
+| `DELETE /admin/v1/skill-groups/{resource_id}` | 退役组，保留项目已引用的 Skill 修订 |
+| `POST /admin/v1/skill-imports` | 从 ZIP 或公共 GitHub 仓库准备公共 Skill 候选 |
+| `GET /admin/v1/management-jobs/{job_id}` | 读取平台导入任务与候选 |
+| `POST /admin/v1/management-jobs/{job_id}/cancellations` | 取消平台导入任务 |
+| `POST /admin/v1/skill-imports/{job_id}/skills` | 直接发布候选为公共 Skill 或创建新修订 |
 | `GET /admin/v1/cli-tools` | 查看平台软件目录与当前节点缓存 |
 | `POST /admin/v1/cli-tools/checks` | 检查平台软件目录 |
+| `POST /admin/v1/cli-installations` | 提交公共 CLI 安装任务 |
+| `GET /admin/v1/management-jobs` | 列出平台级安装和导入历史 |
+
+### 后台配置助手（2026-11-28）
+
+| 操作 | 用途 |
+| --- | --- |
+| `POST /admin/v1/assistant/turns` | 指定公共模型并提交一轮对话，使用 SSE 返回文本和管理活动 |

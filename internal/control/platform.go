@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
 )
 
 func (m *Manager) PlatformGet(ctx context.Context, kind, id string) (core.ControlResource, error) {
@@ -83,7 +85,7 @@ func (m *Manager) PlatformMutate(ctx context.Context, p core.Principal, kind, id
 	if !p.IsAdmin() {
 		return core.ControlResource{}, false, core.Forbidden()
 	}
-	if kind != "model-profiles" && kind != "secrets" && kind != "skills" {
+	if kind != "model-profiles" && kind != "secrets" && kind != "skills" && kind != "skill-groups" {
 		return core.ControlResource{}, false, core.NotFound()
 	}
 	if !config.ValidID(id) {
@@ -109,13 +111,14 @@ func (m *Manager) PlatformMutate(ctx context.Context, p core.Principal, kind, id
 	}
 	body["id"] = j(id)
 	var private []byte
-	if kind == "secrets" {
+	switch kind {
+	case "secrets":
 		var e error
 		raw, private, e = m.prepareSecret(ctx, core.ScopePlatform, "", id, body, expected)
 		if e != nil {
 			return core.ControlResource{}, false, e
 		}
-	} else if kind == "skills" {
+	case "skills":
 		raw = j(body)
 		if !retired {
 			var e error
@@ -124,7 +127,13 @@ func (m *Manager) PlatformMutate(ctx context.Context, p core.Principal, kind, id
 				return core.ControlResource{}, false, e
 			}
 		}
-	} else {
+	case "skill-groups":
+		var group publicSkillGroup
+		if e := Decode(j(body), &group); e != nil {
+			return core.ControlResource{}, false, e
+		}
+		raw = j(group)
+	case "model-profiles":
 		var profile core.ModelConfig
 		if e := Decode(j(body), &profile); e != nil {
 			return core.ControlResource{}, false, e
@@ -134,9 +143,22 @@ func (m *Manager) PlatformMutate(ctx context.Context, p core.Principal, kind, id
 		}
 		raw = j(body)
 	}
-	return m.Store.MutatePlatformResource(ctx, p, core.ResourceMutation{Kind: kind, ID: id, Key: key, Body: raw, Private: private, ExpectedVersion: expected, Retired: retired, RequestHash: requestHash, Validate: func(ctx context.Context, resources []core.ControlResource) error {
+	return m.mutatePlatformResource(ctx, p, core.ResourceMutation{
+		Kind: kind, ID: id, Body: raw, Private: private,
+		ExpectedVersion: expected, Retired: retired, Key: key, RequestHash: requestHash,
+	})
+}
+
+func (m *Manager) mutatePlatformResource(ctx context.Context, p core.Principal, mutation core.ResourceMutation) (core.ControlResource, bool, error) {
+	return m.Store.MutatePlatformResource(ctx, p, mutation, func(ctx context.Context, resources []core.ControlResource, lookupRevision storemysql.PlatformRevisionLookup) error {
 		if len(resources) > 1024 {
 			return core.Invalid("RESOURCE_LIMIT", "at most 1024 platform resources")
+		}
+		if mutation.Kind == "skill-groups" {
+			if mutation.Retired {
+				return nil
+			}
+			return validatePublicSkillGroup(mutation.Body, resources, lookupRevision)
 		}
 		for _, r := range resources {
 			if r.Retired || r.Kind != "model-profiles" {
@@ -147,7 +169,7 @@ func (m *Manager) PlatformMutate(ctx context.Context, p core.Principal, kind, id
 				return e
 			}
 			if e := validatePlatformCredential(model, resources); e != nil {
-				if retired {
+				if mutation.Retired {
 					return core.Conflict("RESOURCE_IN_USE", "platform secret is still referenced")
 				}
 				return e
@@ -158,11 +180,11 @@ func (m *Manager) PlatformMutate(ctx context.Context, p core.Principal, kind, id
 			return e
 		}
 		_, e = m.composeWithPlatform(projects, resources)
-		if e != nil && retired {
+		if e != nil && mutation.Retired {
 			return core.Conflict("RESOURCE_IN_USE", "public model is still referenced by a project Agent")
 		}
 		return e
-	}})
+	})
 }
 func validatePlatformCredential(model core.ModelConfig, all []core.ControlResource) error {
 	ref := model.CredentialRef

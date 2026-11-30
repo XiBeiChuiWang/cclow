@@ -208,7 +208,13 @@ func (s *Store) checkLease(ctx context.Context, tx *sql.Tx, l core.Lease) (convR
 	return convRecord{c, seq}, r, err
 }
 func (s *Store) reserveKey(ctx context.Context, tx *sql.Tx, p core.Principal, operation, key string, hash []byte) ([]byte, error) {
-	if p.TenantID == "" || p.SubjectID == "" || p.SubjectType == "" || key == "" || len(key) > 256 {
+	if p.TenantID == "" {
+		return nil, core.Invalid("INVALID_IDEMPOTENCY_KEY", "valid identity and idempotency key required")
+	}
+	return reserveScopedKey(ctx, tx, p, operation, key, hash)
+}
+func reserveScopedKey(ctx context.Context, tx *sql.Tx, p core.Principal, operation, key string, hash []byte) ([]byte, error) {
+	if p.SubjectID == "" || p.SubjectType == "" || key == "" || len(key) > 256 {
 		return nil, core.Invalid("INVALID_IDEMPOTENCY_KEY", "valid identity and idempotency key required")
 	}
 	subject := digest(p.SubjectKey())

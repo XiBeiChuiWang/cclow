@@ -24,6 +24,10 @@ const MaxPackageFiles = 256
 
 type Registry struct{ root string }
 
+type invalidSkillPackage string
+
+func (e invalidSkillPackage) Error() string { return string(e) }
+
 func NewRegistry(dataRoot string) (*Registry, error) {
 	p, e := filepath.Abs(filepath.Join(dataRoot, "skills"))
 	if e != nil {
@@ -131,18 +135,18 @@ func (r *Registry) snapshot(source core.SkillSource) (core.SkillPackage, error) 
 	}
 	markdown := bytes.ReplaceAll(contents["SKILL.md"], []byte("\r\n"), []byte("\n"))
 	if !bytes.HasPrefix(markdown, []byte("---\n")) {
-		return p, fmt.Errorf("Skill SKILL.md requires YAML frontmatter")
+		return p, invalidSkillPackage("Skill SKILL.md requires YAML frontmatter")
 	}
 	end := bytes.Index(markdown[4:], []byte("\n---\n"))
 	if end < 0 {
-		return p, fmt.Errorf("Skill frontmatter is not terminated")
+		return p, invalidSkillPackage("Skill frontmatter is not terminated")
 	}
 	var meta struct {
 		Name        string `yaml:"name"`
 		Description string `yaml:"description"`
 	}
 	if e = yaml.Unmarshal(markdown[4:4+end], &meta); e != nil {
-		return p, fmt.Errorf("invalid Skill frontmatter")
+		return p, invalidSkillPackage("invalid Skill frontmatter")
 	}
 	p.Name = meta.Name
 	if source.Alias != "" {
@@ -150,12 +154,12 @@ func (r *Registry) snapshot(source core.SkillSource) (core.SkillPackage, error) 
 	}
 	p.Description = strings.TrimSpace(meta.Description)
 	if !nameValid(p.Name) || p.Description == "" || len(p.Description) > 2048 {
-		return p, fmt.Errorf("Skill needs valid name and description up to 2048 bytes")
+		return p, invalidSkillPackage("Skill needs valid name and description up to 2048 bytes")
 	}
 	if data, ok := contents["cclow.yaml"]; ok {
 		p.Requires, e = ParseManifest(data)
 		if e != nil {
-			return p, e
+			return p, invalidSkillPackage(e.Error())
 		}
 	}
 	p.Files = map[string]string{}

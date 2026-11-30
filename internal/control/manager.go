@@ -155,7 +155,7 @@ func New(ctx context.Context, s *storemysql.Store, cfg *config.Config) (*Manager
 	}
 	for _, profile := range cfg.PlatformModels {
 		if _, e = m.Store.GetPlatformResource(ctx, "model-profiles", profile.ID); core.AsError(e).HTTPStatus == 404 {
-			if _, _, e = m.Store.MutatePlatformResource(ctx, core.Principal{SubjectType: "admin", SubjectID: "bootstrap"}, core.ResourceMutation{Kind: "model-profiles", ID: profile.ID, Body: j(profile), Key: "bootstrap"}); e != nil {
+			if _, _, e = m.Store.MutatePlatformResource(ctx, core.Principal{SubjectType: "admin", SubjectID: "bootstrap"}, core.ResourceMutation{Kind: "model-profiles", ID: profile.ID, Body: j(profile), Key: "bootstrap"}, nil); e != nil {
 				return nil, e
 			}
 		} else if e != nil {

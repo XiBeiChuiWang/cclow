@@ -68,7 +68,7 @@ func NewManaged(store core.Store, runtime *agent.Runtime, resolver core.Identity
 	if cfg.Environment.EnabledDrivers == nil {
 		cfg.Environment.EnabledDrivers = []string{"docker"}
 	}
-	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithMaxRequestBodySize((20 << 20) + (64 << 10)), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
+	options := []hzconfig.Option{server.WithHostPorts(cfg.Listen), server.WithTransport(standard.NewTransporter), server.WithSenseClientDisconnection(true), server.WithMaxRequestBodySize((20 << 20) + (64 << 10)), server.WithReadTimeout(15 * time.Second), server.WithWriteTimeout(15 * time.Second), server.WithHandleMethodNotAllowed(true)}
 	h := server.New(append(options, opts...)...)
 	a := &dependencies{store: store, runtime: runtime, resolver: resolver, cfg: cfg, artifacts: artifacts, channels: channel.New(store, cfg)}
 	if sqlStore, ok := store.(*storemysql.Store); ok {

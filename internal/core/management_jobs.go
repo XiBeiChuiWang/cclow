@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// ManagementJob is the public, tenant-scoped operation plus bounded output.
+// ManagementJob is the public operation plus bounded output. Platform jobs have no tenant.
 // Execution inputs and fencing information must never leave the server.
 type ManagementJob struct {
 	Operation

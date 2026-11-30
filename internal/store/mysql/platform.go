@@ -23,9 +23,12 @@ func (s *Store) GetPrivatePlatformResource(ctx context.Context, kind, id string)
 	return record, cipher, e
 }
 func (s *Store) GetPrivatePlatformRevision(ctx context.Context, kind, id, revision string) (core.ControlResource, []byte, error) {
+	return getPrivatePlatformRevision(ctx, s.db.QueryRowContext, kind, id, revision)
+}
+func getPrivatePlatformRevision(ctx context.Context, queryRow func(context.Context, string, ...any) *sql.Row, kind, id, revision string) (core.ControlResource, []byte, error) {
 	var record core.ControlResource
 	var raw, cipher []byte
-	e := s.db.QueryRowContext(ctx, "SELECT data,private_value FROM platform_revisions WHERE kind=? AND resource_id=? AND id=?", kind, id, revision).Scan(&raw, &cipher)
+	e := queryRow(ctx, "SELECT data,private_value FROM platform_revisions WHERE kind=? AND resource_id=? AND id=?", kind, id, revision).Scan(&raw, &cipher)
 	if e != nil {
 		return record, nil, noRows(e)
 	}
@@ -107,10 +110,13 @@ func (s *Store) ConfigurationSnapshot(ctx context.Context) (map[string][]core.Co
 	return projects, platform, nil
 }
 
-func (s *Store) MutatePlatformResource(ctx context.Context, p core.Principal, m core.ResourceMutation) (core.ControlResource, bool, error) {
+// PlatformRevisionLookup reads historical revisions within a configuration mutation transaction.
+type PlatformRevisionLookup func(kind, id, revision string) (core.ControlResource, error)
+
+func (s *Store) MutatePlatformResource(ctx context.Context, p core.Principal, m core.ResourceMutation, validate func(context.Context, []core.ControlResource, PlatformRevisionLookup) error) (core.ControlResource, bool, error) {
 	var out core.ControlResource
 	replay := false
-	if !p.IsAdmin() || (m.Kind != "model-profiles" && m.Kind != "secrets" && m.Kind != "skills") {
+	if !p.IsAdmin() || (m.Kind != "model-profiles" && m.Kind != "secrets" && m.Kind != "skills" && m.Kind != "skill-groups") {
 		return out, false, core.Forbidden()
 	}
 	if m.Key == "" || len(m.Key) > 256 {
@@ -171,7 +177,7 @@ func (s *Store) MutatePlatformResource(ctx context.Context, p core.Principal, m 
 		if !exists {
 			out.CreatedAt = out.UpdatedAt
 		}
-		if m.Validate != nil {
+		if validate != nil {
 			all, e := listPlatform(ctx, tx)
 			if e != nil {
 				return e
@@ -187,7 +193,11 @@ func (s *Store) MutatePlatformResource(ctx context.Context, p core.Principal, m 
 			if !found {
 				all = append(all, out)
 			}
-			if e = m.Validate(ctx, all); e != nil {
+			lookupRevision := func(kind, id, revision string) (core.ControlResource, error) {
+				resource, _, err := getPrivatePlatformRevision(ctx, tx.QueryRowContext, kind, id, revision)
+				return resource, err
+			}
+			if e = validate(ctx, all, lookupRevision); e != nil {
 				return e
 			}
 		}

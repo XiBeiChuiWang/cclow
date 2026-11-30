@@ -17,6 +17,7 @@ type ToolResultView struct {
 	ArtifactIDs []string `json:"artifact_refs"`
 }
 type ToolInvocationView struct {
+	Trace                 *ToolTrace             `json:"trace,omitempty"`
 	SkillName             string                 `json:"skill_name,omitempty"`
 	ExecutionAttemptID    string                 `json:"execution_attempt_id"`
 	ExecutionAttempts     []ToolExecutionAttempt `json:"execution_attempts,omitempty"`
@@ -62,8 +63,7 @@ func ProjectTool(v ToolInvocation, runStatus string) ToolInvocationView {
 	return out
 }
 
-// AdminTool adds the name of a successfully read Skill without exposing its
-// content, path, or model-supplied arguments.
+// AdminTool adds bounded execution details for workbench runs.
 func AdminTool(v ToolInvocation, runStatus string) ToolInvocationView {
 	out := ProjectTool(v, runStatus)
 	if v.ToolCall.Name == "skill_read" && v.Result != nil && v.Result.ExitCode == 0 && v.Result.Error == nil {
@@ -74,6 +74,19 @@ func AdminTool(v ToolInvocation, runStatus string) ToolInvocationView {
 			out.SkillName = data.Skill
 		}
 	}
+	if v.DebugTrace != nil {
+		trace := *v.DebugTrace
+		if out.SkillName != "" {
+			trace.SkillName = out.SkillName
+		}
+		if r := v.Result; trace.Command != "" && v.StartAuthorized && r != nil {
+			const outputLimit = 4096
+			trace.Stdout = traceText(r.Stdout, outputLimit)
+			trace.Stderr = traceText(r.Stderr, outputLimit)
+			trace.OutputLimited = r.Truncated || len(r.Stdout) > outputLimit || len(r.Stderr) > outputLimit
+		}
+		out.Trace = &trace
+	}
 	return out
 }
 
@@ -83,12 +96,15 @@ type ContextBoundary struct {
 	LastMessageSeq   string `json:"last_message_seq,omitempty"`
 }
 type ModelAttemptView struct {
-	ReasoningEffort  string           `json:"reasoning_effort,omitempty"`
-	ReasoningSummary string           `json:"reasoning_summary,omitempty"`
-	ReasoningTokens  int64            `json:"reasoning_tokens,omitempty"`
+	ReasoningEffort        string `json:"reasoning_effort,omitempty"`
+	ReasoningSummary       string `json:"reasoning_summary,omitempty"`
+	ReasoningSummaryStatus string `json:"reasoning_summary_status,omitempty"`
+	ReasoningTokens        int64  `json:"reasoning_tokens,omitempty"`
+
 	ContextBoundary  *ContextBoundary `json:"context_boundary,omitempty"`
 	ID               string           `json:"id"`
 	RunID            string           `json:"run_id"`
+	MessageID        string           `json:"message_id,omitempty"`
 	Number           int              `json:"attempt_number"`
 	Status           string           `json:"status"`
 	Purpose          string           `json:"purpose"`

@@ -19,6 +19,8 @@ func (a *adminAPI) registerSkillImports(h *server.Hertz) {
 	h.POST(root+"/skill-imports", a.wrap(a.createSkillImport))
 	h.POST(root+"/skill-imports/:job_id/skills", a.wrap(a.applySkillImport))
 	h.POST(root+"/skills/:resource_id/restorations", a.wrap(a.restoreSkill))
+	h.POST("/admin/v1/skill-imports", a.wrap(a.createSkillImport))
+	h.POST("/admin/v1/skill-imports/:job_id/skills", a.wrap(a.applySkillImport))
 }
 func (a *adminAPI) createSkillImport(ctx context.Context, c *app.RequestContext, p core.Principal) error {
 	if e := a.management(); e != nil {
@@ -77,13 +79,21 @@ func (a *adminAPI) createSkillImport(ctx context.Context, c *app.RequestContext,
 	return nil
 }
 func (a *adminAPI) skillImportResource(ctx context.Context, c *app.RequestContext, r core.ControlResource, dup bool, status int) error {
-	view, e := a.managedResourceView(ctx, r)
-	if e != nil {
-		return e
+	var view map[string]any
+	location := "/admin/v1/skills/" + r.ID
+	if r.Scope == core.ScopePlatform {
+		view = resourceView(r)
+	} else {
+		var e error
+		view, e = a.managedResourceView(ctx, r)
+		if e != nil {
+			return e
+		}
+		location = "/admin/v1/tenants/" + r.TenantID + "/skills/" + r.ID
 	}
 	replay(c, dup)
 	c.Response.Header.Set("ETag", control.ETag(r))
-	c.Response.Header.Set("Location", "/admin/v1/tenants/"+r.TenantID+"/skills/"+r.ID)
+	c.Response.Header.Set("Location", location)
 	writeJSON(c, status, view)
 	return nil
 }

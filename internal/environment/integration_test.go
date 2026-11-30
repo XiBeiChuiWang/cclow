@@ -58,6 +58,7 @@ func TestRealDockerGeneratedScriptsAndFiles(t *testing.T) {
 		t.Helper()
 		v := invocation(core.NewID("inv"), name, args)
 		v.ConversationID = scope
+		v.DebugTrace = core.NewToolTrace(v, cfg)
 		if e := env.Prepare(ctx, v, cfg); e != nil {
 			t.Fatal(e)
 		}
@@ -73,6 +74,11 @@ func TestRealDockerGeneratedScriptsAndFiles(t *testing.T) {
 	}
 	if r := execute("shell", `{"command":"python3 report.py"}`); r.ExitCode != 0 || !strings.Contains(r.Stdout, `"total": 6`) {
 		t.Fatal(r)
+	}
+	if r := execute("shell", `{"command":"printf done > trace.txt"}`); r.ExitCode != 0 ||
+		r.WorkspaceChanges == nil || r.WorkspaceChanges.Limited || len(r.WorkspaceChanges.Files) != 1 ||
+		r.WorkspaceChanges.Files[0] != (core.WorkspaceChange{Path: "trace.txt", Change: "created"}) {
+		t.Fatalf("debug command did not record the workspace change: %+v, changes=%+v", r, r.WorkspaceChanges)
 	}
 	if r := execute("shell", `{"command":"ln -s /etc/passwd link"}`); r.ExitCode != 0 {
 		t.Fatal(r)

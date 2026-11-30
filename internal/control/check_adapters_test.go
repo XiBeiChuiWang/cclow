@@ -111,6 +111,7 @@ func TestRealEnvironmentConnectivityCheck(t *testing.T) {
 	if socket == "" {
 		t.Skip("Docker required")
 	}
+	t.Setenv("CHECK_MASTER", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 	root, e := filepath.Abs("../../.superpowers/docker-integration")
 	if e != nil {
 		t.Fatal(e)

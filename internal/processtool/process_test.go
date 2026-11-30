@@ -49,8 +49,12 @@ func TestProcessJSONInputOutputAndRecoveryDoNotReplay(t *testing.T) {
 	}
 	t.Cleanup(func() { adapter.RemoveTask(context.Background(), v, cfg) })
 	result, e := adapter.Execute(t.Context(), v, cfg)
-	if e != nil || result.Error != nil || !strings.Contains(string(result.Data), `"total": 6`) {
-		t.Fatal(result, e)
+	var output struct {
+		Total int `json:"total"`
+	}
+	decodeErr := json.Unmarshal(result.Data, &output)
+	if e != nil || result.Error != nil || decodeErr != nil || output.Total != 6 {
+		t.Fatal(result, e, decodeErr)
 	}
 	v.StartAuthorized = true
 	recovered, e := adapter.Execute(t.Context(), v, cfg)

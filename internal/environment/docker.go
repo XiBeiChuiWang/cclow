@@ -342,6 +342,7 @@ func safeRelative(v string) bool {
 }
 func (d *Docker) Execute(ctx context.Context, v core.ToolInvocation, cfg core.AgentConfig) (core.ToolResult, error) {
 	var result core.ToolResult
+	var tracker *workspaceTracker
 	c, exists, e := d.inspect(ctx, v, cfg)
 	if e != nil {
 		return result, e
@@ -363,6 +364,9 @@ func (d *Docker) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 				}
 			}
 		}
+		workspace := filepath.Join(d.root, "workspaces", scoped(v.TenantID), scoped(v.ConversationID))
+		tracker = startWorkspaceTrace(ctx, v, workspace)
+		defer tracker.close()
 		status, _, e := d.request(ctx, "POST", "/v1.47/containers/"+taskName(v)+"/start", nil)
 		if e != nil {
 			if ctx.Err() != nil {
@@ -374,9 +378,9 @@ func (d *Docker) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 			return result, unknown()
 		}
 	}
-	return d.collect(ctx, v, cfg)
+	return d.collect(ctx, v, cfg, tracker)
 }
-func (d *Docker) collect(ctx context.Context, v core.ToolInvocation, cfg core.AgentConfig) (core.ToolResult, error) {
+func (d *Docker) collect(ctx context.Context, v core.ToolInvocation, cfg core.AgentConfig, tracker *workspaceTracker) (core.ToolResult, error) {
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -429,6 +433,7 @@ func (d *Docker) collect(ctx context.Context, v core.ToolInvocation, cfg core.Ag
 				}
 			}
 			redactLocalResult(&result, values)
+			setWorkspaceTrace(ctx, v, &result, tracker, values)
 			if e = d.importArtifacts(ctx, v, cfg, &result); e != nil {
 				return core.ToolResult{}, e
 			}
@@ -481,7 +486,7 @@ func (d *Docker) Cancel(ctx context.Context, v core.ToolInvocation, cfg core.Age
 			return core.ToolResult{}, unknown()
 		}
 	}
-	result, e := d.collect(ctx, v, cfg)
+	result, e := d.collect(ctx, v, cfg, nil)
 	if e != nil {
 		return result, unknown()
 	}

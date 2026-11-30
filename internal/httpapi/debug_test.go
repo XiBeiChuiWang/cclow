@@ -5,13 +5,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/XiBeiChuiWang/cclow/internal/config"
+	"github.com/XiBeiChuiWang/cclow/internal/core"
 )
 
 func debugConversation(t *testing.T, f *fixture, key string) core.Conversation {
@@ -97,7 +99,7 @@ func TestDebugAttachmentsCannotCrossDomains(t *testing.T) {
 func TestDebugReasoningSummaryStaysInAdminDiagnostics(t *testing.T) {
 	providerReady := make(chan struct{})
 	release := make(chan struct{})
-	f := setup(t, provider(func(ctx context.Context, request core.ModelRequest, emit func(core.Delta)) (core.ModelResponse, error) {
+	f := setupConfigured(t, provider(func(ctx context.Context, request core.ModelRequest, emit func(core.Delta)) (core.ModelResponse, error) {
 		if request.Debug {
 			emit(core.Delta{Type: "reasoning_summary.delta", Text: "Check the numbers."})
 			close(providerReady)
@@ -107,7 +109,11 @@ func TestDebugReasoningSummaryStaysInAdminDiagnostics(t *testing.T) {
 			}
 		}
 		return core.ModelResponse{Text: "Done.", FinishReason: "stop", Reasoning: "private-raw-reasoning", ReasoningSummary: "Check the numbers.", ReasoningTokens: 42}, nil
-	}))
+	}), func(cfg *config.Config) {
+		profile := &cfg.Tenants[0].Models[0]
+		profile.Protocol = "openai_responses"
+		profile.Parameters = map[string]json.RawMessage{"reasoning": json.RawMessage(`{"effort":"medium","summary":"detailed"}`)}
+	})
 	debug := debugConversation(t, f, "reasoning-debug")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -151,6 +157,15 @@ func TestDebugReasoningSummaryStaysInAdminDiagnostics(t *testing.T) {
 	if len(page.Items) != 1 || page.Items[0].ReasoningSummary != "Check the numbers." || page.Items[0].ReasoningTokens != 42 || strings.Contains(string(raw), "private-raw-reasoning") {
 		t.Fatalf("unsafe or incomplete debug model view: %s", raw)
 	}
+	if page.Items[0].ReasoningSummaryStatus != "requested" {
+		t.Fatalf("debug model view did not show that a summary was requested: %s", raw)
+	}
+	res, raw = f.request(t, "GET", "/admin/v1/tenants/a/conversations/"+debug.ID+"/messages", "admin-key", "", nil)
+	expect(t, res, raw, 200)
+	messages := decode[core.Page[core.Message]](t, raw)
+	if len(messages.Items) != 2 || messages.Items[1].Role != "assistant" || messages.Items[1].ID == "" || page.Items[0].MessageID != messages.Items[1].ID {
+		t.Fatalf("reasoning summary anchor %q did not match the persisted assistant message: %s", page.Items[0].MessageID, raw)
+	}
 	res, raw = f.request(t, "GET", "/v1/conversations/"+debug.ID, "key-a", "", nil)
 	expect(t, res, raw, 404)
 	prod := f.conversation(t, "key-a", "binding", "agent")
@@ -158,7 +173,8 @@ func TestDebugReasoningSummaryStaysInAdminDiagnostics(t *testing.T) {
 	f.terminal(t, business.ID)
 	res, raw = f.request(t, "GET", "/admin/v1/tenants/a/runs/"+business.ID+"/model-attempts", "admin-key", "", nil)
 	expect(t, res, raw, 200)
-	if strings.Contains(string(raw), "Check the numbers.") || strings.Contains(string(raw), "private-raw-reasoning") {
+	if strings.Contains(string(raw), "Check the numbers.") || strings.Contains(string(raw), "private-raw-reasoning") ||
+		strings.Contains(string(raw), "reasoning_summary_status") {
 		t.Fatalf("business attempt exposed private data: %s", raw)
 	}
 }

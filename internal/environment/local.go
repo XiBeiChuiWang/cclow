@@ -35,9 +35,10 @@ type localJob struct {
 	err    error
 }
 type localRecord struct {
-	Fingerprint string          `json:"fingerprint"`
-	Result      core.ToolResult `json:"result"`
-	Artifacts   []core.Artifact `json:"artifacts,omitempty"`
+	Fingerprint      string                 `json:"fingerprint"`
+	Result           core.ToolResult        `json:"result"`
+	Artifacts        []core.Artifact        `json:"artifacts,omitempty"`
+	WorkspaceChanges *core.WorkspaceChanges `json:"workspace_changes,omitempty"`
 }
 
 func NewLocal(o Options) (*Local, error) {
@@ -158,13 +159,14 @@ func (l *Local) completed(output, fingerprint string) (core.ToolResult, bool, er
 		return core.ToolResult{}, false, unknown()
 	}
 	record.Result.Artifacts = record.Artifacts
+	record.Result.WorkspaceChanges = record.WorkspaceChanges
 	return record.Result, true, nil
 }
 func (l *Local) Execute(ctx context.Context, v core.ToolInvocation, cfg core.AgentConfig) (core.ToolResult, error) {
 	if e := l.validate(v, cfg); e != nil {
 		return core.ToolResult{}, e
 	}
-	_, output, _ := l.locations(v)
+	workspace, output, _ := l.locations(v)
 	fingerprint := localFingerprint(v, cfg)
 	l.mu.Lock()
 	raw, e := os.ReadFile(filepath.Join(output, "local-prepared"))
@@ -209,6 +211,8 @@ func (l *Local) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Age
 	job := &localJob{cancel: cancel, done: make(chan struct{})}
 	l.jobs[output] = job
 	l.mu.Unlock()
+	tracker := startWorkspaceTrace(runCtx, v, workspace)
+	defer tracker.close()
 	result := l.run(runCtx, v, cfg, env, values)
 	cancel()
 	if len(cfg.Execution.CLIAuth) > 0 {
@@ -224,6 +228,7 @@ func (l *Local) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Age
 	}
 
 	redactLocalResult(&result, values)
+	setWorkspaceTrace(runCtx, v, &result, tracker, values)
 
 	if job.err == nil {
 		if e = l.storage.importArtifacts(context.WithoutCancel(ctx), v, cfg, &result); e != nil {
@@ -231,7 +236,7 @@ func (l *Local) Execute(ctx context.Context, v core.ToolInvocation, cfg core.Age
 		}
 	}
 	if job.err == nil {
-		job.err = localSnapshot(filepath.Join(output, "local-result.json"), localRecord{Fingerprint: fingerprint, Result: result, Artifacts: result.Artifacts})
+		job.err = localSnapshot(filepath.Join(output, "local-result.json"), localRecord{Fingerprint: fingerprint, Result: result, Artifacts: result.Artifacts, WorkspaceChanges: result.WorkspaceChanges})
 	}
 	job.result = result
 	l.mu.Lock()

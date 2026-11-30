@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Api, ApiError, errorText } from "./api";
 import { parseSSE } from "./sse";
 import type { Message, Run, Snapshot } from "./types";
@@ -57,11 +57,28 @@ export function useConversation(api: Api, id: string) {
     [runs, setRuns] = useState<Run[]>([]),
     [drafts, setDrafts] = useState<Draft[]>([]),
     [summaries, setSummaries] = useState<Draft[]>([]);
+  const transcript = useMemo(
+    () =>
+      messages.filter(
+        ({ role, content }) =>
+          (role === "user" || role === "assistant") &&
+          content?.some(
+            (block) =>
+              (block.type === "text" && block.text?.trim()) ||
+              (block.type === "file_ref" && block.file_id),
+          ),
+      ),
+    [messages],
+  );
   const [blocked, setBlocked] = useState(false),
     [loading, setLoading] = useState(false),
     [error, setError] = useState("");
   const [stream, setStream] = useState(""),
     [generation, reload] = useState(0);
+  const [toolUpdate, setToolUpdate] = useState<{
+    runId?: string;
+    id: string;
+  }>();
   const generationRef = useRef(0);
   useEffect(() => {
     const controller = new AbortController(),
@@ -72,6 +89,7 @@ export function useConversation(api: Api, id: string) {
     setRuns([]);
     setDrafts([]);
     setSummaries([]);
+    setToolUpdate(undefined);
     setError("");
     setStream("");
     setBlocked(false);
@@ -187,6 +205,14 @@ export function useConversation(api: Api, id: string) {
               setSummaries((old) =>
                 mergeDelta(old, committed, data).slice(-128),
               );
+            if (event.event === "stream.ready") setToolUpdate({ id: cursor });
+            if (
+              (event.event === "tool.invocation_started" ||
+                event.event === "tool.invocation_finished") &&
+              event.id &&
+              typeof data.run_id === "string"
+            )
+              setToolUpdate({ runId: data.run_id, id: event.id });
             if (event.event === "message.committed") {
               const message = data.data as Message;
               committed.add(message.id);
@@ -245,9 +271,11 @@ export function useConversation(api: Api, id: string) {
     setRuns((old) => [run, ...old.filter((v) => v.id !== run.id)]);
   return {
     messages,
+    transcript,
     runs,
     drafts,
     summaries,
+    toolUpdate,
     blocked,
     loading,
     error,

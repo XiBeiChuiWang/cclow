@@ -13,20 +13,22 @@ type SourceReference struct {
 	URL        string `json:"url"`
 }
 type ToolResult struct {
-	Sources     []SourceReference `json:"sources,omitempty"`
-	Artifacts   []Artifact        `json:"-"`
-	Stdout      string            `json:"stdout"`
-	Stderr      string            `json:"stderr"`
-	ExitCode    int               `json:"exit_code"`
-	TimedOut    bool              `json:"timed_out"`
-	Canceled    bool              `json:"canceled"`
-	Truncated   bool              `json:"truncated"`
-	TotalBytes  int64             `json:"total_bytes"`
-	ArtifactIDs []string          `json:"artifact_refs,omitempty"`
-	Data        json.RawMessage   `json:"data,omitempty"`
-	Error       *Error            `json:"error,omitempty"`
+	WorkspaceChanges *WorkspaceChanges `json:"-"`
+	Sources          []SourceReference `json:"sources,omitempty"`
+	Artifacts        []Artifact        `json:"-"`
+	Stdout           string            `json:"stdout"`
+	Stderr           string            `json:"stderr"`
+	ExitCode         int               `json:"exit_code"`
+	TimedOut         bool              `json:"timed_out"`
+	Canceled         bool              `json:"canceled"`
+	Truncated        bool              `json:"truncated"`
+	TotalBytes       int64             `json:"total_bytes"`
+	ArtifactIDs      []string          `json:"artifact_refs,omitempty"`
+	Data             json.RawMessage   `json:"data,omitempty"`
+	Error            *Error            `json:"error,omitempty"`
 }
 type ToolInvocation struct {
+	DebugTrace                *ToolTrace     `json:"debug_trace,omitempty"`
 	ExecutionAttemptID        string         `json:"execution_attempt_id,omitempty"`
 	ExecutionCreatedAt        *time.Time     `json:"execution_created_at,omitempty"`
 	AuthorizationResolutionID string         `json:"authorization_resolution_id,omitempty"`

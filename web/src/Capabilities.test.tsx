@@ -15,12 +15,242 @@ import {
   CLIManagement,
   CLIAccounts,
 } from "./CapabilityManagement";
+import { PublicResources, SharedSoftware } from "./PublicResources";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 const api = new Api("docs", "csrf-fixture");
-function fixture() {
+test.each([
+  { input: "", body: { id: "lark-cli" } },
+  { input: "  1.2.3  ", body: { id: "lark-cli", version: "1.2.3" } },
+])(
+  "public CLI installation for '$input' follows the platform job and reloads shared inventory",
+  async ({ input, body }) => {
+    const writes: { path: string; body: unknown }[] = [];
+    let installed = false;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        writes.push({ path, body: JSON.parse(String(init.body)) });
+        if (path === "/admin/v1/cli-installations")
+          return Response.json({
+            id: "public-install",
+            kind: "cli_install_shared",
+            status: "queued",
+          });
+      }
+      switch (path) {
+        case "/admin/v1/cli-tools":
+          return Response.json({ items: [], status: "unchecked" });
+        case "/admin/v1/cli-tools/checks":
+          return Response.json({
+            items: installed
+              ? [
+                  {
+                    id: "lark-cli@1.2.3",
+                    name: "lark-cli",
+                    command: ["/cli/bin/lark-cli"],
+                    software_version: "1.2.3",
+                    status: "available",
+                  },
+                ]
+              : [],
+            status: installed ? "checked" : "unchecked",
+          });
+        case "/admin/v1/management-jobs/public-install":
+          installed = true;
+          return Response.json({
+            id: "public-install",
+            kind: "cli_install_shared",
+            status: "succeeded",
+            logs: "已检测到安装的软件",
+          });
+        default:
+          return Response.json({ items: [], has_more: false });
+      }
+    });
+    render(<PublicResources api={new Api("", "csrf-fixture")} />);
+    await screen.findByText("等待软件检查。");
+    fireEvent.click(screen.getByRole("button", { name: "安装 lark-cli" }));
+    const dialog = screen.getByRole("dialog", { name: "安装 lark-cli" });
+    expect(writes).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText(/指定版本/), {
+      target: { value: input },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "开始安装" }));
+    await screen.findByText("已检测到安装的软件");
+    expect(await screen.findByText("1.2.3")).toBeTruthy();
+    expect(writes).toEqual([
+      { path: "/admin/v1/cli-installations", body },
+      { path: "/admin/v1/cli-tools/checks", body: {} },
+    ]);
+  },
+);
+
+test("reopening public capabilities restores platform jobs and reads their global progress", async () => {
+  const paths: string[] = [];
+  const job = {
+    id: "restored-install",
+    kind: "cli_install_shared",
+    status: "running",
+  };
+  let jobs: (typeof job)[] = [];
+  vi.stubGlobal("fetch", async (path: string) => {
+    paths.push(path);
+    switch (path) {
+      case "/admin/v1/cli-tools":
+        return Response.json({ items: [], status: "unchecked" });
+      case "/admin/v1/management-jobs?limit=10":
+        return Response.json({
+          items: jobs,
+          has_more: !!jobs.length,
+          next_cursor: jobs.length ? "older-jobs" : undefined,
+        });
+      case "/admin/v1/management-jobs/restored-install":
+        return Response.json({
+          ...job,
+          status: "succeeded",
+          logs: "installed before returning",
+        });
+      default:
+        return Response.json({ items: [], has_more: false });
+    }
+  });
+  const globalApi = new Api("", "csrf-fixture");
+  const first = render(<PublicResources api={globalApi} />);
+  await screen.findByText("等待软件检查。");
+  first.unmount();
+  jobs = [job];
+  render(<PublicResources api={globalApi} />);
+  fireEvent.click(await screen.findByText("最近的安装与导入任务"));
+  fireEvent.click(
+    screen.getByRole("button", { name: /公共 CLI 安装.*restored-install/ }),
+  );
+  await screen.findByText("installed before returning");
+  expect(paths).toContain("/admin/v1/management-jobs/restored-install");
+  expect(paths).not.toContain(
+    "/admin/v1/management-jobs?limit=10&cursor=older-jobs",
+  );
+  expect(paths.every((path) => !path.includes("/tenants/"))).toBe(true);
+});
+
+test("the project software picker keeps version selection without offering an install action", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      items: ["1.2.3", "1.2.4"].map((version) => ({
+        id: `lark-cli@${version}`,
+        name: "lark-cli",
+        command: ["/cli/bin/lark-cli"],
+        resolved_path: `/cli/versions/${version}/lark-cli`,
+        software_version: version,
+        status: "available",
+      })),
+      status: "checked",
+    }),
+  );
+  const select = vi.fn();
+  render(<SharedSoftware api={api} name="lark-cli" onSelect={select} />);
+  const row = (await screen.findByText("1.2.3")).closest("article")!;
+  expect(screen.getAllByRole("button", { name: "使用此版本" })).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "安装 lark-cli" })).toBeNull();
+  fireEvent.click(within(row).getByRole("button", { name: "使用此版本" }));
+  expect(select).toHaveBeenCalledWith(
+    expect.objectContaining({ software_version: "1.2.3" }),
+  );
+});
+
+test("public Skills upload, preview, and publish a new revision without a selected project", async () => {
+  const requests = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/admin/v1/cli-tools")
+      return Response.json({ items: [], status: "unchecked" });
+    if (path === "/admin/v1/skills?limit=100")
+      return Response.json({
+        items: [
+          { id: "guide", name: "guide", description: "公共指南", version: 2 },
+        ],
+      });
+    if (path === "/admin/v1/skill-imports" && init?.body instanceof FormData)
+      return Response.json({ id: "public-import", status: "queued" });
+    if (path === "/admin/v1/management-jobs/public-import")
+      return Response.json({
+        id: "public-import",
+        status: "succeeded",
+        result: {
+          candidates: [
+            {
+              name: "guide",
+              description: "新版公共指南",
+              path: ".",
+              files: { "SKILL.md": "fixture" },
+              content_version: "fixture",
+            },
+          ],
+        },
+      });
+    if (path === "/admin/v1/skill-imports/public-import/skills")
+      return Response.json({ id: "guide", version: 3 });
+    return Response.json({}, { status: 404 });
+  });
+  vi.stubGlobal("fetch", requests);
+  const user = userEvent.setup();
+  render(<PublicResources api={new Api("", "csrf-fixture")} />);
+  await screen.findByText("公共指南");
+  await user.click(screen.getByRole("button", { name: "上传 Skill" }));
+  await user.upload(
+    screen.getByLabelText(/Skill 文件/),
+    new File(["Skill content"], "SKILL.md"),
+  );
+  fireEvent.submit(
+    screen.getByRole("button", { name: "解析文件" }).closest("form")!,
+  );
+  const replace = await screen.findByRole("checkbox", {
+    name: "替换现有配置（版本 v2）",
+  });
+  const publish = screen.getByRole("button", { name: "发布所选 Skill" });
+  expect(publish).toHaveProperty("disabled", true);
+  await user.click(replace);
+  await user.click(publish);
+  await screen.findByText("Skill 已发布到公共库。");
+  const submission = requests.mock.calls.find(
+    ([path]) => path === "/admin/v1/skill-imports/public-import/skills",
+  );
+  expect(JSON.parse(String(submission?.[1]?.body))).toEqual({
+    id: "guide",
+    path: ".",
+    expected_version: 2,
+  });
+  expect(requests.mock.calls.some(([path]) => path.includes("/tenants/"))).toBe(
+    false,
+  );
+});
+
+test("public GitHub import submits the repository, ref, and subdirectory at platform scope", async () => {
+  const writes = fixture([
+    { path: "skills/invalid/SKILL.md", message: "Skill requires frontmatter" },
+  ]);
+  render(<PublicResources api={new Api("", "csrf-fixture")} />);
+  fireEvent.click(screen.getByRole("button", { name: "从 GitHub 导入" }));
+  fireEvent.change(screen.getByLabelText("公开 GitHub 仓库地址"), {
+    target: { value: "example/skills" },
+  });
+  fireEvent.change(screen.getByLabelText("分支、Tag 或 Commit"), {
+    target: { value: "v2" },
+  });
+  fireEvent.change(screen.getByLabelText("仓库子目录"), {
+    target: { value: "skills" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "解析仓库" }));
+  await screen.findByRole("heading", { name: "选择要发布的 Skill" });
+  expect(screen.getByText("未通过校验的 SKILL.md（1）")).toBeTruthy();
+  expect(screen.getByText("skills/invalid/SKILL.md")).toBeTruthy();
+  expect(writes[0]).toMatchObject({
+    path: "/admin/v1/skill-imports",
+    body: { repository: "example/skills", ref: "v2", path: "skills" },
+  });
+  expect(screen.queryByLabelText(/私有仓库凭证/)).toBeNull();
+});
+
+function fixture(skipped?: { path: string; message: string }[]) {
   const writes: { path: string; body: unknown; headers: Headers }[] = [];
   let installed = false,
     imported = false,
@@ -51,6 +281,7 @@ function fixture() {
             logs: "validated",
             result: {
               commit: "abcdef",
+              skipped,
               candidates: [
                 {
                   path: "skills/guide",

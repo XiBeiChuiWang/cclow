@@ -5,6 +5,8 @@ import { Api, errorText } from "./api";
 import { Empty, Loading, Modal, Notice, PageHeading } from "./components";
 import { useList } from "./useLoad";
 import { useConversation } from "./useConversation";
+import { RunActivity, type ReasoningDraft } from "./RunActivity";
+import { useRunTrace, type RunTraceData } from "./useRunTrace";
 import type { Resource, Run } from "./types";
 export function Monitor({ api }: { api: Api }) {
   const [tab, setTab] = useState("runs"),
@@ -222,19 +224,22 @@ function ConversationObservation({ api, id }: { api: Api; id: string }) {
       {state.loading ? (
         <Loading />
       ) : (
-        state.messages
-          .filter((m) => ["user", "assistant"].includes(m.role))
-          .map((m) => (
-            <article className={`debug-message ${m.role}`} key={m.id}>
-              <span>{m.role}</span>
-              <ReactMarkdown>
-                {m.content
-                  .filter((c) => c.type === "text")
-                  .map((c) => c.text)
-                  .join("\n")}
-              </ReactMarkdown>
-            </article>
-          ))
+        state.transcript.map((m) => (
+          <article className={`debug-message ${m.role}`} key={m.id}>
+            <span>{m.role}</span>
+            <ReactMarkdown>
+              {m.content
+                .filter((c) => c.type === "text")
+                .map((c) => c.text)
+                .join("\n")}
+            </ReactMarkdown>
+            {m.content.map((block, index) =>
+              block.type === "file_ref" && block.file_id ? (
+                <small key={index}>附件 · {block.file_id}</small>
+              ) : null,
+            )}
+          </article>
+        ))
       )}
     </>
   );
@@ -244,59 +249,71 @@ export function Inspection({
   run,
   onChanged,
   summaries = [],
+  activityRevision,
+  diagnostics,
+  traceInConversation = false,
 }: {
   api: Api;
   run: Run;
-  summaries?: { attempt_id: string; text: string; incomplete?: boolean }[];
+  summaries?: ReasoningDraft[];
+  activityRevision?: string;
+  diagnostics?: RunTraceData;
+  traceInConversation?: boolean;
   onChanged?: () => void;
 }) {
-  const [models, setModels] = useState<Resource[]>([]),
-    [tools, setTools] = useState<Resource[]>([]),
-    [artifacts, setArtifacts] = useState<Resource[]>([]),
+  const localTrace = useRunTrace(
+    api,
+    diagnostics ? undefined : run,
+    activityRevision,
+  );
+  const trace = diagnostics || localTrace;
+  const { models, tools } = trace;
+  const [artifacts, setArtifacts] = useState<Resource[]>([]),
+    [artifactError, setArtifactError] = useState(""),
     [error, setError] = useState(""),
     [logs, setLogs] = useState<Record<string, unknown>>({}),
     [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    setArtifacts([]);
+    setArtifactError("");
+    setLogs({});
+    setError("");
+  }, [api, run.id]);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const [m, t, a] = await Promise.all([
-          api.all<Resource>(
-            api.projectPath(`/runs/${run.id}/model-attempts?limit=100`),
-            controller.signal,
-          ),
-          api.all<Resource>(
-            api.projectPath(`/runs/${run.id}/tool-invocations?limit=100`),
-            controller.signal,
-          ),
-          api.all<Resource>(
-            api.projectPath(`/artifacts?run_id=${run.id}&limit=100`),
-            controller.signal,
-          ),
-        ]);
+        const items = await api.all<Resource>(
+          api.projectPath(`/artifacts?run_id=${run.id}&limit=100`),
+          controller.signal,
+        );
         if (!controller.signal.aborted) {
-          setModels(m);
-          setTools(t);
-          setArtifacts(a);
+          setArtifacts(items);
+          setArtifactError("");
           if (!["succeeded", "failed", "canceled"].includes(run.status))
             timer = setTimeout(load, 1500);
         }
       } catch (e) {
-        if (!controller.signal.aborted) setError(errorText(e));
+        if (!controller.signal.aborted) setArtifactError(errorText(e));
       }
     };
-    setModels([]);
-    setTools([]);
-    setArtifacts([]);
-    setLogs({});
-    setError("");
     void load();
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, run.id, run.status, refresh]);
+  }, [api, run.id, run.status, refresh, activityRevision]);
+  const loadToolLogs = async (id: string) => {
+    try {
+      const data = await api.request(
+        api.projectPath(`/tool-invocations/${id}/logs`),
+      );
+      setLogs((old) => ({ ...old, [id]: data }));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
   const resolve = async () => {
     if (!tools.some((t) => t.confirmation === "uncertain")) {
       setError("尚未找到结果不明的工具记录，请刷新运行检查器后重试。");
@@ -333,14 +350,21 @@ export function Inspection({
         <button
           className="icon-button"
           aria-label="刷新运行检查"
-          onClick={() => setRefresh((v) => v + 1)}
+          onClick={() => {
+            trace.refresh();
+            setRefresh((v) => v + 1);
+          }}
         >
           <RefreshCw size={15} />
         </button>
       </div>
       <code className="run-id">{run.id}</code>
       {run.error && <Notice>{run.error.message || run.error.code}</Notice>}
-      {error && <Notice>{error}</Notice>}
+      {(error ||
+        artifactError ||
+        (run.trigger_type !== "debug" && trace.error)) && (
+        <Notice>{error || artifactError || trace.error}</Notice>
+      )}
       <dl className="run-facts">
         <div>
           <dt>触发来源</dt>
@@ -369,53 +393,14 @@ export function Inspection({
           </button>
         </div>
       )}
-      {run.trigger_type === "debug" && (
-        <>
-          <h4>推理摘要</h4>
-          {models
-            .filter((m) => m.reasoning_summary)
-            .map((model) => (
-              <details
-                className="trace-item"
-                key={model.id}
-                open={
-                  summaries.some((s) => s.attempt_id === model.id) || undefined
-                }
-              >
-                <summary>模型调用 {String(model.attempt_number)}</summary>
-                <p style={{ whiteSpace: "pre-wrap" }}>
-                  {String(model.reasoning_summary)}
-                </p>
-              </details>
-            ))}
-          {summaries
-            .filter(
-              (s) =>
-                !models.some(
-                  (m) => m.id === s.attempt_id && m.reasoning_summary,
-                ),
-            )
-            .map((summary) => (
-              <details className="trace-item" key={summary.attempt_id} open>
-                <summary>
-                  {summary.incomplete ||
-                  ["succeeded", "failed", "canceled"].includes(run.status) ||
-                  models.some(
-                    (m) =>
-                      m.id === summary.attempt_id && m.status !== "running",
-                  )
-                    ? "推理摘要 · 部分内容"
-                    : "推理摘要 · 接收中"}
-                </summary>
-                <p style={{ whiteSpace: "pre-wrap" }}>{summary.text}</p>
-              </details>
-            ))}
-          {!summaries.length && !models.some((m) => m.reasoning_summary) && (
-            <p className="muted-text">
-              暂无摘要。可在 Responses 模型配置中开启调试推理摘要。
-            </p>
-          )}
-        </>
+      {run.trigger_type === "debug" && !traceInConversation && (
+        <RunActivity
+          key={run.id}
+          api={api}
+          run={run}
+          trace={trace}
+          summaries={summaries}
+        />
       )}
       <h4>
         模型调用 <span>{models.length}</span>
@@ -452,41 +437,36 @@ export function Inspection({
       ) : (
         <p className="muted-text">尚无模型调用记录</p>
       )}
-      <h4>
-        工具执行 <span>{tools.length}</span>
-      </h4>
-      {tools.length ? (
-        tools.map((tool) => (
-          <details className="trace-item" key={tool.id}>
-            <summary>
-              {tool.skill_name
-                ? `读取 Skill · ${String(tool.skill_name)}`
-                : String(tool.tool_name || tool.name || tool.id)}
-              <span>{String(tool.confirmation || tool.state || "")}</span>
-            </summary>
-            <pre>{JSON.stringify(tool, null, 2)}</pre>
-            <button
-              className="text-button"
-              onClick={async () => {
-                try {
-                  const data = await api.request(
-                    api.projectPath(`/tool-invocations/${tool.id}/logs`),
-                  );
-                  setLogs((v) => ({ ...v, [tool.id]: data }));
-                } catch (e) {
-                  setError(errorText(e));
-                }
-              }}
-            >
-              读取受控日志
-            </button>
-            {logs[tool.id] !== undefined && (
-              <pre>{JSON.stringify(logs[tool.id], null, 2)}</pre>
-            )}
-          </details>
-        ))
-      ) : (
-        <p className="muted-text">尚无工具执行</p>
+      {run.trigger_type !== "debug" && (
+        <>
+          <h4>
+            工具执行 <span>{tools.length}</span>
+          </h4>
+          {tools.length ? (
+            tools.map((tool) => (
+              <details className="trace-item" key={tool.id}>
+                <summary>
+                  {tool.skill_name
+                    ? `读取 Skill · ${String(tool.skill_name)}`
+                    : String(tool.tool_name || tool.name || tool.id)}
+                  <span>{String(tool.confirmation || tool.state || "")}</span>
+                </summary>
+                <pre>{JSON.stringify(tool, null, 2)}</pre>
+                <button
+                  className="text-button"
+                  onClick={() => loadToolLogs(tool.id)}
+                >
+                  读取受控日志
+                </button>
+                {logs[tool.id] !== undefined && (
+                  <pre>{JSON.stringify(logs[tool.id], null, 2)}</pre>
+                )}
+              </details>
+            ))
+          ) : (
+            <p className="muted-text">尚无工具执行</p>
+          )}
+        </>
       )}
       <h4>
         产物 <span>{artifacts.length}</span>

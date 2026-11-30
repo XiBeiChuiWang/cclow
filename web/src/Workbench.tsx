@@ -8,16 +8,26 @@ import {
   Square,
   X,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { Api, errorText } from "./api";
 import { Empty, Loading, Notice, PageHeading } from "./components";
 import { Inspection } from "./Monitor";
-import { useConversation } from "./useConversation";
+import { useConversation, type Draft } from "./useConversation";
 import { useList } from "./useLoad";
-import type { Conversation, Resource, Run } from "./types";
+import { useRunTrace } from "./useRunTrace";
+import { WorkbenchTurn } from "./WorkbenchTurn";
+import type { Conversation, Message, Resource, Run } from "./types";
 const active = (r: Run) =>
   !["succeeded", "failed", "canceled"].includes(r.status);
+
+function openConversationTrace(runId: string) {
+  const trace = document.getElementById(`debug-trace-${runId}`);
+  if (!(trace instanceof HTMLButtonElement)) return false;
+  if (trace.getAttribute("aria-expanded") === "false") trace.click();
+  trace.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  trace.focus({ preventScroll: true });
+  return true;
+}
+
 export function Workbench({ api }: { api: Api }) {
   const agents = useList<Resource>(api, api.projectPath("/agents?limit=100")),
     history = useList<Conversation>(
@@ -31,10 +41,13 @@ export function Workbench({ api }: { api: Api }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [files, setFiles] = useState<Resource[]>([]),
-    [selectedRun, setSelectedRun] = useState("");
+    [selectedRun, setSelectedRun] = useState(params.get("run") || "");
   const state = useConversation(api, id),
+    requestedRun = useRef(params.get("run")),
     fileInput = useRef<HTMLInputElement>(null),
-    bottom = useRef<HTMLDivElement>(null),
+    chatViewport = useRef<HTMLDivElement>(null),
+    chatContent = useRef<HTMLDivElement>(null),
+    followTail = useRef(true),
     controller = useRef(new AbortController()),
     conversationRequest = useRef<{ agent: string; key: string } | null>(null),
     pendingRun = useRef<{
@@ -56,11 +69,66 @@ export function Workbench({ api }: { api: Api }) {
       setAgent(agents.items[0].id);
   }, [agent, agents.items, history.items, id]);
   useEffect(() => {
-    bottom.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-  }, [state.messages, state.drafts]);
+    followTail.current = true;
+  }, [id]);
+  useEffect(() => {
+    const content = chatContent.current;
+    if (!content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const viewport = chatViewport.current;
+      if (viewport && followTail.current)
+        viewport.scrollTop = viewport.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const viewport = chatViewport.current;
+    if (viewport && followTail.current)
+      viewport.scrollTop = viewport.scrollHeight;
+  }, [state.transcript, state.drafts]);
   const currentAgent = agents.items.find((a) => a.id === agent),
     running = state.runs.find(active),
     inspected = state.runs.find((r) => r.id === selectedRun) || state.runs[0];
+  const activityRevision = (runId?: string) =>
+    !state.toolUpdate?.runId || state.toolUpdate.runId === runId
+      ? state.toolUpdate?.id
+      : undefined;
+  const diagnostics = useRunTrace(
+    api,
+    inspected,
+    activityRevision(inspected?.id),
+  );
+  const byRun = new Map(state.runs.map((run) => [run.id, run]));
+  const visibleMessages = new Set(
+    state.transcript.map((message) => message.id),
+  );
+  const turns = new Map<string, { messages: Message[]; drafts: Draft[] }>();
+  const getTurn = (runId: string) => {
+    const existing = turns.get(runId);
+    if (existing) return existing;
+    const next = { messages: [], drafts: [] };
+    turns.set(runId, next);
+    return next;
+  };
+  for (const message of state.messages) {
+    if (message.role === "user" || message.role === "assistant")
+      getTurn(message.run_id).messages.push(message);
+  }
+  for (const draft of state.drafts) getTurn(draft.run_id).drafts.push(draft);
+  const traceInConversation =
+    inspected?.trigger_type === "debug" &&
+    state.transcript.some(
+      (message) => message.role === "user" && message.run_id === inspected.id,
+    );
+  const summariesFor = (runId: string) =>
+    state.summaries.filter((summary) => summary.run_id === runId);
+  useEffect(() => {
+    if (requestedRun.current && openConversationTrace(requestedRun.current)) {
+      followTail.current = false;
+      requestedRun.current = null;
+    }
+  }, [state.transcript, inspected?.id]);
   const ensureConversation = async () => {
     if (id) return id;
     if (!agent) throw new Error("请先创建并选择 Agent");
@@ -257,76 +325,78 @@ export function Workbench({ api }: { api: Api }) {
             <strong>与 Agent 对话</strong>
             <small>{id ? "管理专用上下文" : "选择 Agent 后即可开始"}</small>
           </header>
-          <div className="debug-messages">
-            {state.loading ? (
-              <Loading />
-            ) : !state.messages.length && !state.drafts.length ? (
-              <Empty
-                icon={<FlaskConical size={28} />}
-                title="先在这里验证一次任务"
-              >
-                <p>发送问题、上传文件，观察模型与工具如何完成工作。</p>
-                <div className="suggestion-row">
-                  {[
-                    "介绍你的能力和可使用的工具",
-                    "检索项目知识，整理一份要点摘要",
-                  ].map((prompt) => (
-                    <button key={prompt} onClick={() => setText(prompt)}>
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </Empty>
-            ) : null}
-            {state.messages
-              .filter((m) => m.role === "user" || m.role === "assistant")
-              .map((message) => (
-                <article
-                  className={`debug-message ${message.role}`}
-                  key={message.id}
+          <div
+            className="debug-messages"
+            ref={chatViewport}
+            onScroll={(event) => {
+              const viewport = event.currentTarget;
+              followTail.current =
+                viewport.scrollHeight -
+                  viewport.scrollTop -
+                  viewport.clientHeight <
+                60;
+            }}
+          >
+            <div ref={chatContent}>
+              {state.loading ? (
+                <Loading />
+              ) : !state.transcript.length && !state.drafts.length ? (
+                <Empty
+                  icon={<FlaskConical size={28} />}
+                  title="先在这里验证一次任务"
+                  action={
+                    <div className="suggestion-row">
+                      {[
+                        "介绍你的能力和可使用的工具",
+                        "检索项目知识，整理一份要点摘要",
+                      ].map((prompt) => (
+                        <button key={prompt} onClick={() => setText(prompt)}>
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  }
                 >
-                  <span>{message.role === "user" ? "你" : "Agent"}</span>
-                  <div className="markdown">
-                    {message.content.map((block, index) =>
-                      block.type === "text" ? (
-                        <ReactMarkdown key={index} remarkPlugins={[remarkGfm]}>
-                          {block.text || ""}
-                        </ReactMarkdown>
-                      ) : block.type === "file_ref" ? (
-                        <small key={index}>附件 · {block.file_id}</small>
-                      ) : null,
-                    )}
-                  </div>
-                </article>
+                  发送问题、上传文件，观察模型与工具如何完成工作。
+                </Empty>
+              ) : null}
+              {[...turns].map(([runId, turn]) => (
+                <WorkbenchTurn
+                  key={runId}
+                  api={api}
+                  run={byRun.get(runId)}
+                  messages={turn.messages}
+                  visible={visibleMessages}
+                  drafts={turn.drafts}
+                  autoOpen={
+                    runId === inspected?.id ||
+                    runId === (running || state.runs[0])?.id
+                  }
+                  shared={runId === inspected?.id ? diagnostics : undefined}
+                  revision={activityRevision(runId)}
+                  summaries={summariesFor(runId)}
+                />
               ))}
-            {state.drafts.map((d) => (
-              <article
-                className="debug-message assistant streaming"
-                key={d.message_id}
-              >
-                <span>Agent · 生成中</span>
-                <div className="markdown">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                    {d.text || "正在思考…"}
-                  </ReactMarkdown>
-                </div>
-              </article>
-            ))}
-            {running && !state.drafts.some((d) => d.run_id === running.id) && (
-              <p className="muted-text" role="status">
-                {running.status === "queued"
-                  ? "等待执行…"
-                  : running.status === "running"
-                    ? "Agent 正在处理，可在右侧查看进度。"
-                    : ""}
-              </p>
-            )}
-            {state.runs.find((r) => r.status === "failed")?.error && (
-              <Notice>
-                {state.runs.find((r) => r.status === "failed")!.error!.message}
-              </Notice>
-            )}
-            <div ref={bottom} />
+              {running &&
+                !state.drafts.some((d) => d.run_id === running.id) && (
+                  <p className="muted-text" role="status">
+                    {running.status === "queued"
+                      ? "等待执行…"
+                      : running.status === "running" ||
+                          running.status === "waiting_tool"
+                        ? "Agent 正在处理，可查看这轮的运行过程。"
+                        : ""}
+                  </p>
+                )}
+              {state.runs.find((r) => r.status === "failed")?.error && (
+                <Notice>
+                  {
+                    state.runs.find((r) => r.status === "failed")!.error!
+                      .message
+                  }
+                </Notice>
+              )}
+            </div>
           </div>
           <form
             className="debug-composer"
@@ -448,13 +518,25 @@ export function Workbench({ api }: { api: Api }) {
               ))}
             </select>
           )}
+          {traceInConversation && (
+            <button
+              className="text-button inspector-trace-link"
+              onClick={() => {
+                if (openConversationTrace(inspected.id))
+                  followTail.current = false;
+              }}
+            >
+              查看对话中的运行过程
+            </button>
+          )}
           {inspected ? (
             <Inspection
               api={api}
               run={inspected}
-              summaries={state.summaries.filter(
-                (summary) => summary.run_id === inspected.id,
-              )}
+              activityRevision={activityRevision(inspected.id)}
+              diagnostics={diagnostics}
+              traceInConversation={traceInConversation}
+              summaries={summariesFor(inspected.id)}
               onChanged={state.reload}
             />
           ) : (

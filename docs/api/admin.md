@@ -12137,7 +12137,7 @@ Replay facts and observe live progress
 
 鉴权：管理员。
 
-Durable IDs are conversation_id:seq (seq serialized as decimal string). Transient deltas and stream.ready/error controls have no ID. Resume only from the last durable ID; reconcile snapshot after reconnect. Slow clients reconnect; disconnect does not cancel the run. Transient progress is best effort and can precede replayed facts. Reverse proxies must disable buffering. Send Authorization: Bearer in headers; browser clients should use fetch streaming when custom authorization headers are needed. Cursor is exclusive; query/header cursors must agree. Invalid or unauthorized requests return problem JSON before opening the stream. Heartbeats are comments approximately every 10 seconds. The stream remains open after a run finishes because it belongs to the conversation. Ignore unknown event types; transient frames must not inherit a durable ID from the previous frame. See docs/http-sse-integration.md. 管理调试任务支持无 ID 的 reasoning_summary.delta。data 为与回答增量同结构的信封，按 attempt_id 和 delta_index 合并。已完成摘要可通过模型调用详情读取。
+Durable IDs are conversation_id:seq (seq serialized as decimal string). Transient deltas and stream.ready/error controls have no ID. Resume only from the last durable ID; reconcile snapshot after reconnect. Slow clients reconnect; disconnect does not cancel the run. Transient progress is best effort and can precede replayed facts. Reverse proxies must disable buffering. Send Authorization: Bearer in headers; browser clients should use fetch streaming when custom authorization headers are needed. Cursor is exclusive; query/header cursors must agree. Invalid or unauthorized requests return problem JSON before opening the stream. Heartbeats are comments approximately every 10 seconds. The stream remains open after a run finishes because it belongs to the conversation. Ignore unknown event types; transient frames must not inherit a durable ID from the previous frame. See docs/http-sse-integration.md. 管理调试任务支持无 ID 的 reasoning_summary.delta。data 为与回答增量同结构的信封，按 attempt_id 和 delta_index 合并。已完成摘要可通过模型调用详情读取。 调试工作台收到持久事件 tool.invocation_started 或 tool.invocation_finished 后，可重新读取该任务的工具调用列表获取最新执行详情。
 
 | 参数 | 位置 | 必填 | 定义 |
 | --- | --- | --- | --- |
@@ -17038,13 +17038,1170 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
 }
 ```
 
+## GET /admin/v1/management-jobs/{job_id}
+
+获取平台管理任务
+
+鉴权：管理员。
+
+根据任务 ID 读取平台任务状态和日志。平台任务的 tenant_id 为空。查看项目任务时使用对应的项目接口。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `job_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "请求或候选输入无效。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "需要平台管理权限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "平台任务或候选不存在。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/management-jobs/{job_id}/cancellations
+
+取消平台管理任务
+
+鉴权：管理员。
+
+登记平台任务的取消意图。未开始任务可直接 canceled，执行中先 canceling。无请求体。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `job_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+返回定义：
+
+```json
+{
+  "202": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "description": "平台任务地址 /admin/v1/management-jobs/{job_id}。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  },
+  "400": {
+    "description": "请求或候选输入无效。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "需要平台管理权限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "平台任务或候选不存在。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/skill-imports
+
+上传包或从公开 GitHub 仓库创建公共 Skill 导入任务
+
+鉴权：管理员。
+
+暂存文件和验证 Skill 供管理员选择。支持单个 ZIP 文件（最多 20 MiB）、SKILL.md（最多 1 MiB）或公开 GitHub 仓库。GitHub ref 解析为实际 commit，再下载最多 64 MiB 的归档。解包验证沿用项目 Skill 的规则。任务完整结果最多 8 MiB，超限返回 MANAGEMENT_RESULT_TOO_LARGE，可缩小仓库子目录或分批导入。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/PublicSkillImportRequest"
+      }
+    },
+    "multipart/form-data": {
+      "schema": {
+        "$ref": "#/components/schemas/SkillImportUpload"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "202": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "description": "平台任务地址 /admin/v1/management-jobs/{job_id}。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  },
+  "400": {
+    "description": "请求或候选输入无效。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "需要平台管理权限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "平台任务或候选不存在。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "413": {
+    "description": "请求或文件超过允许大小。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "Content-Type 不支持。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "429": {
+    "description": "MANAGEMENT_QUEUE_FULL；管理任务队列容量已满，稍后用同一幂等键重试。",
+    "headers": {
+      "Retry-After": {
+        "description": "当前建议 1 秒后重试。",
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      }
+    },
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/skill-imports/{job_id}/skills
+
+发布已验证的候选到公共 Skill 库
+
+鉴权：管理员。
+
+使用成功的平台导入任务及其候选 path。创建时省略 expected_version 或传 0，返回 201。更新时携带当前资源版本，成功返回 200 和新修订。项目中的现有引用继续使用原来选择的修订。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `job_id` | path | 是 | `{"type": "string", "minLength": 1}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[A-Za-z0-9_.:-]+$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/SkillImportApplyRequest"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "201": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/PlatformSkill"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "公共 Skill 详情地址 /admin/v1/skills/{resource_id}。"
+      },
+      "ETag": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "资源版本强标签，例如 \"v3\"。"
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  },
+  "400": {
+    "description": "请求或候选输入无效。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "需要平台管理权限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "平台任务或候选不存在。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "当前资源版本已变化；读取新版本后明确重试。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "Content-Type 不支持。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "200": {
+    "description": "更新已有资源成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/PlatformSkill"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "公共 Skill 详情地址 /admin/v1/skills/{resource_id}。"
+      },
+      "ETag": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "资源版本强标签，例如 \"v3\"。"
+      },
+      "Idempotency-Replayed": {
+        "schema": {
+          "type": "string",
+          "const": "true"
+        },
+        "description": "仅同一命令重放时输出。"
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/skill-groups
+
+列出公共 Skill 组
+
+鉴权：管理员。
+
+按组 ID 分页列出当前公共 Skill 组及其固定成员。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `limit` | query | 否 | `{"type": "integer", "minimum": 1, "maximum": 100, "default": 20}` |
+| `cursor` | query | 否 | `{"type": "string"}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "组列表。",
+    "content": {
+      "application/json": {
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/PlatformSkillGroup"
+              }
+            },
+            "has_more": {
+              "type": "boolean"
+            },
+            "next_cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "items",
+            "has_more"
+          ]
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "请求、组名或成员无效。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效、过期或缺失。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "需要管理员权限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理端持久化不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/skill-groups
+
+创建公共 Skill 组
+
+鉴权：管理员。
+
+保存可批量添加到项目的公共 Skill 组。成员引用当前仍在公共库中启用的 Skill 的具体已发布修订。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,256}$"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/PlatformSkillGroupWrite"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "201": {
+    "description": "已创建。",
+    "headers": {
+      "Location": {
+        "description": "公共 Skill 组详情地址。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "ETag": {
+        "description": "资源版本强标签，例如 \"v1\"。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Idempotency-Replayed": {
+        "description": "同一命令重放时返回。",
+        "schema": {
+          "type": "string",
+          "const": "true"
+        }
+      }
+    },
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/PlatformSkillGroup"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "请求、组名或成员无效。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效、过期或缺失。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "需要管理员权限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "组 ID 已存在、幂等键冲突或引用的公共 Skill 已退役。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "413": {
+    "description": "请求体超出大小限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "请求媒体类型错误。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理端持久化不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/skill-groups/{resource_id}
+
+读取公共 Skill 组
+
+鉴权：管理员。
+
+返回组版本和成员固定的公共 Skill 修订。发布新 Skill 修订后，组仍引用原修订。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `resource_id` | path | 是 | `{"type": "string", "pattern": "^[A-Za-z0-9_-]{1,96}$"}` |
+| `If-None-Match` | header | 否 | `{"type": "string"}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "组详情。",
+    "headers": {
+      "ETag": {
+        "description": "资源版本强标签，例如 \"v1\"。",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/PlatformSkillGroup"
+        }
+      }
+    }
+  },
+  "304": {
+    "description": "组未修改。",
+    "headers": {
+      "ETag": {
+        "description": "资源版本强标签，例如 \"v1\"。",
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效、过期或缺失。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "需要管理员权限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "组不存在或已退役。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理端持久化不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## PATCH /admin/v1/skill-groups/{resource_id}
+
+更新公共 Skill 组
+
+鉴权：管理员。
+
+使用 JSON Merge Patch 更新组名或完整成员列表。更新时校验全部成员引用。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `resource_id` | path | 是 | `{"type": "string", "pattern": "^[A-Za-z0-9_-]{1,96}$"}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,256}$"}` |
+| `If-Match` | header | 是 | `{"type": "string"}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/merge-patch+json": {
+      "schema": {
+        "$ref": "#/components/schemas/PlatformSkillGroupPatch"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "已更新。",
+    "headers": {
+      "ETag": {
+        "description": "资源版本强标签，例如 \"v1\"。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Idempotency-Replayed": {
+        "description": "同一命令重放时返回。",
+        "schema": {
+          "type": "string",
+          "const": "true"
+        }
+      }
+    },
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/PlatformSkillGroup"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "请求、组名或成员无效。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效、过期或缺失。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "需要管理员权限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "组不存在或已退役。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "组 ID 已存在、幂等键冲突或引用的公共 Skill 已退役。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "资源版本不匹配。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "请求媒体类型错误。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "必须提供 If-Match。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理端持久化不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## DELETE /admin/v1/skill-groups/{resource_id}
+
+退役公共 Skill 组
+
+鉴权：管理员。
+
+从公共 Skill 组列表移除该组。项目已经添加的 Skill 继续使用所选修订。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `resource_id` | path | 是 | `{"type": "string", "pattern": "^[A-Za-z0-9_-]{1,96}$"}` |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,256}$"}` |
+| `If-Match` | header | 是 | `{"type": "string"}` |
+
+返回定义：
+
+```json
+{
+  "204": {
+    "description": "已退役。",
+    "headers": {
+      "ETag": {
+        "description": "资源版本强标签，例如 \"v1\"。",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Idempotency-Replayed": {
+        "description": "同一命令重放时返回。",
+        "schema": {
+          "type": "string",
+          "const": "true"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "请求、组名或成员无效。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效、过期或缺失。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "需要管理员权限。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "组不存在或已退役。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "组 ID 已存在、幂等键冲突或引用的公共 Skill 已退役。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "412": {
+    "description": "资源版本不匹配。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "428": {
+    "description": "必须提供 If-Match。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理端持久化不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
 ## GET /admin/v1/skills
 
 读取平台公共 Skill
 
 鉴权：管理员。
 
-平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。
+公共 Skill 可以直接导入，也可以从项目发布。项目引用具体修订。退役后停止接受新引用，现有引用继续使用所选修订。
 
 | 参数 | 位置 | 必填 | 定义 |
 | --- | --- | --- | --- |
@@ -17295,7 +18452,7 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
 
 鉴权：管理员。
 
-平台管理员可发布已有项目的 Skill。发布固定内容，项目引用具体修订。退役后不再提供给新选择，已引用修订可继续使用。
+公共 Skill 可以直接导入，也可以从项目发布。项目引用具体修订。退役后停止接受新引用，现有引用继续使用所选修订。
 
 | 参数 | 位置 | 必填 | 定义 |
 | --- | --- | --- | --- |
@@ -17862,6 +19019,343 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
   },
   "503": {
     "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/assistant/turns
+
+在后台配置助手中提交一轮对话
+
+鉴权：管理员。
+
+按请求选择一个启用的公共模型。SSE 使用 assistant.ready、assistant.text、assistant.activity、assistant.done、assistant.error 事件。文本包含 id 和 text。活动包含 id、name、status、message，可带 job_id 和短期授权 url。同一活动 ID 更新原位置。断开后后台已经受理的管理任务按任务状态继续，重新打开后台可查具体资源或任务。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/AdminAssistantTurn"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "当前轮的配置助手 SSE 事件流",
+    "content": {
+      "text/event-stream": {
+        "schema": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## POST /admin/v1/cli-installations
+
+安装公共 CLI
+
+鉴权：管理员。
+
+在启用 local 的执行节点安装到公共软件目录，成功后可在项目中选择相应版本。相同现有版本可复用。使用返回的任务 ID 读取进度、日志和实际版本。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `Idempotency-Key` | header | 是 | `{"type": "string", "minLength": 1, "maxLength": 256}` |
+
+请求定义：
+
+```json
+{
+  "required": true,
+  "content": {
+    "application/json": {
+      "schema": {
+        "$ref": "#/components/schemas/SharedCLIInstallation"
+      }
+    }
+  }
+}
+```
+
+返回定义：
+
+```json
+{
+  "202": {
+    "description": "已受理公共软件安装任务",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJob"
+        }
+      }
+    },
+    "headers": {
+      "Location": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "平台级管理任务详情路径。"
+      }
+    }
+  },
+  "400": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "415": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "Problem",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  }
+}
+```
+
+## GET /admin/v1/management-jobs
+
+列出平台安装与导入任务
+
+鉴权：管理员。
+
+返回平台级的持久管理任务，可查询公共 CLI 安装和公共 Skill 导入的状态。
+
+| 参数 | 位置 | 必填 | 定义 |
+| --- | --- | --- | --- |
+| `limit` | query | 否 | `{"type": "integer", "minimum": 1, "maximum": 100, "default": 20}` |
+| `cursor` | query | 否 | `{"type": "string"}` |
+| `status` | query | 否 | `{"type": "string", "enum": ["queued", "running", "canceling", "canceled", "succeeded", "failed", "needs_attention"]}` |
+
+返回定义：
+
+```json
+{
+  "200": {
+    "description": "成功",
+    "content": {
+      "application/json": {
+        "schema": {
+          "$ref": "#/components/schemas/ManagementJobPage"
+        }
+      }
+    }
+  },
+  "400": {
+    "description": "输入、身份归属、相对路径或一次性会话无效；读取 code 判断具体原因。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "401": {
+    "description": "Bearer 凭证无效/过期。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "403": {
+    "description": "身份用途或个人账号归属不允许；服务 Key 缺少可信 UserID 也会拒绝。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "项目、资源或可见账号不存在；跨项目/跨用户对象不披露。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "409": {
+    "description": "幂等输入冲突、版本冲突、任务未完成、输入不可用或队列/会话限制。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "503": {
+    "description": "管理存储、主密钥、部署能力或所需凭证不可用。",
+    "content": {
+      "application/problem+json": {
+        "schema": {
+          "$ref": "#/components/schemas/Problem"
+        }
+      }
+    }
+  },
+  "default": {
+    "description": "其他失败，RFC 9457 Problem；不得解析错误文案作为状态机。",
     "content": {
       "application/problem+json": {
         "schema": {
@@ -20745,6 +22239,10 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     "message_count": {
       "type": "integer"
     },
+    "message_id": {
+      "type": "string",
+      "description": "该模型调用关联的消息 ID，可用于将推理摘要与已保存的助手消息关联。"
+    },
     "model_id": {
       "type": "string"
     },
@@ -20799,6 +22297,15 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     "reasoning_summary": {
       "type": "string",
       "description": "调试任务中可展示的提供方推理摘要，最多 32 KiB。"
+    },
+    "reasoning_summary_status": {
+      "type": "string",
+      "enum": [
+        "requested",
+        "disabled",
+        "unsupported"
+      ],
+      "description": "调试模型调用的摘要请求状态。requested 表示已配置请求摘要，实际返回内容见 reasoning_summary。"
     },
     "reasoning_tokens": {
       "type": "integer",
@@ -20993,6 +22500,69 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     },
     "tool_name": {
       "type": "string"
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "管理员调试任务的执行详情。命令预览最多 2048 字节，标准输出和错误输出各最多 4096 字节。",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "skill_name": {
+          "type": "string"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string"
+        },
+        "output_limited": {
+          "type": "boolean"
+        },
+        "workspace_changes": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "工作区文件工具的结果，或命令前后从文件元数据检测到的变化，最多 100 项。",
+          "properties": {
+            "limited": {
+              "type": "boolean"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "change": {
+                    "type": "string",
+                    "enum": [
+                      "created",
+                      "modified",
+                      "deleted",
+                      "written"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "change"
+                ]
+              }
+            }
+          },
+          "required": [
+            "files"
+          ]
+        }
+      }
     },
     "skill_name": {
       "type": "string",
@@ -23979,6 +25549,28 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
       },
       "maxItems": 128
     },
+    "skipped": {
+      "type": "array",
+      "description": "GitHub 扫描中未通过单包校验的文件。有效候选仍可发布。",
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "仓库相对 SKILL.md 路径。"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "message"
+        ]
+      }
+    },
     "source": {
       "$ref": "#/components/schemas/SkillProvenance"
     }
@@ -24016,7 +25608,7 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     },
     "path": {
       "type": "string",
-      "description": "可选仓库子目录；相对路径，不能含空段、.、..、反斜线或绝对路径。",
+      "description": "可选仓库相对子目录。递归查找 SKILL.md，留空时扫描整个仓库。路径不能含空段、.、..、反斜线或绝对路径。",
       "examples": [
         "skills"
       ]
@@ -24025,6 +25617,42 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
       "type": "string",
       "description": "仅私有仓库需要：本项目密钥库 cli-purpose 引用 secret:<id>。不能填写原始 Token、平台密钥或环境变量。",
       "pattern": "^secret:[A-Za-z0-9_-]+$"
+    }
+  },
+  "required": [
+    "repository"
+  ],
+  "additionalProperties": false
+}
+```
+
+## PublicSkillImportRequest
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "repository": {
+      "type": "string",
+      "description": "公开 GitHub 仓库的 owner/repo 或 https://github.com/owner/repo。",
+      "examples": [
+        "acme/agent-skills"
+      ]
+    },
+    "ref": {
+      "type": "string",
+      "description": "branch、tag 或 commit；支持带斜线的 ref。下载前固定为实际 commit。",
+      "maxLength": 1024,
+      "examples": [
+        "feature/updated-skill"
+      ]
+    },
+    "path": {
+      "type": "string",
+      "description": "可选仓库相对子目录。递归查找 SKILL.md，留空时扫描整个仓库。路径不能含空段、.、..、反斜线或绝对路径。",
+      "examples": [
+        "skills"
+      ]
     }
   },
   "required": [
@@ -24279,7 +25907,8 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
       "type": "string"
     },
     "tenant_id": {
-      "type": "string"
+      "type": "string",
+      "description": "关联项目 ID。平台任务使用空字符串。"
     },
     "conversation_id": {
       "type": "string"
@@ -24773,6 +26402,9 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
         "$ref": "#/components/schemas/CLIRequirement"
       }
     },
+    "provenance": {
+      "$ref": "#/components/schemas/SkillProvenance"
+    },
     "retired": {
       "type": "boolean"
     },
@@ -24811,5 +26443,208 @@ action=login/status/logout，对 cli_profile 在所选环境与独立持久 Prof
     "id",
     "revision_id"
   ]
+}
+```
+
+## PlatformSkillGroup
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "\\S"
+    },
+    "skills": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "uniqueItems": true,
+      "description": "按组内顺序排列的固定公共 Skill 修订。每个 Skill ID 只能出现一次。",
+      "items": {
+        "$ref": "#/components/schemas/PlatformSkillRef"
+      }
+    },
+    "scope": {
+      "const": "platform"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "revision_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "retired": {
+      "type": "boolean"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "skills",
+    "scope",
+    "version",
+    "revision_id",
+    "retired",
+    "created_at",
+    "updated_at"
+  ]
+}
+```
+
+## PlatformSkillGroupWrite
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "\\S"
+    },
+    "skills": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "uniqueItems": true,
+      "description": "按组内顺序排列的固定公共 Skill 修订。每个 Skill ID 只能出现一次。",
+      "items": {
+        "$ref": "#/components/schemas/PlatformSkillRef"
+      }
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "skills"
+  ]
+}
+```
+
+## PlatformSkillGroupPatch
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,96}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "\\S"
+    },
+    "skills": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "uniqueItems": true,
+      "description": "按组内顺序排列的固定公共 Skill 修订。每个 Skill ID 只能出现一次。",
+      "items": {
+        "$ref": "#/components/schemas/PlatformSkillRef"
+      }
+    }
+  }
+}
+```
+
+## AdminAssistantTurn
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "model_id",
+    "messages"
+  ],
+  "properties": {
+    "model_id": {
+      "type": "string",
+      "description": "已启用的公共模型资源 ID。"
+    },
+    "messages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "description": "当前会话的可见文本，最后一条必须是 user。每条最多 12 KiB UTF-8，总计最多 48 KiB。",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "content"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+## SharedCLIInstallation
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "enum": [
+        "lark-cli"
+      ],
+      "description": "公共安装目录中可托管的 CLI。"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "可选精确 SemVer。省略时优先复用公共目录当前版本，缺失时安装稳定版。"
+    }
+  }
 }
 ```

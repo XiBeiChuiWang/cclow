@@ -3,9 +3,11 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/config"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
+	storemysql "github.com/XiBeiChuiWang/cclow/internal/store/mysql"
 	"log/slog"
 	"path/filepath"
 	"sync"
@@ -43,6 +45,7 @@ func NewManagementWorker(m *Manager) *ManagementWorker {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &ManagementWorker{manager: m, handlers: map[string]ManagementHandler{}, ctx: ctx, cancel: cancel, done: make(chan struct{}), owner: core.NewID("management_worker")}
 	w.Handle("cli_install", m.installCLI)
+	w.Handle(sharedCLIInstallKind, m.installSharedCLI)
 	w.Handle("cli_check", m.checkCLIInventory)
 	return w
 }
@@ -102,6 +105,17 @@ func (w *ManagementWorker) Once(ctx context.Context) (bool, error) {
 	}
 	close(stop)
 	<-done
+	if problem == errSharedCLIPublished {
+		// The publication transaction already completed this lease. Refresh
+		// after stopping its heartbeat so polling does not interrupt the scan.
+		if ctx.Err() == nil {
+			_, _ = w.manager.SharedCLIInventory(ctx, true)
+		}
+		return true, nil
+	}
+	if errors.Is(problem, storemysql.ErrManagementPublicationUncertain) {
+		return true, problem
+	}
 	if ctx.Err() != nil {
 		return true, ctx.Err()
 	}

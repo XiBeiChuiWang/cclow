@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path"
@@ -32,6 +33,7 @@ type skillImportRequest struct {
 }
 type skillImportPreview struct {
 	Candidates []skills.ImportCandidate `json:"candidates"`
+	Skipped    []skills.ImportIssue     `json:"skipped,omitempty"`
 	Source     core.SkillProvenance     `json:"source"`
 }
 
@@ -57,6 +59,9 @@ func (m *Manager) skillImportRoot(tenant string) (string, error) {
 	if e != nil {
 		return "", e
 	}
+	if tenant == "" {
+		return filepath.Join(root, "skill-imports", "platform"), nil
+	}
 	return filepath.Join(root, "skill-imports", skillHash([]byte(tenant))), nil
 }
 func (m *Manager) skillPublishedRoot(tenant string) (string, error) {
@@ -67,8 +72,8 @@ func (m *Manager) skillPublishedRoot(tenant string) (string, error) {
 	return filepath.Join(root, "tenant-resources", skillHash([]byte(tenant))), nil
 }
 func (m *Manager) CreateSkillUploadImport(ctx context.Context, p core.Principal, filename string, content []byte, key string) (core.ManagementJob, bool, error) {
-	if e := skillManagerPrincipal(p); e != nil {
-		return core.ManagementJob{}, false, e
+	if !p.IsAdmin() {
+		return core.ManagementJob{}, false, core.Forbidden()
 	}
 	if filename != "SKILL.md" && (!strings.EqualFold(filepath.Ext(filename), ".zip") || filepath.Base(filename) != filename || strings.ContainsAny(filename, "\\\x00\r\n")) {
 		return core.ManagementJob{}, false, core.Invalid("INVALID_SKILL_IMPORT", "upload must be ZIP or SKILL.md")
@@ -108,19 +113,30 @@ func (m *Manager) CreateSkillUploadImport(ctx context.Context, p core.Principal,
 	return m.CreateManagementJob(ctx, p, "skill_import", "upload", j(skillImportRequest{UploadID: id, Filename: filename}), key)
 }
 func (m *Manager) CreateSkillGitHubImport(ctx context.Context, p core.Principal, in skills.GitHubImportRequest, key string) (core.ManagementJob, bool, error) {
-	if e := skillManagerPrincipal(p); e != nil {
-		return core.ManagementJob{}, false, e
+	if !p.IsAdmin() {
+		return core.ManagementJob{}, false, core.Forbidden()
 	}
 	if e := skills.ValidateGitHubImport(in); e != nil {
 		return core.ManagementJob{}, false, e
 	}
-	if in.CredentialRef != "" {
-		ref, ok := core.ParseSecretReference(in.CredentialRef)
-		if !ok || ref.Scope != core.ScopeProject || ref.Version != "" || !config.ValidID(ref.ID) {
-			return core.ManagementJob{}, false, core.Invalid("INVALID_SECRET_REFERENCE", "project vault credential reference required")
-		}
+	if e := skillImportCredential(p.TenantID, in.CredentialRef); e != nil {
+		return core.ManagementJob{}, false, e
 	}
 	return m.CreateManagementJob(ctx, p, "skill_import", "github", j(skillImportRequest{GitHub: &in}), key)
+}
+
+func skillImportCredential(tenant, credential string) error {
+	if credential == "" {
+		return nil
+	}
+	if tenant == "" {
+		return core.Invalid("INVALID_SECRET_REFERENCE", "public Skill imports require a public GitHub repository")
+	}
+	ref, ok := core.ParseSecretReference(credential)
+	if !ok || ref.Scope != core.ScopeProject || ref.Version != "" || !config.ValidID(ref.ID) {
+		return core.Invalid("INVALID_SECRET_REFERENCE", "project vault credential reference required")
+	}
+	return nil
 }
 
 // writeSkillPackage publishes a directory once. Existing directories are never
@@ -171,7 +187,7 @@ func (m *Manager) verifyImportedSkill(path, version string) (core.SkillPackage, 
 	return packages[0], nil
 }
 func (m *Manager) RunSkillImport(ctx context.Context, job core.ManagementJob, log func(string)) (map[string]any, error) {
-	if job.Kind != "skill_import" || job.TenantID == "" || !config.ValidID(job.ID) {
+	if job.Kind != "skill_import" || !config.ValidID(job.ID) {
 		return nil, core.Invalid("INVALID_SKILL_IMPORT", "invalid Skill management job")
 	}
 	if e := ctx.Err(); e != nil {
@@ -186,6 +202,7 @@ func (m *Manager) RunSkillImport(ctx context.Context, job core.ManagementJob, lo
 		return nil, e
 	}
 	var candidates []skills.ImportCandidate
+	var skipped []skills.ImportIssue
 	source := core.SkillProvenance{Kind: "upload"}
 	if in.GitHub != nil {
 		if in.UploadID != "" {
@@ -193,9 +210,8 @@ func (m *Manager) RunSkillImport(ctx context.Context, job core.ManagementJob, lo
 		}
 		token := ""
 		if in.GitHub.CredentialRef != "" {
-			ref, ok := core.ParseSecretReference(in.GitHub.CredentialRef)
-			if !ok || ref.Scope != core.ScopeProject || ref.Version != "" || !config.ValidID(ref.ID) {
-				return nil, core.Invalid("INVALID_SECRET_REFERENCE", "project vault credential reference required")
+			if e := skillImportCredential(job.TenantID, in.GitHub.CredentialRef); e != nil {
+				return nil, e
 			}
 			if m.Secrets == nil {
 				return nil, core.Invalid("SECRET_UNAVAILABLE", "project credential unavailable")
@@ -207,7 +223,11 @@ func (m *Manager) RunSkillImport(ctx context.Context, job core.ManagementJob, lo
 			token = secret.Value
 		}
 		log("Resolving GitHub reference and downloading immutable archive")
-		candidates, source, e = (skills.GitHubImporter{}).Import(ctx, *in.GitHub, token)
+		importer := skills.GitHubImporter{OnInvalid: func(issue skills.ImportIssue) {
+			skipped = append(skipped, issue)
+			log(fmt.Sprintf("Skipped %q (%q)", issue.Path, issue.Message))
+		}}
+		candidates, source, e = importer.Import(ctx, *in.GitHub, token)
 	} else {
 		if len(in.UploadID) != 64 || strings.Trim(in.UploadID, "0123456789abcdef") != "" {
 			return nil, core.Invalid("INVALID_SKILL_IMPORT", "management upload required")
@@ -245,9 +265,16 @@ func (m *Manager) RunSkillImport(ctx context.Context, job core.ManagementJob, lo
 		candidate.Contents = nil
 	}
 	log("Skill candidates validated; select a candidate to publish")
-	return map[string]any{"candidates": candidates, "source": source}, nil
+	result := map[string]any{"candidates": candidates, "source": source}
+	if len(skipped) > 0 {
+		result["skipped"] = skipped
+	}
+	return result, nil
 }
 func (m *Manager) skillCommandReplay(ctx context.Context, p core.Principal, id, key string, requestHash []byte) (core.ControlResource, bool, error) {
+	if p.TenantID == "" {
+		return m.Store.LookupPlatformRequest(ctx, p, "skills", id, key, requestHash)
+	}
 	raw, found, e := m.Store.LookupRequest(ctx, p, "control:skills:"+id, key, requestHash)
 	if e != nil || !found {
 		return core.ControlResource{}, found, e
@@ -257,8 +284,8 @@ func (m *Manager) skillCommandReplay(ctx context.Context, p core.Principal, id, 
 	return resource, true, e
 }
 func (m *Manager) ApplySkillImport(ctx context.Context, p core.Principal, jobID string, in SkillApplyRequest, key string) (core.ControlResource, bool, error) {
-	if e := skillManagerPrincipal(p); e != nil {
-		return core.ControlResource{}, false, e
+	if !p.IsAdmin() {
+		return core.ControlResource{}, false, core.Forbidden()
 	}
 	if !config.ValidID(in.ID) || in.ExpectedVersion < 0 {
 		return core.ControlResource{}, false, core.Invalid("INVALID_SKILL_IMPORT", "valid Skill id and expected version required")
@@ -300,6 +327,27 @@ func (m *Manager) ApplySkillImport(ctx context.Context, p core.Principal, jobID 
 	if e != nil {
 		return core.ControlResource{}, false, e
 	}
+	provenance := preview.Source
+	provenance.ContentVersion = packageMeta.Version
+	provenance.Path = path.Join(preview.Source.Path, selected.Path)
+	provenance.ImportJobID = job.ID
+	if p.TenantID == "" {
+		requirements := importedCLIRequirements(provenance, packageMeta, nil)
+		publication, e := m.snapshotSkill(core.SkillSource{
+			Path: staged, Alias: in.ID, Provenance: &provenance, CLIRequirements: requirements,
+		})
+		if e != nil {
+			return core.ControlResource{}, false, e
+		}
+		published := publicSkill{
+			ID: in.ID, Name: publication.Name, Description: publication.Description,
+			ContentVersion: publication.Version, CLIRequirements: requirements, Provenance: &provenance,
+		}
+		return m.mutatePlatformResource(ctx, p, core.ResourceMutation{
+			Kind: "skills", ID: in.ID, Body: j(published),
+			ExpectedVersion: in.ExpectedVersion, Key: key, RequestHash: commandHash[:],
+		})
+	}
 	published, e := m.skillPublishedRoot(p.TenantID)
 	if e != nil {
 		return core.ControlResource{}, false, e
@@ -320,10 +368,6 @@ func (m *Manager) ApplySkillImport(ctx context.Context, p core.Principal, jobID 
 	if _, e = m.verifyImportedSkill(published, packageMeta.Version); e != nil {
 		return core.ControlResource{}, false, e
 	}
-	provenance := preview.Source
-	provenance.ContentVersion = packageMeta.Version
-	provenance.Path = path.Join(preview.Source.Path, selected.Path)
-	provenance.ImportJobID = job.ID
 	source := core.SkillSource{Path: relative, Provenance: &provenance}
 	if in.ExpectedVersion > 0 {
 		previous, e := m.Get(ctx, p.TenantID, "skills", in.ID)
@@ -338,23 +382,30 @@ func (m *Manager) ApplySkillImport(ctx context.Context, p core.Principal, jobID 
 		source.Override = old.Override
 		source.CLIRequirements = old.CLIRequirements
 	}
-	if strings.TrimSuffix(strings.TrimSuffix(provenance.Repository, "/"), ".git") == "https://github.com/larksuite/cli" &&
-		strings.HasPrefix(packageMeta.Name, "lark-") {
-		known := false
-		if packageMeta.Requires != nil {
-			for _, dependency := range packageMeta.Requires.CLI {
-				known = known || dependency.Name == "lark-cli"
-			}
-		}
-		for _, dependency := range source.CLIRequirements {
-			known = known || dependency.Name == "lark-cli"
-		}
-		if !known {
-			source.CLIRequirements = append(source.CLIRequirements, core.CLIRequirement{Name: "lark-cli"})
-		}
-	}
+	source.CLIRequirements = importedCLIRequirements(provenance, packageMeta, source.CLIRequirements)
 	return m.Mutate(ctx, p, "skills", in.ID, j(source), in.ExpectedVersion, false, key, commandHash[:])
 }
+
+func importedCLIRequirements(provenance core.SkillProvenance, pack core.SkillPackage, requirements []core.CLIRequirement) []core.CLIRequirement {
+	if strings.TrimSuffix(strings.TrimSuffix(provenance.Repository, "/"), ".git") != "https://github.com/larksuite/cli" ||
+		!strings.HasPrefix(pack.Name, "lark-") {
+		return requirements
+	}
+	if pack.Requires != nil {
+		for _, dependency := range pack.Requires.CLI {
+			if dependency.Name == "lark-cli" {
+				return requirements
+			}
+		}
+	}
+	for _, dependency := range requirements {
+		if dependency.Name == "lark-cli" {
+			return requirements
+		}
+	}
+	return append(requirements, core.CLIRequirement{Name: "lark-cli"})
+}
+
 func (m *Manager) RestoreSkill(ctx context.Context, p core.Principal, id string, in SkillRestoreRequest, key string) (core.ControlResource, bool, error) {
 	if e := skillManagerPrincipal(p); e != nil {
 		return core.ControlResource{}, false, e

@@ -13,13 +13,14 @@ import (
 
 type publicSkill struct {
 	ID              string                `json:"id"`
-	SourceProject   string                `json:"source_project"`
-	SourceSkill     string                `json:"source_skill"`
+	SourceProject   string                `json:"source_project,omitempty"`
+	SourceSkill     string                `json:"source_skill,omitempty"`
 	SourceRevision  string                `json:"source_revision_id,omitempty"`
 	Name            string                `json:"name,omitempty"`
 	Description     string                `json:"description,omitempty"`
 	ContentVersion  string                `json:"content_version,omitempty"`
 	CLIRequirements []core.CLIRequirement `json:"cli_requirements,omitempty"`
+	Provenance      *core.SkillProvenance `json:"provenance,omitempty"`
 }
 
 func (m *Manager) preparePublicSkill(ctx context.Context, raw []byte) ([]byte, error) {
@@ -52,6 +53,7 @@ func (m *Manager) preparePublicSkill(ctx context.Context, raw []byte) ([]byte, e
 	publication.Name, publication.Description = pack.Name, pack.Description
 	publication.ContentVersion = pack.Version
 	publication.CLIRequirements = source.CLIRequirements
+	publication.Provenance = nil
 	// The public revision owns a content-addressed snapshot. Subsequent changes
 	// to the project source do not change this revision.
 	publication.SourceRevision = ""

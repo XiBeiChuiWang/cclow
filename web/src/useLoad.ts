@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { Api, errorText } from "./api";
-export function useList<T>(api: Api, path: string) {
+import type { Page } from "./types";
+
+export function useList<T>(
+  api: Api,
+  path: string,
+  { firstPageOnly = false } = {},
+) {
   const [items, setItems] = useState<T[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -10,8 +16,15 @@ export function useList<T>(api: Api, path: string) {
     setLoading(true);
     setError("");
     setItems([]);
-    void api
-      .all<T>(path, controller.signal)
+    const { signal } = controller;
+    const request = firstPageOnly
+      ? api.request<Page<T>>(path, { signal }).then((page) => {
+          if (!Array.isArray(page?.items))
+            throw new Error("列表接口返回了无效数据。");
+          return page.items;
+        })
+      : api.all<T>(path, signal);
+    void request
       .then((value) => {
         if (!controller.signal.aborted) setItems(value);
       })
@@ -22,6 +35,6 @@ export function useList<T>(api: Api, path: string) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [api, path, generation]);
+  }, [api, path, generation, firstPageOnly]);
   return { items, loading, error, refresh: () => refresh((v) => v + 1) };
 }

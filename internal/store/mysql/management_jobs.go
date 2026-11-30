@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"github.com/XiBeiChuiWang/cclow/internal/core"
 	"strings"
 	"time"
@@ -17,6 +19,9 @@ func (s *Store) CreateManagementJob(ctx context.Context, p core.Principal, kind,
 
 func (s *Store) CreateManagementJobWithHash(ctx context.Context, p core.Principal, kind, target string, request json.RawMessage, key string, requestHash []byte) (core.ManagementJob, bool, error) {
 	var out core.ManagementJob
+	if p.TenantID == "" && !p.IsAdmin() {
+		return out, false, core.Forbidden()
+	}
 	replay := false
 	if len(request) > 256<<10 || !json.Valid(request) || kind == "" || len(kind) > 64 || len(target) > 2048 {
 		return out, false, core.Invalid("INVALID_MANAGEMENT_JOB", "invalid management request")
@@ -32,7 +37,7 @@ func (s *Store) CreateManagementJobWithHash(ctx context.Context, p core.Principa
 		hash = requestHash
 	}
 	e = s.transaction(ctx, func(tx *sql.Tx) error {
-		cached, e := s.reserveKey(ctx, tx, p, managementOperationKey(kind, target), key, hash)
+		cached, e := reserveScopedKey(ctx, tx, p, managementOperationKey(kind, target), key, hash)
 		if e != nil {
 			return e
 		}
@@ -226,9 +231,12 @@ func (s *Store) CompleteManagementJob(ctx context.Context, j core.ManagementJob,
 }
 func (s *Store) CancelManagementJob(ctx context.Context, p core.Principal, id, key string) (core.ManagementJob, bool, error) {
 	var out core.ManagementJob
+	if p.TenantID == "" && !p.IsAdmin() {
+		return out, false, core.Forbidden()
+	}
 	dup := false
 	e := s.transaction(ctx, func(tx *sql.Tx) error {
-		cached, e := s.reserveKey(ctx, tx, p, "cancel-management:"+id, key, digest(id))
+		cached, e := reserveScopedKey(ctx, tx, p, "cancel-management:"+id, key, digest(id))
 		if e != nil {
 			return e
 		}
@@ -336,4 +344,43 @@ func (s *Store) WithManagementPublication(ctx context.Context, j core.Management
 		}
 		return publish()
 	})
+}
+
+// ErrManagementPublicationUncertain marks a completed side effect with an
+// unconfirmed commit. Its lease must expire through normal recovery.
+var ErrManagementPublicationUncertain = errors.New("management publication commit outcome is uncertain")
+
+// CompleteManagementPublication keeps cancellation fenced until the successful
+// publication and the job's terminal state are visible. The callback must do
+// only the final local publication and is never retried.
+func (s *Store) CompleteManagementPublication(ctx context.Context, j core.ManagementJob, result map[string]any, publish func() error) error {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	current, err := managementFence(ctx, tx, j)
+	if err != nil {
+		return err
+	}
+	if current.CancelRequested {
+		return context.Canceled
+	}
+	finished := now()
+	current.Status = "succeeded"
+	current.Result = result
+	current.FinishedAt = &finished
+	if err = saveManagement(ctx, tx, current); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if err = publish(); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("%w: %w", ErrManagementPublicationUncertain, err)
+	}
+	return nil
 }

@@ -57,6 +57,9 @@ func (a *adminAPI) platformResource(ctx context.Context, c *app.RequestContext, 
 		json.Unmarshal(raw, &x)
 		id = x.ID
 		if id == "" {
+			if kind == "skill-groups" {
+				return core.Invalid("INVALID_SKILL_GROUP", "a group id is required")
+			}
 			id = "res_" + hash([]byte("platform:" + kind + ":" + key))[:24]
 		}
 	}
