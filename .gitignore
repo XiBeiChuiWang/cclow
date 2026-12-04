@@ -1,0 +1,6 @@
+.env
+.local/
+.superpowers/
+web/node_modules/
+web/dist/
+coverage.out
