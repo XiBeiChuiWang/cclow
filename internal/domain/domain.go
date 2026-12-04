@@ -8,11 +8,12 @@ import (
 )
 
 var (
-	ErrNotFound     = errors.New("resource not found")
-	ErrInvalid      = errors.New("invalid input")
-	ErrConflict     = errors.New("conflict")
-	ErrLease        = errors.New("lease lost")
-	ErrUnauthorized = errors.New("invalid application credential")
+	ErrNotFound             = errors.New("resource not found")
+	ErrInvalid              = errors.New("invalid input")
+	ErrConflict             = errors.New("conflict")
+	ErrLease                = errors.New("lease lost")
+	ErrUnauthorized         = errors.New("invalid application credential")
+	ErrConfigurationChanged = errors.New("configuration changed before tool dispatch")
 )
 
 type Principal struct {
@@ -84,6 +85,19 @@ type File struct {
 	Size int64  `json:"size"`
 	Kind string `json:"kind"`
 }
+type Resolution struct {
+	Outcome string `json:"outcome"`
+	Reason  string `json:"reason"`
+	Result  string `json:"result,omitempty"`
+	Actor   string `json:"actor"`
+}
+
+type AppKey struct {
+	ID        string    `json:"id"`
+	App       string    `json:"application_id"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Attachment struct {
 	FileID string `json:"file_id"`
 	Mode   string `json:"mode,omitempty"`
@@ -154,6 +168,7 @@ type Attempt struct {
 type Run struct {
 	ID               string     `json:"run_id"`
 	Tenant           string     `json:"tenant_id"`
+	App              string     `json:"-"`
 	ConversationID   string     `json:"conversation_id"`
 	AgentID          string     `json:"agent_id"`
 	Kind             string     `json:"kind"`
@@ -165,6 +180,7 @@ type Run struct {
 	CancelRequested  bool       `json:"cancel_requested"`
 	CreatedAt        time.Time  `json:"created_at"`
 	StartedAt        *time.Time `json:"started_at,omitempty"`
+	DeadlineAt       *time.Time `json:"deadline_at,omitempty"`
 	EndedAt          *time.Time `json:"ended_at,omitempty"`
 	PausedAt         *time.Time `json:"paused_at,omitempty"`
 	PausedForSeconds int64      `json:"paused_seconds,omitempty"`
@@ -225,9 +241,10 @@ type CredentialResolver interface {
 }
 
 type CLIConfig struct {
-	Entry   string `json:"entry"`
-	Version string `json:"software_version"`
-	Skill   *Ref   `json:"skill,omitempty"`
+	Entry       string   `json:"entry"`
+	Version     string   `json:"software_version"`
+	VersionArgs []string `json:"version_args,omitempty"`
+	Skill       *Ref     `json:"skill,omitempty"`
 }
 type MCPConfig struct {
 	Mode     string            `json:"mode"`
@@ -251,6 +268,7 @@ type SkillConfig struct {
 	Description   string `json:"description"`
 	Bundle        string `json:"bundle,omitempty"`
 	RequiresShell bool   `json:"requires_shell"`
+	CLIOnly       bool   `json:"cli_only,omitempty"`
 	RequiresCLI   []Ref  `json:"requires_cli,omitempty"`
 	RequiresMCP   []Ref  `json:"requires_mcp,omitempty"`
 }

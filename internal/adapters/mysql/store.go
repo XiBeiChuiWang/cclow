@@ -1,0 +1,215 @@
+package mysql
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"database/sql/driver"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	mysqlDriver "github.com/go-sql-driver/mysql"
+
+	"gitlab.yosein.com/shawn/agent-core/internal/application"
+	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+)
+
+//go:embed schema.sql
+var initialSchema string
+
+type Store struct {
+	db *sql.DB
+}
+
+var _ application.Store = (*Store)(nil)
+
+func Open(ctx context.Context, dsn string) (*Store, error) {
+	config, err := mysqlDriver.ParseDSN(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("invalid MySQL DSN: %w", err)
+	}
+	config.ParseTime = true
+	config.Loc = time.UTC
+	connector, err := mysqlDriver.NewConnector(config)
+	if err != nil {
+		return nil, err
+	}
+	db := sql.OpenDB(connector)
+	if err := migrate(ctx, db, config.DBName); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrate MySQL: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error                          { return s.db.Close() }
+func (s *Store) PingContext(ctx context.Context) error { return s.db.PingContext(ctx) }
+
+func migrate(ctx context.Context, db *sql.DB, database string) error {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	digest := sha256.Sum256([]byte(database))
+	lockName := "agent-core:" + hex.EncodeToString(digest[:16])
+	var locked sql.NullInt64
+	if err := conn.QueryRowContext(ctx, "SELECT GET_LOCK(?, 15)", lockName).Scan(&locked); err != nil {
+		return err
+	}
+	if !locked.Valid || locked.Int64 != 1 {
+		return errors.New("could not acquire migration lock")
+	}
+	// DDL implicitly commits. The connection-scoped lock protects migration
+	// history even while a statement commits on the server.
+	defer func() {
+		release, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if _, err := conn.ExecContext(release, "DO RELEASE_LOCK(?)", lockName); err != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
+	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+  version BIGINT UNSIGNED PRIMARY KEY, applied_at DATETIME(6) NOT NULL
+ ) ENGINE=InnoDB`); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, conn, 1, func() error {
+		for _, statement := range strings.Split(initialSchema, ";") {
+			if strings.TrimSpace(statement) == "" {
+				continue
+			}
+			if _, err := conn.ExecContext(ctx, statement); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, conn, 2, func() error {
+		return addColumns(ctx, conn, "resolutions", "result", `ALTER TABLE resolutions ADD COLUMN result MEDIUMTEXT NULL AFTER evidence`)
+	}); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, conn, 3, func() error {
+		if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS configuration_epoch (
+			id TINYINT UNSIGNED PRIMARY KEY CHECK (id = 1),
+			version BIGINT UNSIGNED NOT NULL
+		) ENGINE=InnoDB`); err != nil {
+			return err
+		}
+		_, err := conn.ExecContext(ctx, `INSERT INTO configuration_epoch (id,version)
+			VALUES (1,1) ON DUPLICATE KEY UPDATE id=id`)
+		return err
+	}); err != nil {
+		return err
+	}
+	return applyMigration(ctx, conn, 4, func() error {
+		return addColumns(ctx, conn, "inbox", "attempts", `ALTER TABLE inbox
+			ADD COLUMN attempts INT UNSIGNED NOT NULL DEFAULT 0,
+			ADD COLUMN next_attempt_at DATETIME(6) NULL,
+			ADD COLUMN failed_at DATETIME(6) NULL,
+			ADD COLUMN last_error MEDIUMTEXT NULL,
+			ADD KEY inbox_due (closed_at,next_attempt_at,seq)`)
+	})
+}
+
+func addColumns(ctx context.Context, conn *sql.Conn, table, column, ddl string) error {
+	// A successful ALTER may have committed before recording the version.
+	var exists int
+	err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.columns
+		WHERE table_schema=DATABASE() AND table_name=? AND column_name=?`, table, column).Scan(&exists)
+	if err != nil || exists != 0 {
+		return err
+	}
+	_, err = conn.ExecContext(ctx, ddl)
+	return err
+}
+
+func applyMigration(ctx context.Context, conn *sql.Conn, version int, apply func() error) error {
+	var applied int
+	err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version=?`, version).Scan(&applied)
+	if err != nil || applied != 0 {
+		return err
+	}
+	if err := apply(); err != nil {
+		return fmt.Errorf("schema version %d: %w", version, err)
+	}
+	_, err = conn.ExecContext(ctx, `INSERT INTO schema_migrations (version,applied_at) VALUES (?,UTC_TIMESTAMP(6))`, version)
+	return err
+}
+
+type queryer interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+type scanner interface{ Scan(...any) error }
+
+func transaction[T any](ctx context.Context, db *sql.DB, do func(*sql.Tx) (T, error)) (T, error) {
+	var zero T
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return zero, err
+	}
+	defer tx.Rollback()
+	value, err := do(tx)
+	if err != nil {
+		return zero, err
+	}
+	if err := tx.Commit(); err != nil {
+		return zero, err
+	}
+	return value, nil
+}
+
+func dbTime(ctx context.Context, q queryer) (time.Time, error) {
+	var now time.Time
+	err := q.QueryRowContext(ctx, "SELECT UTC_TIMESTAMP(6)").Scan(&now)
+	return now, err
+}
+
+func newID(prefix string) string {
+	// crypto/rand.Read cannot fail on the supported Go version.
+	var entropy [16]byte
+	_, _ = rand.Read(entropy[:])
+	return prefix + "_" + hex.EncodeToString(entropy[:])
+}
+
+func mapMissing(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	return err
+}
+
+func duplicate(err error) bool {
+	var server *mysqlDriver.MySQLError
+	return errors.As(err, &server) && server.Number == 1062
+}
+
+func requestDigest(payload any) ([]byte, error) {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(data)
+	return digest[:], nil
+}
+
+func pageSize(limit int) int {
+	if limit <= 0 {
+		return 50
+	}
+	if limit > 1000 {
+		return 1000
+	}
+	return limit
+}

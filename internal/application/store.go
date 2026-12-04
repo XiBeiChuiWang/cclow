@@ -30,11 +30,13 @@ type Runs interface {
 	Events(context.Context, domain.Principal, string, int64, int) ([]domain.Event, error)
 }
 type Work interface {
+	ConfigurationVersion(context.Context) (int64, error)
+	GrantTool(context.Context, domain.Lease, domain.Run, domain.Event, int64) (domain.Run, error)
 	Claim(context.Context, string, time.Duration) (domain.Lease, domain.Run, error)
 	Renew(context.Context, domain.Lease, time.Duration) error
 	History(context.Context, string, string) ([]domain.Message, domain.Summary, error)
 	Step(context.Context, domain.Lease, domain.Run, []domain.Message, []domain.Event, *domain.Summary) (domain.Run, error)
-	Resolve(context.Context, string, string, string, string, string, string) (domain.Run, error)
+	Resolve(context.Context, string, string, string, domain.Resolution) (domain.Run, error)
 }
 type Delivery struct {
 	ID, Tenant, BindingID, MessageID, Text, Kind, State string
