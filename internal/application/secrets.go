@@ -12,7 +12,7 @@ import (
 	"os"
 	"strings"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 type Secrets struct {
@@ -58,6 +58,9 @@ func (s *Secrets) Open(tenant, id, value string) (string, error) {
 	return string(v), nil
 }
 func (s *Secrets) Secret(ctx context.Context, tenant, id string) (string, error) {
+	if strings.HasPrefix(id, ownedCredentialPrefix) {
+		return s.owned(ctx, tenant, id)
+	}
 	if strings.HasPrefix(id, "env:") {
 		k := strings.TrimPrefix(id, "env:")
 		if !strings.HasPrefix(k, "AGENT_PROVIDER_SECRET_") && k != "OPENAI_API_KEY" && k != "DEEPSEEK_API_KEY" && k != "ARK_API_KEY" {

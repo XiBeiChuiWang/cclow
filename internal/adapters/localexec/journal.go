@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 // Journal stores a durable start claim and, when available, the final result

@@ -15,8 +15,8 @@ import (
 	larkdispatch "github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 type bindingConfig struct {
@@ -269,7 +269,7 @@ func (m *Manager) socketSpecs(ctx context.Context) (map[string]socketSpec, map[s
 				invalid[key] = err.Error()
 				continue
 			}
-			payload, _ := json.Marshal([]any{resource.Version, resource.Data, secret})
+			payload, _ := json.Marshal([]string{cfg.AppID, cfg.BotOpenID, secret})
 			specs[key] = socketSpec{resource: resource, cfg: cfg, secret: secret, fingerprint: sha256.Sum256(payload)}
 		}
 	}
@@ -279,17 +279,29 @@ func (m *Manager) socketSpecs(ctx context.Context) (map[string]socketSpec, map[s
 func (m *Manager) serveSocket(ctx context.Context, key string, spec socketSpec) {
 	m.connection(key, "connecting", "")
 	bot := spec.cfg.BotOpenID
-	if bot == "" && spec.cfg.GroupMode == "mention" {
+	botReady := make(chan struct{})
+	var identityErr error
+	discoverBot := func() {
+		defer close(botReady)
 		call, cancel := context.WithTimeout(ctx, 8*time.Second)
-		var err error
-		bot, err = m.botIdentity(call, spec.cfg, spec.secret)
-		cancel()
-		if err != nil {
+		defer cancel()
+		bot, identityErr = m.botIdentity(call, spec.cfg, spec.secret)
+	}
+	switch {
+	case bot != "":
+		close(botReady)
+	case spec.cfg.GroupMode == "mention":
+		discoverBot()
+		if identityErr != nil {
 			if ctx.Err() == nil {
-				m.connection(key, "error", err.Error())
+				m.connection(key, "error", identityErr.Error())
 			}
 			return
 		}
+	default:
+		// In all-messages mode, plain messages do not need bot identity.
+		// Still resolve it so @bot /new and @bot /compact are recognized.
+		go discoverBot()
 	}
 	handler := larkdispatch.NewEventDispatcher("", "")
 	handler.Config.Logger = quietLogger{}
@@ -306,32 +318,21 @@ func (m *Manager) serveSocket(ctx context.Context, key string, spec socketSpec) 
 		if event == nil || event.EventReq == nil {
 			return nil
 		}
-		in, accepted, err := decodeInbox(event.EventReq.Body, spec.resource, spec.cfg, bot)
-		if errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrUnauthorized) {
-			return nil
+		var botID string
+		select {
+		case <-botReady:
+			botID = bot
+		default:
+			if event.Event != nil && event.Event.Message != nil && len(event.Event.Message.Mentions) > 0 {
+				select {
+				case <-botReady:
+					botID = bot
+				case <-call.Done():
+					return call.Err()
+				}
+			}
 		}
-		if err != nil || !accepted {
-			return err
-		}
-		binding, err := m.store.GetResource(call, in.Tenant, "feishu", in.BindingID, 0)
-		if err != nil {
-			return err
-		}
-		if !binding.Enabled || binding.Version != spec.resource.Version {
-			return nil
-		}
-		project, err := m.store.GetResource(call, "", "tenant", in.Tenant, 0)
-		if err != nil {
-			return err
-		}
-		if !project.Enabled {
-			return nil
-		}
-		fresh, err := m.store.PutInbox(call, in)
-		if err == nil && fresh {
-			m.update(key, func(s *connectionStatus) { s.LastEvent = time.Now().UTC() })
-		}
-		return err
+		return m.receiveSocketEvent(call, key, spec, event.EventReq.Body, botID)
 	})
 	client := larkws.NewClient(spec.cfg.AppID, spec.secret, larkws.WithDomain(m.apiBase), larkws.WithEventHandler(handler), larkws.WithHttpClient(m.http), larkws.WithLogger(quietLogger{}),
 		larkws.WithOnReady(func() { m.connection(key, "connected", "") }),
@@ -343,6 +344,44 @@ func (m *Manager) serveSocket(ctx context.Context, key string, spec socketSpec) 
 	if err := client.Start(ctx); err != nil && ctx.Err() == nil {
 		m.connection(key, "error", "飞书长连接连接失败")
 	}
+}
+
+// receiveSocketEvent reads the current routing policy without restarting an
+// authenticated connection for Agent, command, or group policy edits.
+func (m *Manager) receiveSocketEvent(ctx context.Context, key string, spec socketSpec, raw []byte, botID string) error {
+	binding, err := m.store.GetResource(ctx, spec.resource.Tenant, "feishu", spec.resource.ID, 0)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && !binding.Enabled {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cfg, err := decodeConfig(binding)
+	if err != nil || cfg.AppID != spec.cfg.AppID {
+		return nil
+	}
+	if cfg.BotOpenID != "" {
+		botID = cfg.BotOpenID
+	}
+	in, accepted, err := decodeInbox(raw, binding, cfg, botID)
+	if errors.Is(err, domain.ErrInvalid) || errors.Is(err, domain.ErrUnauthorized) {
+		return nil
+	}
+	if err != nil || !accepted {
+		return err
+	}
+	project, err := m.store.GetResource(ctx, "", "tenant", in.Tenant, 0)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && !project.Enabled {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	fresh, err := m.store.PutInbox(ctx, in)
+	if err == nil && fresh {
+		m.update(key, func(s *connectionStatus) { s.LastEvent = time.Now().UTC() })
+	}
+	return err
 }
 
 func poll(ctx context.Context, interval time.Duration, task func(context.Context)) {
@@ -374,10 +413,14 @@ func (m *Manager) deliveryBatch(ctx context.Context) {
 			cancel()
 			continue
 		}
-		state, detail := m.deliver(call, outbox, d)
+		state, detail, reactionID := m.deliver(call, outbox, d, attempt)
 		cancel()
 		persist, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		err = outbox.CompleteDelivery(persist, d.ID, attempt, state, detail)
+		if reactions, ok := m.store.(processingReactions); ok && d.Kind == "processing_reaction" {
+			err = reactions.CompleteProcessingReaction(persist, d.ID, attempt, state, detail, reactionID)
+		} else {
+			err = outbox.CompleteDelivery(persist, d.ID, attempt, state, detail)
+		}
 		done()
 		if err == nil {
 			m.update(scopeKey(d.Tenant, d.BindingID), func(s *connectionStatus) {
@@ -394,41 +437,65 @@ func (m *Manager) deliveryBatch(ctx context.Context) {
 	}
 }
 
-func (m *Manager) deliver(ctx context.Context, outbox durableDeliveries, d application.Delivery) (string, string) {
+func (m *Manager) deliver(ctx context.Context, outbox durableDeliveries, d application.Delivery, attempt int) (state, detail, reactionID string) {
+	if d.Kind == "processing" {
+		return "skipped", "", ""
+	}
 	chat, payload, err := outbox.DeliverySource(ctx, d.Tenant, d.BindingID, d.MessageID)
 	if errors.Is(err, domain.ErrNotFound) {
-		return "failed", "飞书原始消息记录不可用"
+		return "failed", "飞书原始消息记录不可用", ""
 	}
 	if err != nil {
-		return "retry", "读取飞书原始消息记录失败"
+		return "retry", "读取飞书原始消息记录失败", ""
 	}
 	var meta inboxMetadata
 	if json.Unmarshal([]byte(payload), &meta) != nil || meta.AppID == "" {
-		return "failed", "飞书原始应用身份不可用"
+		return "failed", "飞书原始应用身份不可用", ""
 	}
 	project, err := m.store.GetResource(ctx, "", "tenant", d.Tenant, 0)
 	if errors.Is(err, domain.ErrNotFound) || err == nil && !project.Enabled {
-		return "failed", "飞书项目已停用"
+		return "failed", "飞书项目已停用", ""
 	}
 	if err != nil {
-		return "retry", "读取飞书项目配置失败"
+		return "retry", "读取飞书项目配置失败", ""
 	}
 	resource, err := m.store.GetResource(ctx, d.Tenant, "feishu", d.BindingID, 0)
 	if errors.Is(err, domain.ErrNotFound) || err == nil && !resource.Enabled {
-		return "failed", "飞书绑定已停用"
+		return "failed", "飞书绑定已停用", ""
 	}
 	if err != nil {
-		return "retry", "读取飞书绑定配置失败"
+		return "retry", "读取飞书绑定配置失败", ""
 	}
 	cfg, err := decodeConfig(resource)
 	if err != nil || cfg.AppID != meta.AppID {
-		return "failed", "飞书原始应用身份已变更或不可用"
+		return "failed", "飞书原始应用身份已变更或不可用", ""
 	}
 	secret, err := m.secret(ctx, d.Tenant, cfg.Secret)
 	if err != nil {
-		return "retry", err.Error()
+		return "retry", err.Error(), ""
 	}
-	return m.reply(ctx, cfg, secret, d, strings.Contains(chat, ":thread:"))
+	var authorizeReply func() error
+	switch d.Kind {
+	case "processing_reaction":
+		reactions, ok := m.store.(processingReactions)
+		if !ok {
+			return "failed", "飞书处理中表情无法持久化", ""
+		}
+		return m.addProcessingReaction(ctx, cfg, secret, d.MessageID, func() error {
+			return reactions.AuthorizeProcessingReaction(ctx, d.ID, attempt)
+		})
+	case "final":
+		reactions, ok := m.store.(processingReactions)
+		if !ok {
+			return "retry", "无法核对飞书处理中表情", ""
+		}
+		if err := m.clearProcessingReaction(ctx, reactions, d, attempt, cfg, secret); err != nil {
+			return "retry", err.Error(), ""
+		}
+		authorizeReply = func() error { return reactions.AuthorizeFinalReply(ctx, d.ID, attempt) }
+	}
+	state, detail = m.reply(ctx, cfg, secret, d, strings.Contains(chat, ":thread:"), authorizeReply)
+	return state, detail, ""
 }
 
 type quietLogger struct{}

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 // CLIAccountResolver chooses the credential for one authorized tool invocation.

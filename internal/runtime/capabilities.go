@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"strings"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 func scopeTenant(tenant string, ref domain.Ref) string {

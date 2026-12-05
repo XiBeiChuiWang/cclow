@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 func invocation(kind, args, id string) domain.Invocation {
@@ -274,5 +274,39 @@ func TestNonzeroCommandWithPossibleExternalEffectRequiresConfirmation(t *testing
 	stored, ok := ex.Inspect(ctx, in)
 	if !ok || stored.State != "unknown" {
 		t.Fatalf("ambiguous failure lost at restart: %+v, %t", stored, ok)
+	}
+}
+
+func TestShellWorkspaceReusesSameConversationAndSeparatesOthers(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	first := invocation("shell", `{"command":"printf workspace-proof > proof.txt; printf home-proof > \"$HOME/proof.txt\""}`, "write-proof")
+	if result := New(dir, "").Execute(ctx, first); result.State != "succeeded" {
+		t.Fatalf("initial Shell wrote no evidence: %+v", result)
+	}
+	inspect := invocation("shell", `{"command":"for f in proof.txt \"$HOME/proof.txt\"; do if [ -f \"$f\" ]; then cat \"$f\"; fi; done"}`, "read-proof")
+	inspect.Run.ID = "follow-up"
+	reopened := New(dir, "")
+	if result := reopened.Execute(ctx, inspect); result.State != "succeeded" || result.Text != "workspace-proofhome-proof" {
+		t.Fatalf("same conversation lost its workspace or home after reopening: %+v", result)
+	}
+	inspect.Run.ConversationID = "conversation2"
+	if result := reopened.Execute(ctx, inspect); result.State != "succeeded" || result.Text != "" {
+		t.Fatalf("a different conversation inherited files from the prior workspace: %+v", result)
+	}
+}
+
+func TestShellBackgroundCannotContinueAfterRunCompletes(t *testing.T) {
+	ctx := context.Background()
+	executor := New(t.TempDir(), "")
+	in := invocation("shell", `{"command":"(sleep 1; printf stopped-too-late > background-proof) </dev/null >/dev/null 2>&1 &"}`, "background")
+	execution := executor.Execute(ctx, in)
+	time.Sleep(1200 * time.Millisecond)
+	result := executor.Execute(ctx, invocation("file_list", `{}`, "inspect-background"))
+	if result.State != "succeeded" || strings.Contains(result.Text, "background-proof") {
+		t.Fatalf("the Shell process group outlived its invocation: %+v", result)
+	}
+	if execution.State != "unknown" || !strings.Contains(execution.Text, "background processes") {
+		t.Fatalf("a background effect must require confirmation: %+v", execution)
 	}
 }

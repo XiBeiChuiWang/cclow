@@ -19,8 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 type tokenState struct {
@@ -123,7 +123,7 @@ func (m *Manager) request(ctx context.Context, method, path, token string, body 
 	return m.http.Do(request)
 }
 
-func (m *Manager) reply(ctx context.Context, cfg bindingConfig, secret string, d application.Delivery, thread bool) (string, string) {
+func (m *Manager) reply(ctx context.Context, cfg bindingConfig, secret string, d application.Delivery, thread bool, authorize func() error) (string, string) {
 	token, err := m.tenantToken(ctx, cfg, secret)
 	if err != nil {
 		return "retry", err.Error()
@@ -134,6 +134,11 @@ func (m *Manager) reply(ctx context.Context, cfg bindingConfig, secret string, d
 	text := strings.ToValidUTF8(d.Text, "�")
 	if strings.TrimSpace(text) == "" {
 		text = "任务已完成。"
+	}
+	if authorize != nil {
+		if err := authorize(); err != nil {
+			return "retry", "无法登记飞书最终回复请求"
+		}
 	}
 	for index, part := range splitText(text, 9000) {
 		digest := sha256.Sum256([]byte(d.ID + "\x00" + strconv.Itoa(index)))

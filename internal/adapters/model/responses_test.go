@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 func TestResponsesStreamsBeforeCompleting(t *testing.T) {

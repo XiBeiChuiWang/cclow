@@ -7,7 +7,7 @@ if [ ! -f .env ]; then
     db_password="$(openssl rand -hex 20)"
     db_root_password="$(openssl rand -hex 20)"
     admin_password="$(openssl rand -hex 16)"
-    master_key="$(openssl rand -base64 32)"
+    master_key="$(openssl rand -hex 32)"
     {
         printf 'AGENT_DB_PORT=13306\n'
         printf 'AGENT_DB_PASSWORD=%s\n' "$db_password"

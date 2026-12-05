@@ -18,15 +18,15 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/common/hlog"
-	"gitlab.yosein.com/shawn/agent-core/internal/adapters/feishu"
-	"gitlab.yosein.com/shawn/agent-core/internal/adapters/httpapi"
-	"gitlab.yosein.com/shawn/agent-core/internal/adapters/localexec"
-	"gitlab.yosein.com/shawn/agent-core/internal/adapters/mcp"
-	"gitlab.yosein.com/shawn/agent-core/internal/adapters/model"
-	"gitlab.yosein.com/shawn/agent-core/internal/adapters/mysql"
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
-	"gitlab.yosein.com/shawn/agent-core/internal/runtime"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/feishu"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/httpapi"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/localexec"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/mcp"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/model"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/mysql"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/runtime"
 )
 
 func main() {
@@ -154,7 +154,7 @@ func run() error {
 	api.Register(h, user, pw, env("AGENT_SECURE_COOKIE", "false") == "true")
 	errc := make(chan error, 1)
 	go func() { errc <- h.Run() }()
-	slog.Info("Agent Core listening", "address", address, "demo", *demo)
+	slog.Info("cclow listening", "address", address, "demo", *demo)
 	select {
 	case e = <-errc:
 		cancel()
@@ -182,11 +182,24 @@ func seedDemo(ctx context.Context, s application.Catalog, keyFile string) error 
 		{Tenant: "demo", Kind: "model", ID: "demo-model", Name: "本地演示模型", Enabled: true, Data: pack(domain.ModelConfig{Provider: "demo", Protocol: "demo", Model: "deterministic-demo", ContextWindow: 32768})},
 		{Tenant: "demo", Kind: "agent", ID: "assistant", Name: "演示助手", Enabled: true, Data: pack(domain.Agent{Prompt: "你是本地演示助手。", Model: domain.Ref{Scope: "project", ID: "demo-model"}})},
 	} {
-		if _, e := s.GetResource(ctx, r.Tenant, r.Kind, r.ID, 0); errors.Is(e, domain.ErrNotFound) {
-			if _, e = s.PutResource(ctx, r, 0); e != nil {
-				return e
+		existing, e := s.GetResource(ctx, r.Tenant, r.Kind, r.ID, 0)
+		if e == nil {
+			if r.Kind == "tenant" && !existing.Enabled {
+				return nil
 			}
-		} else if e != nil {
+			continue
+		}
+		if !errors.Is(e, domain.ErrNotFound) {
+			return e
+		}
+		// A deleted sample resource still has a historical revision.
+		if _, e = s.GetResource(ctx, r.Tenant, r.Kind, r.ID, 1); e == nil {
+			continue
+		}
+		if !errors.Is(e, domain.ErrNotFound) {
+			return e
+		}
+		if _, e = s.PutResource(ctx, r, 0); e != nil {
 			return e
 		}
 	}

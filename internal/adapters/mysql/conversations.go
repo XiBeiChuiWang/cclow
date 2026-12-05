@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 const conversationFields = `id,tenant_id,application_id,subject_key,agent_id,external_context_key,
@@ -140,6 +140,9 @@ func (s *Store) CreateConversation(ctx context.Context, p domain.Principal, agen
 		return domain.Conversation{}, false, err
 	}
 	result, err := transaction(ctx, s.db, func(tx *sql.Tx) (createdConversation, error) {
+		if err := ensureProjectNotRetired(ctx, tx, p.Tenant, true); err != nil {
+			return createdConversation{}, err
+		}
 		idem := idempotency{p: p, operation: "conversation.create", target: "-", key: key, digest: digest}
 		existing, priorCreated, err := idem.reserve(ctx, tx)
 		if err != nil {

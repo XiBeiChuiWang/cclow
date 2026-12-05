@@ -29,7 +29,7 @@
 
 | 目录 | 职责 |
 |-|-|
-| `cmd/server` | 读取部署配置，组装接入、存储、模型和 Worker。 |
+| `cmd/cclow` | 读取部署配置，组装接入、存储、模型和 Worker。 |
 | `internal/domain` | 定义租户、Agent、会话、任务、消息、工具调用和状态规则。 |
 | `internal/application` | 编排创建会话、提交任务、访问校验、取消、配置更新和人工处置。 |
 | `internal/runtime` | 按会话调度、推进 Agent 循环、构建模型输入、结算工具和恢复任务。 |

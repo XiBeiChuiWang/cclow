@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 func openTestStore(t *testing.T) (*Store, context.Context) {
@@ -571,6 +571,7 @@ func TestInterruptedDeliveryRemainsUnknownAfterReopen(t *testing.T) {
 	check(t, store.PutDelivery(ctx, delivery))
 	attempt, err := store.BeginDelivery(ctx, delivery.ID)
 	check(t, err)
+	check(t, store.AuthorizeFinalReply(ctx, delivery.ID, attempt))
 	if attempt != 1 {
 		t.Fatalf("incorrect delivery attempt: %d", attempt)
 	}

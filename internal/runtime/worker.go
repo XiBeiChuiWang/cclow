@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 type Files interface {
@@ -100,6 +100,11 @@ func (w *Worker) ProcessNext(ctx context.Context, owner string) error {
 		if r.Status != "running" {
 			return nil
 		}
+		// A manual compaction may already have committed its summary before
+		// the worker lost its lease or stopped before marking it complete.
+		if r.Kind == "compaction" && r.Compactions > 0 {
+			return w.finish(ctx, lease, &r, "succeeded", "", nil)
+		}
 		current, e := w.settings(ctx, r)
 		if e != nil {
 			return w.fail(ctx, lease, &r, "CONFIGURATION_ERROR", e.Error())
@@ -141,6 +146,9 @@ func (w *Worker) ProcessNext(ctx context.Context, owner string) error {
 			}
 		}
 		if r.Kind == "compaction" {
+			if countPurpose(r, "summary") >= p.MaxCompactions {
+				return w.fail(ctx, lease, &r, "COMPACTION_LIMIT_EXCEEDED", "Agent compaction attempt limit reached")
+			}
 			if e = w.compact(ctx, work, lease, &r, current, history, sum, 1, deadline); e != nil {
 				if errors.Is(e, errCanceled) {
 					return w.finish(ctx, lease, &r, "canceled", "", nil)
@@ -167,7 +175,10 @@ func (w *Worker) ProcessNext(ctx context.Context, owner string) error {
 		if sum.Text != "" {
 			req.Prompt += "\n\nConversation summary:\n" + sum.Text
 		}
-		if e = w.attach(ctx, r, &req); e != nil {
+		attachCtx, stopAttach := context.WithDeadline(work, deadline)
+		e = w.attach(attachCtx, r, &req)
+		stopAttach()
+		if e != nil {
 			return w.fail(ctx, lease, &r, "MODEL_INPUT_UNSUPPORTED", e.Error())
 		}
 		size := inputSize(req)

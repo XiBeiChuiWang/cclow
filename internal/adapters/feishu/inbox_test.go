@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 func TestGroupCommandUsesTrustedMentionActorAndThread(t *testing.T) {
@@ -72,11 +72,11 @@ func TestReplyUsesStableTokenAndOriginalMessage(t *testing.T) {
 	m.apiBase = s.URL
 	ctx := context.Background()
 	delivery := application.Delivery{ID: "stable-delivery", MessageID: "om_message", Text: "reply"}
-	state, detail := m.reply(ctx, bindingConfig{AppID: "cli_bot"}, "secret", delivery, true)
+	state, detail := m.reply(ctx, bindingConfig{AppID: "cli_bot"}, "secret", delivery, true, nil)
 	if state != "retry" {
 		t.Fatalf("rate limited reply was %q %q", state, detail)
 	}
-	state, detail = m.reply(ctx, bindingConfig{AppID: "cli_bot"}, "secret", delivery, true)
+	state, detail = m.reply(ctx, bindingConfig{AppID: "cli_bot"}, "secret", delivery, true, nil)
 	if state != "sent" || len(uuids) != 2 || uuids[0] == "" || uuids[0] != uuids[1] || strings.Contains(detail, "secret") {
 		t.Fatalf("reply %s %s %+v", state, detail, uuids)
 	}
@@ -108,7 +108,7 @@ func TestOutboxDoesNotPostUsingReplacementFeishuApp(t *testing.T) {
 	}))
 	defer s.Close()
 	m.apiBase = s.URL
-	state, _ := m.deliver(context.Background(), store, application.Delivery{Tenant: "project", BindingID: "first", MessageID: "om_old"})
+	state, _, _ := m.deliver(context.Background(), store, application.Delivery{Tenant: "project", BindingID: "first", MessageID: "om_old"}, 1)
 	if state != "failed" {
 		t.Fatalf("rotated app delivery marked %q", state)
 	}

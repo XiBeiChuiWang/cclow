@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 func TestSlowInboxChatDoesNotBlockOtherChat(t *testing.T) {

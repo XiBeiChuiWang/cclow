@@ -1,4 +1,4 @@
-# Agent Core First Release Implementation Plan
+# cclow First Release Implementation Plan
 
 > **For agentic workers:** Use the documented slice contracts, test behavior first, and integrate each slice continuously.
 

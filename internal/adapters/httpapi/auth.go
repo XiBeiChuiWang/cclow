@@ -14,8 +14,8 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/protocol"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
-	"gitlab.yosein.com/shawn/agent-core/internal/runtime"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/runtime"
 )
 
 const cookieName = "agentcore_session"

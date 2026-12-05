@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 // Demo is a deterministic model for local runs without external credentials.

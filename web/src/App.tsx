@@ -85,8 +85,8 @@ export function App() {
       setAuthentication('anonymous')
       setError('管理会话已过期，请重新登录。')
     }
-    window.addEventListener('agent-core-session-expired', expire)
-    return () => window.removeEventListener('agent-core-session-expired', expire)
+    window.addEventListener('cclow-session-expired', expire)
+    return () => window.removeEventListener('cclow-session-expired', expire)
   }, [])
   async function login(username: string, password: string) {
     const result = await api<{ csrf_token: string }>('/session', 'POST', { username, password })
@@ -120,7 +120,7 @@ function Brand({ children }: { children?: ReactNode }) {
         <Layers3 size={21} strokeWidth={2.2} />
       </span>
       <div>
-        <strong>Agent Core</strong>
+        <strong>cclow</strong>
         {children}
       </div>
     </div>
@@ -158,7 +158,7 @@ function Login({
             <Layers3 size={35} strokeWidth={1.5} />
           </span>
           <h1>
-            Agent Core
+            cclow
             <br />
             管理控制台
           </h1>

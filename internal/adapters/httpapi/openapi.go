@@ -70,7 +70,7 @@ func (a *API) openAPI(_ context.Context, c *app.RequestContext) {
 	add("/v1/files/{id}/content", "get", "downloadFile", "200", nil, nil)
 	paths["/v1/files/{id}/content"].(object)["get"].(object)["responses"].(object)["200"] = object{"description": "Download attachment or published artifact", "content": object{"application/octet-stream": object{"schema": object{"type": "string", "format": "binary"}}}}
 	c.JSON(200, object{
-		"openapi": "3.1.0", "info": object{"title": "Agent Core Runtime API", "version": "1.0.0", "description": "Server-to-server access. The business application verifies and forwards X-User-ID."},
+		"openapi": "3.1.0", "info": object{"title": "cclow Runtime API", "version": "1.0.0", "description": "Server-to-server access. The business application verifies and forwards X-User-ID."},
 		"security": []object{{"appKey": []string{}}},
 		"paths":    paths, "components": object{"securitySchemes": object{"appKey": object{"type": "http", "scheme": "bearer"}},
 			"parameters": object{"VerifiedUser": object{"name": "X-User-ID", "in": "header", "description": "Verified by the upstream business application. Omit for the application service identity.", "schema": object{"type": "string", "minLength": 1, "maxLength": 160}}},

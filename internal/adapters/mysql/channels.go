@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 type inboxRow struct {
@@ -54,6 +54,9 @@ func (s *Store) PutInbox(ctx context.Context, in application.Inbox) (bool, error
 		return false, domain.ErrInvalid
 	}
 	return transaction(ctx, s.db, func(tx *sql.Tx) (bool, error) {
+		if err := ensureProjectNotRetired(ctx, tx, in.Tenant, true); err != nil {
+			return false, err
+		}
 		if _, err := lockChannelContext(ctx, tx, in); err != nil {
 			return false, err
 		}
@@ -148,6 +151,9 @@ func (s *Store) ChannelConversation(ctx context.Context, in application.Inbox, a
 		return domain.Conversation{}, domain.ErrInvalid
 	}
 	return transaction(ctx, s.db, func(tx *sql.Tx) (domain.Conversation, error) {
+		if err := ensureProjectNotRetired(ctx, tx, in.Tenant, true); err != nil {
+			return domain.Conversation{}, err
+		}
 		stored, err := readInbox(ctx, tx, in.Tenant, in.BindingID, in.MessageID, false)
 		if err != nil {
 			return domain.Conversation{}, err
@@ -229,7 +235,7 @@ func acceptInboxRun(ctx context.Context, tx *sql.Tx, run domain.Run, now time.Ti
 		return err
 	}
 	return putDelivery(ctx, tx, application.Delivery{Tenant: run.Tenant, BindingID: origin.BindingID, MessageID: origin.MessageID,
-		Kind: "processing", Text: "已收到，正在处理。", State: "queued"}, now)
+		Kind: "processing_reaction", State: "queued"}, now)
 }
 
 func queueRunDelivery(ctx context.Context, tx *sql.Tx, run domain.Run, now time.Time) error {
@@ -325,11 +331,20 @@ func (s *Store) listDeliveries(ctx context.Context, filter string, args ...any) 
 // BeginDelivery persists the send attempt before the external call. An
 // interrupted attempt is quarantined when its confirmation deadline expires.
 func (s *Store) BeginDelivery(ctx context.Context, id string) (int, error) {
-	return transaction(ctx, s.db, func(tx *sql.Tx) (int, error) {
-		var tenant, state string
-		var attempt int
+	attempt, err := transaction(ctx, s.db, func(tx *sql.Tx) (int, error) {
+		d, err := scanDelivery(tx.QueryRowContext(ctx, "SELECT "+deliveryFields+" FROM deliveries WHERE id=?", id))
+		if err != nil {
+			return 0, err
+		}
+		if d.Kind == "final" || d.Kind == "processing_reaction" {
+			if err := lockReactionSource(ctx, tx, d); err != nil {
+				return 0, err
+			}
+		}
+
 		var available time.Time
-		err := tx.QueryRowContext(ctx, `SELECT tenant_id,state,attempts,next_attempt_at FROM deliveries WHERE id=? FOR UPDATE`, id).Scan(&tenant, &state, &attempt, &available)
+		err = tx.QueryRowContext(ctx, `SELECT state,attempts,next_attempt_at FROM deliveries WHERE id=? FOR UPDATE`, id).
+			Scan(&d.State, &d.Attempts, &available)
 		if err != nil {
 			return 0, mapMissing(err)
 		}
@@ -337,17 +352,46 @@ func (s *Store) BeginDelivery(ctx context.Context, id string) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		if state != "queued" || available.After(now) {
+		if d.State != "queued" || available.After(now) {
 			return 0, domain.ErrConflict
 		}
-		attempt++
+		skip := d.Kind == "processing"
+		if d.Kind == "processing_reaction" {
+			final, err := reactionDeliveryState(ctx, tx, d, "final")
+			if err != nil {
+				return 0, err
+			}
+			skip = final != ""
+		}
+		if skip {
+			_, err = tx.ExecContext(ctx, `UPDATE deliveries SET state='skipped' WHERE id=?`, id)
+			return 0, err
+		}
+		if d.Kind == "final" {
+			reaction, err := reactionDeliveryState(ctx, tx, d, "processing_reaction")
+			if err != nil {
+				return 0, err
+			}
+			if reaction == "sending" {
+				return 0, domain.ErrConflict
+			}
+		}
+		attempt := d.Attempts + 1
+		stage := "sending"
+		if d.Kind == "final" || d.Kind == "processing_reaction" {
+			stage = "preparing"
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO delivery_attempts (tenant_id,delivery_id,attempt_no,state,error_text,created_at)
-   VALUES (?,?,?,'sending','',?)`, tenant, id, attempt, now); err != nil {
+   VALUES (?,?,?,?,'',?)`, d.Tenant, id, attempt, stage, now); err != nil {
 			return 0, err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE deliveries SET state='sending',attempts=?,next_attempt_at=? WHERE id=?`, attempt, now.Add(90*time.Second), id)
 		return attempt, err
 	})
+	if err == nil && attempt == 0 {
+		return 0, domain.ErrConflict
+	}
+	return attempt, err
 }
 
 // CompleteDelivery applies a result only to the send attempt that is still current.
@@ -355,15 +399,15 @@ func (s *Store) CompleteDelivery(ctx context.Context, id string, attempt int, st
 	if attempt <= 0 {
 		return domain.ErrInvalid
 	}
-	return s.finishDelivery(ctx, id, attempt, state, detail)
+	return s.finishDelivery(ctx, id, attempt, state, detail, "")
 }
 
 func (s *Store) FinishDelivery(ctx context.Context, id, state, detail string) error {
-	return s.finishDelivery(ctx, id, 0, state, detail)
+	return s.finishDelivery(ctx, id, 0, state, detail, "")
 }
 
-func (s *Store) finishDelivery(ctx context.Context, id string, attempt int, state, detail string) error {
-	if state != "sent" && state != "failed" && state != "unknown" && state != "retry" && state != "queued" {
+func (s *Store) finishDelivery(ctx context.Context, id string, attempt int, state, detail, reactionID string) error {
+	if state != "sent" && state != "failed" && state != "unknown" && state != "retry" && state != "queued" && state != "skipped" {
 		return domain.ErrInvalid
 	}
 	_, err := transaction(ctx, s.db, func(tx *sql.Tx) (struct{}, error) {
@@ -371,11 +415,29 @@ func (s *Store) finishDelivery(ctx context.Context, id string, attempt int, stat
 		if err != nil {
 			return struct{}{}, err
 		}
+		if reactionID != "" && d.Kind != "processing_reaction" || d.Kind == "processing_reaction" && state == "sent" && reactionID == "" {
+			return struct{}{}, domain.ErrInvalid
+		}
 		if attempt == 0 && d.State != "queued" {
 			return struct{}{}, nil
 		}
 		if attempt > 0 && (d.State != "sending" || d.Attempts != attempt) {
 			return struct{}{}, domain.ErrConflict
+		}
+		if (d.Kind == "final" || d.Kind == "processing_reaction") && attempt > 0 && (state == "unknown" || state == "sent") {
+			var stage string
+			err := tx.QueryRowContext(ctx, `SELECT state FROM delivery_attempts
+				WHERE tenant_id=? AND delivery_id=? AND attempt_no=?`, d.Tenant, d.ID, attempt).Scan(&stage)
+			if err != nil {
+				return struct{}{}, mapMissing(err)
+			}
+			if stage == "preparing" {
+				if state == "sent" {
+					return struct{}{}, domain.ErrConflict
+				}
+				state = "retry"
+				detail = "delivery was interrupted before the provider request was authorized"
+			}
 		}
 		now, err := dbTime(ctx, tx)
 		if err != nil {
@@ -401,7 +463,7 @@ func (s *Store) finishDelivery(ctx context.Context, id string, attempt int, stat
 				next = now.Add(time.Second * time.Duration(1<<d.Attempts))
 			}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE deliveries SET state=?,attempts=?,last_error=?,next_attempt_at=? WHERE id=?`, target, d.Attempts, detail, next, id)
+		_, err = tx.ExecContext(ctx, `UPDATE deliveries SET state=?,attempts=?,last_error=?,next_attempt_at=?,reaction_id=COALESCE(NULLIF(?,''),reaction_id) WHERE id=?`, target, d.Attempts, detail, next, reactionID, id)
 		return struct{}{}, err
 	})
 	return err

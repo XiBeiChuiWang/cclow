@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 type queueCandidate struct{ tenant, conversation string }
@@ -39,7 +40,7 @@ func (s *Store) Claim(ctx context.Context, owner string, ttl time.Duration) (dom
 	}
 	for _, candidate := range candidates {
 		result, err := s.claimConversation(ctx, candidate, owner, ttl)
-		if errors.Is(err, domain.ErrNotFound) {
+		if errors.Is(err, domain.ErrNotFound) || (err == nil && result.run.ID == "") {
 			continue
 		}
 		return result.lease, result.run, err
@@ -54,6 +55,10 @@ type claimed struct {
 
 func (s *Store) claimConversation(ctx context.Context, candidate queueCandidate, owner string, ttl time.Duration) (claimed, error) {
 	return transaction(ctx, s.db, func(tx *sql.Tx) (claimed, error) {
+		retired, err := projectRetired(ctx, tx, candidate.tenant, true)
+		if err != nil {
+			return claimed{}, err
+		}
 		c, err := scanConversation(tx.QueryRowContext(ctx, "SELECT "+conversationFields+" FROM conversations WHERE tenant_id=? AND id=? FOR UPDATE SKIP LOCKED",
 			candidate.tenant, candidate.conversation))
 		if err != nil {
@@ -72,6 +77,9 @@ func (s *Store) claimConversation(ctx context.Context, candidate queueCandidate,
 		}
 		if run.Status != "running" && run.Status != "queued" {
 			return claimed{}, domain.ErrNotFound
+		}
+		if retired && run.Status == "queued" {
+			return claimed{}, failRetiredRun(ctx, tx, &c, run, now)
 		}
 		c.epoch++
 		c.leaseOwner = sql.NullString{String: owner, Valid: true}
@@ -112,6 +120,22 @@ func (s *Store) claimConversation(ctx context.Context, candidate queueCandidate,
 		}
 		return claimed{lease, run}, writeConversation(ctx, tx, c)
 	})
+}
+
+func failRetiredRun(ctx context.Context, tx *sql.Tx, c *conversationRow, run domain.Run, now time.Time) error {
+	run.Version++
+	run.Status, run.ErrorCode, run.Error = "failed", "PROJECT_RETIRED", "Project is retired"
+	run.EndedAt = &now
+	if err := writeRun(ctx, tx, run, now); err != nil {
+		return err
+	}
+	if err := c.closeRun(ctx, tx, run); err != nil {
+		return err
+	}
+	if err := appendStatus(ctx, tx, c, run, now); err != nil {
+		return err
+	}
+	return writeConversation(ctx, tx, *c)
 }
 
 func runBudget(ctx context.Context, tx *sql.Tx, tenant, id string) (int, error) {
@@ -193,6 +217,13 @@ func (s *Store) GrantTool(ctx context.Context, lease domain.Lease, proposed doma
 		}
 		if version != expectedConfig {
 			return domain.Run{}, domain.ErrConfigurationChanged
+		}
+		retired, err := projectRetired(ctx, tx, lease.Tenant, false)
+		if err != nil {
+			return domain.Run{}, err
+		}
+		if retired {
+			return domain.Run{}, fmt.Errorf("%w: project is retired", domain.ErrConflict)
 		}
 		return step(ctx, tx, lease, proposed, nil, []domain.Event{event}, nil, true)
 	})

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 func firstPending(calls []domain.ToolCall) int {
@@ -245,10 +245,17 @@ func (w *Worker) compact(ctx, work context.Context, l domain.Lease, r *domain.Ru
 		return nil, []domain.Event{{RunID: n.ID, Type: "context.compacted", Data: map[string]int64{"through_seq": next.Through}}}, &next, nil
 	})
 }
+
+type workspaceInputs interface {
+	PrepareWorkspaceInputs(context.Context, domain.Run, []domain.File) error
+}
+
 func (w *Worker) attach(ctx context.Context, r domain.Run, req *domain.ModelRequest) error {
+	preparer, _ := w.Local.(workspaceInputs)
 	req.Parts = map[string][]domain.DataPart{}
 	for i := range req.Messages {
 		msg := &req.Messages[i]
+		var workspaceFiles []domain.File
 		for _, a := range msg.Attachments {
 			if w.Files == nil {
 				return fmt.Errorf("file storage unavailable")
@@ -261,9 +268,12 @@ func (w *Worker) attach(ctx context.Context, r domain.Run, req *domain.ModelRequ
 			isImage := strings.HasPrefix(mimeType, "image/")
 			isPDF := mimeType == "application/pdf"
 			multimodal := a.Mode == "model" || a.Mode == "both" || a.Mode == "" && (isImage || isPDF)
+			if a.Mode != "model" {
+				msg.Text += "\n[只读附件 " + f.WorkspaceInputPath(msg.RunID) + "]"
+				workspaceFiles = append(workspaceFiles, f)
+			}
 			if !multimodal {
 				body.Close()
-				msg.Text += "\n[附件 " + f.Name + "；会话的输入目录]"
 				continue
 			}
 			if (!isImage || !req.Config.SupportsImage) && (!isPDF || !req.Config.SupportsPDF) {
@@ -280,6 +290,12 @@ func (w *Worker) attach(ctx context.Context, r domain.Run, req *domain.ModelRequ
 				return fmt.Errorf("cannot read attachment %s within provider limit", f.Name)
 			}
 			req.Parts[msg.ID] = append(req.Parts[msg.ID], domain.DataPart{MIME: mimeType, Name: f.Name, Data: p})
+		}
+		if preparer != nil && len(workspaceFiles) > 0 {
+			origin := domain.Run{ID: msg.RunID, Tenant: r.Tenant, ConversationID: r.ConversationID}
+			if err := preparer.PrepareWorkspaceInputs(ctx, origin, workspaceFiles); err != nil {
+				return fmt.Errorf("无法准备会话附件: %w", err)
+			}
 		}
 	}
 	return nil

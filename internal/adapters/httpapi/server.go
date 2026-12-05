@@ -18,9 +18,9 @@ import (
 
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
-	"gitlab.yosein.com/shawn/agent-core/internal/runtime"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/runtime"
 )
 
 type Files interface {

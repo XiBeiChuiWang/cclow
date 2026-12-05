@@ -11,18 +11,21 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 type inboxMetadata struct {
-	AppID          string `json:"app_id"`
-	BindingVersion int64  `json:"binding_version"`
-	Command        string `json:"command,omitempty"`
-	Authorized     bool   `json:"authorized,omitempty"`
-	FileKey        string `json:"file_key,omitempty"`
-	FileName       string `json:"file_name,omitempty"`
+	AppID          string            `json:"app_id"`
+	BindingVersion int64             `json:"binding_version"`
+	Command        string            `json:"command,omitempty"`
+	Authorized     bool              `json:"authorized,omitempty"`
+	FileKey        string            `json:"file_key,omitempty"`
+	FileName       string            `json:"file_name,omitempty"`
+	Attachments    []inboxAttachment `json:"attachments,omitempty"`
+	SkippedFiles   int               `json:"skipped_files,omitempty"`
 }
 
 type messageEvent struct {
@@ -72,7 +75,7 @@ func decodeInbox(raw []byte, resource domain.Resource, cfg bindingConfig, bot st
 	if !validOpaque(msg.ID, 256) || !validOpaque(msg.ChatID, 192) || !validOpaque(actor, 180) || (msg.ChatType != "group" && msg.ChatType != "p2p") {
 		return application.Inbox{}, false, domain.ErrInvalid
 	}
-	if msg.Type != "text" && msg.Type != "image" && msg.Type != "file" {
+	if msg.Type != "text" && msg.Type != "image" && msg.Type != "file" && msg.Type != "post" {
 		return application.Inbox{}, false, nil
 	}
 	chat := msg.ChatType + ":" + msg.ChatID
@@ -85,54 +88,97 @@ func decodeInbox(raw []byte, resource domain.Resource, cfg bindingConfig, bot st
 	if len(chat) > 256 {
 		return application.Inbox{}, false, domain.ErrInvalid
 	}
-	var content struct {
-		Text     string `json:"text"`
-		Image    string `json:"image_key"`
-		File     string `json:"file_key"`
-		Filename string `json:"file_name"`
-	}
-	if json.Unmarshal([]byte(msg.Content), &content) != nil {
-		return application.Inbox{}, false, domain.ErrInvalid
-	}
 	mentioned := false
+	botReferences := map[string]bool{}
+	if bot != "" {
+		botReferences[bot] = true
+	}
 	for _, mention := range msg.Mentions {
 		if bot != "" && mention.ID.OpenID == bot {
 			mentioned = true
 			if mention.Key != "" {
-				content.Text = strings.ReplaceAll(content.Text, mention.Key, "")
+				botReferences[mention.Key] = true
 			}
+		}
+	}
+	var text string
+	meta := inboxMetadata{AppID: cfg.AppID, BindingVersion: resource.Version}
+	switch msg.Type {
+	case "post":
+		post, err := readPost(msg.Content, botReferences)
+		if err != nil {
+			return application.Inbox{}, false, err
+		}
+		text, meta.Attachments, meta.SkippedFiles = post.Text, post.Attachments, post.Skipped
+		mentioned = mentioned || post.Mentioned
+		if text == "" && len(meta.Attachments) == 0 && meta.SkippedFiles == 0 {
+			return application.Inbox{}, false, nil
+		}
+	case "text", "image", "file":
+		var content struct {
+			Text     string `json:"text"`
+			Image    string `json:"image_key"`
+			File     string `json:"file_key"`
+			Filename string `json:"file_name"`
+		}
+		if json.Unmarshal([]byte(msg.Content), &content) != nil {
+			return application.Inbox{}, false, domain.ErrInvalid
+		}
+		switch msg.Type {
+		case "text":
+			text = content.Text
+			for _, mention := range msg.Mentions {
+				if botReferences[mention.Key] {
+					text = stripMention(text, mention.Key)
+				}
+			}
+			text = strings.TrimSpace(text)
+			if text == "" {
+				return application.Inbox{}, false, nil
+			}
+			command := text
+			if end := strings.IndexFunc(text, unicode.IsSpace); end >= 0 {
+				command = text[:end]
+			}
+			if command == "/new" || command == "/compact" {
+				meta.Command = command
+				meta.Authorized = commandEnabled(cfg, command) && (msg.ChatType == "p2p" || slices.Contains(cfg.GroupOperators, actor))
+				text = strings.TrimSpace(strings.TrimPrefix(text, command))
+			}
+		case "image":
+			meta.FileKey = content.Image
+		case "file":
+			meta.FileKey, meta.FileName = content.File, content.Filename
+		}
+		if msg.Type != "text" && !validOpaque(meta.FileKey, 256) {
+			return application.Inbox{}, false, domain.ErrInvalid
 		}
 	}
 	if msg.ChatType == "group" && cfg.GroupMode != "all" && !mentioned {
 		return application.Inbox{}, false, nil
-	}
-	text := strings.TrimSpace(content.Text)
-	meta := inboxMetadata{AppID: cfg.AppID, BindingVersion: resource.Version}
-	switch msg.Type {
-	case "text":
-		if text == "" {
-			return application.Inbox{}, false, nil
-		}
-		command, _, _ := strings.Cut(strings.NewReplacer("\t", " ", "\r", " ", "\n", " ").Replace(text), " ")
-		if command == "/new" || command == "/compact" {
-			meta.Command = command
-			meta.Authorized = commandEnabled(cfg, command) && (msg.ChatType == "p2p" || slices.Contains(cfg.GroupOperators, actor))
-			text = strings.TrimSpace(strings.TrimPrefix(text, command))
-		}
-	case "image":
-		meta.FileKey = content.Image
-	case "file":
-		meta.FileKey = content.File
-		meta.FileName = content.Filename
-	}
-	if msg.Type != "text" && !validOpaque(meta.FileKey, 256) {
-		return application.Inbox{}, false, domain.ErrInvalid
 	}
 	payload, err := json.Marshal(meta)
 	if err != nil {
 		return application.Inbox{}, false, err
 	}
 	return application.Inbox{Tenant: resource.Tenant, BindingID: resource.ID, MessageID: msg.ID, ChatID: chat, Sender: actor, Kind: msg.Type, Text: text, Payload: string(payload)}, true, nil
+}
+
+// Feishu uses numbered mention keys. The first key is a prefix of the tenth,
+// so a replacement must stop at the end of the numbered token.
+func stripMention(text, key string) string {
+	var result strings.Builder
+	for {
+		before, after, found := strings.Cut(text, key)
+		result.WriteString(before)
+		if !found {
+			return result.String()
+		}
+		if len(after) != 0 && '0' <= after[0] && after[0] <= '9' {
+			result.WriteString(key)
+		}
+		text = after
+	}
 }
 
 func commandEnabled(cfg bindingConfig, command string) bool {
@@ -197,7 +243,12 @@ func (m *Manager) processInbox(ctx context.Context, in application.Inbox) error 
 	if meta.Command == "/compact" {
 		kind = "compaction"
 	}
+	attachments := meta.Attachments
 	if meta.FileKey != "" {
+		// Receipts created before post support used the top-level file fields.
+		attachments = append(attachments, inboxAttachment{Kind: in.Kind, Key: meta.FileKey, Name: meta.FileName})
+	}
+	if len(attachments) > 0 {
 		if m.files == nil {
 			return m.rejectInbox(ctx, in, "当前服务未启用附件存储。")
 		}
@@ -205,15 +256,30 @@ func (m *Manager) processInbox(ctx context.Context, in application.Inbox) error 
 		if err != nil {
 			return err
 		}
-		file, err := m.download(ctx, cfg, secret, in, meta, conversation.ID)
-		if errors.Is(err, domain.ErrInvalid) {
+		var names []string
+		for _, attachment := range attachments {
+			source := in
+			source.Kind = attachment.Kind
+			file, err := m.download(ctx, cfg, secret, source, inboxMetadata{FileKey: attachment.Key, FileName: attachment.Name}, conversation.ID)
+			if errors.Is(err, domain.ErrInvalid) {
+				meta.SkippedFiles++
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			input.Attachments = append(input.Attachments, domain.Attachment{FileID: file.ID})
+			names = append(names, file.Name)
+		}
+		if input.Text == "" && len(names) > 0 {
+			input.Text = "已上传附件：" + strings.Join(names, "、")
+		}
+	}
+	if meta.SkippedFiles > 0 {
+		if input.Text == "" {
 			return m.rejectInbox(ctx, in, "无法读取该消息的附件。")
 		}
-		if err != nil {
-			return err
-		}
-		input.Attachments = []domain.Attachment{{FileID: file.ID}}
-		input.Text = "已上传附件：" + file.Name
+		input.Text += fmt.Sprintf("\n[%d 个附件无法读取。]", meta.SkippedFiles)
 	}
 	principal := domain.Principal{Tenant: in.Tenant, App: "feishu:" + in.BindingID, User: in.Sender}
 	origin := &domain.Origin{BindingID: in.BindingID, MessageID: in.MessageID, ChatID: in.ChatID}

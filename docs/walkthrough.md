@@ -1,6 +1,6 @@
 # 从三条链路读代码
 
-准备本机 MySQL 和管理页面后，在项目根目录执行 `go run ./cmd/server --demo`。下面的 Go 测试使用 `AGENT_MYSQL_TEST_DSN` 指向独立测试库。可直接执行 `./scripts/test.sh`，也可以在已有测试 DSN 的终端按测试名称单独运行。
+准备本机 MySQL 和管理页面后，在项目根目录执行 `go run ./cmd/cclow --demo`。下面的 Go 测试使用 `AGENT_MYSQL_TEST_DSN` 指向独立测试库。可直接执行 `./scripts/test.sh`，也可以在已有测试 DSN 的终端按测试名称单独运行。
 
 ## 1. HTTP 提交、领取与 SSE
 

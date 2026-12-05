@@ -9,9 +9,9 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/protocol"
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
-	"gitlab.yosein.com/shawn/agent-core/internal/runtime"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/runtime"
 )
 
 type adminHandler func(context.Context, *app.RequestContext) error
@@ -39,6 +39,7 @@ func (a *API) registerAdmin(h *server.Hertz) {
 	})
 	g.GET("/resources", admin(a.resources))
 	g.POST("/resources", admin(a.saveResource))
+	g.DELETE("/resources", admin(a.deleteResource))
 	g.GET("/keys", admin(a.keys))
 	g.POST("/keys", admin(a.issueKey))
 	g.DELETE("/keys/:id", admin(a.revokeKey))
@@ -74,7 +75,7 @@ func mask(r domain.Resource) domain.Resource {
 	if r.Kind == "secret" {
 		r.Data = json.RawMessage(`{"configured":true}`)
 	}
-	return r
+	return application.WithoutResourceCiphertexts(r)
 }
 func (a *API) resources(ctx context.Context, c *app.RequestContext) error {
 	t, k := c.Query("tenant_id"), c.Query("kind")
@@ -95,10 +96,14 @@ func (a *API) resources(ctx context.Context, c *app.RequestContext) error {
 	return nil
 }
 func (a *API) saveResource(ctx context.Context, c *app.RequestContext) error {
-	var r domain.Resource
-	if !decode(c, &r) {
+	var request struct {
+		domain.Resource
+		Credentials application.ResourceCredentials `json:"credentials"`
+	}
+	if !decode(c, &request) {
 		return nil
 	}
+	r := application.WithoutResourceCiphertexts(request.Resource)
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Name == "" {
 		r.Name = r.ID
@@ -121,6 +126,13 @@ func (a *API) saveResource(ctx context.Context, c *app.RequestContext) error {
 	}
 	a.resourceMu.Lock()
 	defer a.resourceMu.Unlock()
+	if a.Secrets != nil {
+		if e := a.Secrets.BindResource(ctx, &r, request.Credentials); e != nil {
+			return e
+		}
+	} else if !request.Credentials.Empty() {
+		return invalid("credential configuration unavailable")
+	}
 	if e := a.validateResource(ctx, &r); e != nil {
 		return e
 	}

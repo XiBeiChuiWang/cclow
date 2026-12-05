@@ -1,4 +1,4 @@
-module gitlab.yosein.com/shawn/agent-core
+module gitlab.yosein.com/shawn/cclow
 
 go 1.26.0
 

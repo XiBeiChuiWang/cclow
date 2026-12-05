@@ -123,7 +123,7 @@ export async function api<T>(
   })
   if (!response.ok) {
     if (response.status === 401 && path !== '/session') {
-      window.dispatchEvent(new Event('agent-core-session-expired'))
+      window.dispatchEvent(new Event('cclow-session-expired'))
     }
     const body = (await response.json().catch(() => ({}))) as JSONRecord
     throw new APIError(response.status, String(body.message ?? body.error ?? response.statusText))
@@ -140,7 +140,12 @@ export function rows<T>(response: T[] | { items?: T[] } | null | undefined): T[]
 export const resources = async (tenant_id: string, kind: Kind) =>
   rows(await api<Resource[] | { items: Resource[] }>('/resources' + params({ tenant_id, kind })))
 
-export const saveResource = (resource: Resource) => api<Resource>('/resources', 'POST', resource)
+export type ResourceCredentials = { value?: string; env?: Record<string, string>; remove_env?: string[] }
+
+export const saveResource = (resource: Resource, credentials?: ResourceCredentials) =>
+  api<Resource>('/resources', 'POST', credentials ? { ...resource, credentials } : resource)
+export const deleteResource = ({ tenant_id, kind, id, version }: Resource) =>
+  api<void>('/resources', 'DELETE', { tenant_id, kind, id, version })
 export const checkResource = (resource: Resource) =>
   api<JSONRecord>('/check', 'POST', { tenant_id: resource.tenant_id, kind: resource.kind, id: resource.id })
 export const downloadPath = (file: string, tenant: string, conversation: string) =>

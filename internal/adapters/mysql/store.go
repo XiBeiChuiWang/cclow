@@ -16,8 +16,8 @@ import (
 
 	mysqlDriver "github.com/go-sql-driver/mysql"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 //go:embed schema.sql
@@ -111,13 +111,21 @@ func migrate(ctx context.Context, db *sql.DB, database string) error {
 	}); err != nil {
 		return err
 	}
-	return applyMigration(ctx, conn, 4, func() error {
+	if err := applyMigration(ctx, conn, 4, func() error {
 		return addColumns(ctx, conn, "inbox", "attempts", `ALTER TABLE inbox
 			ADD COLUMN attempts INT UNSIGNED NOT NULL DEFAULT 0,
 			ADD COLUMN next_attempt_at DATETIME(6) NULL,
 			ADD COLUMN failed_at DATETIME(6) NULL,
 			ADD COLUMN last_error MEDIUMTEXT NULL,
 			ADD KEY inbox_due (closed_at,next_attempt_at,seq)`)
+	}); err != nil {
+		return err
+	}
+	if err := migrateProcessingReactions(ctx, conn); err != nil {
+		return err
+	}
+	return applyMigration(ctx, conn, 6, func() error {
+		return addColumns(ctx, conn, "resources", "retired_at", `ALTER TABLE resources ADD COLUMN retired_at DATETIME(6) NULL`)
 	})
 }
 

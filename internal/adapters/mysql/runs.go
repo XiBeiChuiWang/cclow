@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 const runFields = `id,tenant_id,conversation_id,application_id,agent_id,initiated_user,kind,status,version,queue_seq,
@@ -134,6 +134,9 @@ func (s *Store) Submit(ctx context.Context, p domain.Principal, conversationID s
 		return domain.Run{}, err
 	}
 	return transaction(ctx, s.db, func(tx *sql.Tx) (domain.Run, error) {
+		if err := ensureProjectNotRetired(ctx, tx, p.Tenant, true); err != nil {
+			return domain.Run{}, err
+		}
 		c, err := readConversation(ctx, tx, p.Tenant, conversationID, true)
 		if err != nil {
 			return domain.Run{}, err

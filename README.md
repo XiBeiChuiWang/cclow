@@ -1,4 +1,4 @@
-# Agent Core
+# cclow
 
 多租户 Agent 执行服务。每个项目可以配置多个 Agent，业务后端通过 HTTP 提交任务并通过 SSE 订阅。飞书长连接、平台管理页和调试工作台共用同一个持久任务引擎。
 
@@ -8,20 +8,22 @@
 
 ```sh
 ./scripts/setup-local.sh
-go run ./cmd/server --demo
+go run ./cmd/cclow --demo
 ```
 
 管理台默认在 [127.0.0.1:18080](http://127.0.0.1:18080)。管理员账号和密码在本机 `.env`，MySQL 用独立的 Docker 容器和持久卷，端口默认 13306。调试工作台可以直接试跑「演示项目」的「演示助手」。演示模型在本机生成固定格式的回答，无需供应商凭证。常规启动省略 `--demo`；仅运行 MySQL 迁移可用 `--migrate-only`。
 
 接入真实服务时，在公共资源或项目内配置模型预设、型号和 API Key，然后新建 Agent。平台提供 OpenAI、DeepSeek、火山方舟 Seed 的 Responses 预设。 [DeepSeek Responses](https://api-docs.deepseek.com/api/create-response/) · [火山方舟模型列表](https://console.volcengine.com/ark/region%3Acn-beijing/docs/model-list)
 
-飞书绑定填写自建应用的 App ID 和从项目凭证管理取得的 Secret 引用。启用绑定后，在飞书开放平台配置长连接事件订阅、为应用授权所需消息权限并发布。发消息后分别检查长连接、任务和投递状态。
+飞书绑定直接填写自建应用的 App ID 和 App Secret。凭证会在保存时加密。启用绑定后，在飞书开放平台配置长连接事件订阅、为应用授权所需消息和表情权限并发布。处理中的表情附在原消息上，最终回复发出前会先清除表情。发消息后可以分别检查长连接、任务和投递状态。 [飞书消息与表情权限](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1)
+
+后台删除配置时保留已有运行记录和历史修订。删除正在被启用配置引用的资源前，先移除对应的绑定。
 
 ## 代码入口
 
 | 要看什么 | 从这里开始 |
 | --- | --- |
-| 启动、模块装配和配置 | [cmd/server](cmd/server) |
+| 启动、模块装配和配置 | [cmd/cclow](cmd/cclow) |
 | 领域对象和事务接口 | [internal/domain](internal/domain)、[internal/application](internal/application) |
 | 会话执行、预算、压缩和恢复 | [internal/runtime](internal/runtime) |
 | 队列、租约、运行记录和迁移 | [internal/adapters/mysql](internal/adapters/mysql) |

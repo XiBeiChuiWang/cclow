@@ -15,7 +15,7 @@ import (
 	"sort"
 	"strings"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 const maxStoredFile = 32 << 20
@@ -43,12 +43,9 @@ func (e *Executor) PutFile(ctx context.Context, tenant, conversation, name, medi
 		return domain.File{}, fmt.Errorf("%w: file body is required", domain.ErrInvalid)
 	}
 	buffered := bufio.NewReader(&contextReader{ctx: ctx, reader: body})
-	if media == "" {
-		media = mime.TypeByExtension(filepath.Ext(name))
-		if media == "" {
-			sample, _ := buffered.Peek(512)
-			media = http.DetectContentType(sample)
-		}
+	if genericMediaType(media) {
+		sample, _ := buffered.Peek(512)
+		media = detectMediaType(name, sample)
 	}
 	parsedMedia, params, err := mime.ParseMediaType(media)
 	if err != nil || !strings.Contains(parsedMedia, "/") {
@@ -108,6 +105,26 @@ func (e *Executor) PutFile(ctx context.Context, tenant, conversation, name, medi
 	return meta, nil
 }
 
+func genericMediaType(value string) bool {
+	media, _, _ := mime.ParseMediaType(value)
+	return value == "" || media == "application/octet-stream" || media == "binary/octet-stream"
+}
+
+func detectMediaType(name string, sample []byte) string {
+	detected := http.DetectContentType(sample)
+	if !strings.HasPrefix(detected, "text/plain") {
+		return detected
+	}
+	// Keep a known text subtype such as JSON. A filename alone is
+	// insufficient evidence for sending bytes to a multimodal model.
+	extType := mime.TypeByExtension(filepath.Ext(name))
+	media, _, _ := mime.ParseMediaType(extType)
+	if media != "" && !strings.HasPrefix(media, "image/") && media != "application/pdf" {
+		return extType
+	}
+	return detected
+}
+
 func (e *Executor) OpenFile(ctx context.Context, tenant, conversation, id string) (domain.File, io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.File{}, nil, err
@@ -141,6 +158,15 @@ func (e *Executor) OpenFile(ctx context.Context, tenant, conversation, id string
 		content.Close()
 		return domain.File{}, nil, errors.New("stored file content is incomplete")
 	}
+	if genericMediaType(meta.MIME) {
+		var sample [512]byte
+		n, readErr := content.ReadAt(sample[:], 0)
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			content.Close()
+			return domain.File{}, nil, readErr
+		}
+		meta.MIME = detectMediaType(meta.Name, sample[:n])
+	}
 	return meta, content, nil
 }
 
@@ -168,17 +194,33 @@ func workspacePath(name string) (string, error) {
 	return filepath.Clean(name), nil
 }
 
-func (e *Executor) materializeInputs(ctx context.Context, workspace string, in domain.Invocation) error {
-	if len(in.InputFiles) == 0 {
+// PrepareWorkspaceInputs makes attachments available to later runs even when
+// the model does not call a local tool on the turn that received them.
+func (e *Executor) PrepareWorkspaceInputs(ctx context.Context, run domain.Run, files []domain.File) error {
+	if len(files) == 0 {
 		return nil
 	}
-	base := filepath.Join("inputs", in.Run.ID)
+	if !validID(run.Tenant) || !validID(run.ConversationID) || !validID(run.ID) {
+		return domain.ErrInvalid
+	}
+	workspace := filepath.Join(e.root, "workspaces", run.Tenant, run.ConversationID)
+	if err := os.MkdirAll(workspace, 0700); err != nil {
+		return err
+	}
+	return e.materializeInputs(ctx, workspace, run, files, false)
+}
+
+func (e *Executor) materializeInputs(ctx context.Context, workspace string, run domain.Run, files []domain.File, refresh bool) error {
+	if len(files) == 0 {
+		return nil
+	}
+	base := filepath.Join("inputs", run.ID)
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	for _, ref := range in.InputFiles {
+	for _, ref := range files {
 		if !validID(ref.ID) {
 			return domain.ErrInvalid
 		}
@@ -186,11 +228,17 @@ func (e *Executor) materializeInputs(ctx context.Context, workspace string, in d
 		if err = plainWorkspaceDirs(root, dir); err != nil {
 			return err
 		}
-		meta, input, err := e.OpenFile(ctx, in.Run.Tenant, in.Run.ConversationID, ref.ID)
+		if !refresh {
+			info, statErr := root.Lstat(filepath.FromSlash(ref.WorkspaceInputPath(run.ID)))
+			if statErr == nil && info.Mode().IsRegular() && info.Mode().Perm()&0222 == 0 && info.Size() == ref.Size {
+				continue
+			}
+		}
+		meta, input, err := e.OpenFile(ctx, run.Tenant, run.ConversationID, ref.ID)
 		if err != nil {
 			return err
 		}
-		err = replaceFile(root, filepath.Join(dir, meta.Name), 0400, &contextReader{ctx: ctx, reader: input})
+		err = replaceFile(root, filepath.FromSlash(meta.WorkspaceInputPath(run.ID)), 0400, &contextReader{ctx: ctx, reader: input})
 		input.Close()
 		if err != nil {
 			return err

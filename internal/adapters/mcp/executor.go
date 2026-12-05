@@ -17,8 +17,8 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	"gitlab.yosein.com/shawn/agent-core/internal/adapters/localexec"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/localexec"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 const (
@@ -329,7 +329,7 @@ func connect(ctx context.Context, cfg domain.MCPConfig, credential string, env m
 	default:
 		return nil, fmt.Errorf("%w: unsupported MCP transport", domain.ErrInvalid)
 	}
-	client := sdk.NewClient(&sdk.Implementation{Name: "agent-core", Version: "1"}, nil)
+	client := sdk.NewClient(&sdk.Implementation{Name: "cclow", Version: "1"}, nil)
 	result, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		return nil, fmt.Errorf("MCP connection failed: %s", localexec.Redact(err.Error(), credential, env))

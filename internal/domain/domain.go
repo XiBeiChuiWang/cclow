@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path"
 	"time"
 )
 
@@ -96,6 +97,11 @@ type AppKey struct {
 	ID        string    `json:"id"`
 	App       string    `json:"application_id"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+// WorkspaceInputPath is the read-only tool path for a run attachment.
+func (f File) WorkspaceInputPath(runID string) string {
+	return path.Join("inputs", runID, f.ID, f.Name)
 }
 
 type Attachment struct {

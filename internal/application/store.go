@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 // Catalog is the management boundary; resources retain immutable historical revisions.
@@ -16,6 +16,7 @@ type Catalog interface {
 	GetResource(context.Context, string, string, string, int64) (domain.Resource, error)
 	ListResources(context.Context, string, string) ([]domain.Resource, error)
 	PutResource(context.Context, domain.Resource, int64) (domain.Resource, error)
+	RetireResource(ctx context.Context, tenant, kind, id string, expected int64, actor string) error
 	Audit(context.Context, string, string, string, string) error
 }
 type Runs interface {

@@ -8,11 +8,21 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react'
-import { api, checkResource, dateTime, errorText, params, resources, saveResource } from './api'
-import type { FeishuStatus, Kind, Ref, Resource } from './api'
+import {
+  api,
+  checkResource,
+  dateTime,
+  deleteResource,
+  errorText,
+  params,
+  resources,
+  saveResource,
+} from './api'
+import type { FeishuStatus, Kind, Ref, Resource, ResourceCredentials } from './api'
 import { agentPolicy } from './console'
 import type { JSONRecord } from './console'
 import { modelPreset, newResource, providers } from './config'
@@ -49,8 +59,8 @@ type Binding = { ref: Ref; mode?: string; account?: string; tools?: string[] }
 const getRef = (value: unknown) => value as Ref | undefined
 
 const supportedKinds: Record<string, Kind[]> = {
-  platform: ['model', 'skill', 'cli', 'secret'],
-  project: ['model', 'skill', 'cli', 'mcp', 'account', 'secret'],
+  platform: ['model', 'skill', 'cli'],
+  project: ['model', 'skill', 'cli', 'mcp', 'account'],
   access: ['feishu'],
 }
 
@@ -73,6 +83,7 @@ export function ResourceArea({
 }) {
   const [tab, setTab] = useState<Kind>()
   const [editing, setEditing] = useState<Resource>()
+  const [deleting, setDeleting] = useState<Resource>()
   const kinds = supportedKinds[area] ?? []
   const kind = kinds.includes(tab as Kind) ? tab! : (kinds[0] ?? (area === 'agents' ? 'agent' : 'tenant'))
   const scope = ['platform', 'projects', 'settings'].includes(area) ? '' : tenant
@@ -87,7 +98,7 @@ export function ResourceArea({
   }[area]
   const description = {
     platform: '管理可供各项目使用的模型、Skill 和 CLI。',
-    project: '在当前项目内配置模型、Skill、MCP 和凭证。',
+    project: '在当前项目内配置模型、Skill、CLI 和 MCP。',
     access: '为当前项目配置飞书长连接和消息路由。',
     agents: '配置模型、提示词和执行权限，在工作台验证行为。',
     projects: '选择要管理的项目，或创建新项目。',
@@ -109,19 +120,37 @@ export function ResourceArea({
     if (area === 'projects' && saved.version === 1) onProject(saved.id)
     onSaved?.()
   }
+  const confirmation = deleting && (
+    <DeleteResourceConfirmation
+      resource={deleting}
+      onClose={() => setDeleting(undefined)}
+      onDeleted={() => {
+        reload()
+        setDeleting(undefined)
+        setEditing(undefined)
+        if (deleting.kind === 'agent') onAgent('')
+        if (deleting.kind === 'tenant' && deleting.id === tenant) onProject('')
+        onSaved?.()
+      }}
+    />
+  )
   if (area === 'agents' && agent && (selected || agent === '~new')) {
     const resource = selected || newResource('agent', tenant)
     return (
-      <AgentEditor
-        key={resource.id + ':' + resource.version}
-        resource={resource}
-        onSave={onSave}
-        onBack={() => {
-          setEditing(undefined)
-          onAgent('')
-        }}
-        onTry={onTry}
-      />
+      <>
+        <AgentEditor
+          key={resource.id + ':' + resource.version}
+          resource={resource}
+          onSave={onSave}
+          onBack={() => {
+            setEditing(undefined)
+            onAgent('')
+          }}
+          onTry={onTry}
+          onDelete={() => setDeleting(resource)}
+        />
+        {confirmation}
+      </>
     )
   }
   return (
@@ -179,7 +208,12 @@ export function ResourceArea({
           ) : kind === 'feishu' ? (
             <div className="feishu-grid">
               {entries.map((item) => (
-                <BotCard key={item.id + item.version} resource={item} onEdit={() => setEditing(item)} />
+                <BotCard
+                  key={item.id + item.version}
+                  resource={item}
+                  onEdit={() => setEditing(item)}
+                  onDelete={() => setDeleting(item)}
+                />
               ))}
             </div>
           ) : (
@@ -228,6 +262,10 @@ export function ResourceArea({
                           {kind === 'agent' && item.enabled && (
                             <LinkButton onClick={() => onTry(item.id)}>试跑</LinkButton>
                           )}
+                          <button className="text-button danger-text" onClick={() => setDeleting(item)}>
+                            <Trash2 size={14} />
+                            删除
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -247,11 +285,66 @@ export function ResourceArea({
           <ResourceForm resource={editing} onSave={onSave} onClose={() => setEditing(undefined)} />
         </Drawer>
       )}
+      {confirmation}
     </>
   )
 }
 
-function BotCard({ resource, onEdit }: { resource: Resource; onEdit: () => void }) {
+function DeleteResourceConfirmation({
+  resource,
+  onClose,
+  onDeleted,
+}: {
+  resource: Resource
+  onClose: () => void
+  onDeleted: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function remove() {
+    setBusy(true)
+    setError('')
+    try {
+      await deleteResource(resource)
+      onDeleted()
+    } catch (err) {
+      setError(errorText(err))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Drawer
+      title={'删除' + kindNames[resource.kind]}
+      onClose={() => {
+        if (!busy) onClose()
+      }}
+    >
+      <div className="form-stack">
+        <p>删除「{resource.name || resource.id}」后，它将从配置中移除，已有会话和任务记录会保留。</p>
+        {error && <Notice message={error} />}
+        <div className="form-footer">
+          <button type="button" className="secondary" disabled={busy} onClick={onClose}>
+            取消
+          </button>
+          <button type="button" className="danger" disabled={busy} onClick={remove}>
+            {busy ? '删除中…' : '确认删除'}
+          </button>
+        </div>
+      </div>
+    </Drawer>
+  )
+}
+
+function BotCard({
+  resource,
+  onEdit,
+  onDelete,
+}: {
+  resource: Resource
+  onEdit: () => void
+  onDelete: () => void
+}) {
   const {
     data: status,
     error,
@@ -259,10 +352,7 @@ function BotCard({ resource, onEdit }: { resource: Resource; onEdit: () => void 
   } = useResourceData(
     () =>
       api<FeishuStatus>(
-        '/feishu/' +
-          encodeURIComponent(resource.id) +
-          '/status' +
-          params({ tenant_id: resource.tenant_id }),
+        '/feishu/' + encodeURIComponent(resource.id) + '/status' + params({ tenant_id: resource.tenant_id }),
       ),
     [resource.id, resource.tenant_id],
   )
@@ -311,6 +401,10 @@ function BotCard({ resource, onEdit }: { resource: Resource; onEdit: () => void 
           <RefreshCw size={14} />
           刷新状态
         </button>
+        <button className="text-button danger-text" onClick={onDelete}>
+          <Trash2 size={14} />
+          删除
+        </button>
       </div>
     </article>
   )
@@ -333,7 +427,8 @@ function ResourceForm({
   const [inlineSecret, setInlineSecret] = useState('')
   const [installedDirectory, setInstalledDirectory] = useState('')
   const [mapDrafts, setMapDrafts] = useState<Record<string, string>>({})
-  const [secretSaved, setSecretSaved] = useState<Resource>()
+  const [envDrafts, setEnvDrafts] = useState<{ name: string; value: string }[]>([])
+  const [removedEnv, setRemovedEnv] = useState<string[]>([])
   const tenant = form.tenant_id
   const { data: catalog, error: catalogError } = useResourceData(
     () => loadCatalog(tenant, catalogKinds(form.kind)),
@@ -390,14 +485,10 @@ function ResourceForm({
       />
     </Field>
   )
-  const deselectable = (label: string, key: string, options: Resource[], optional = true) => (
+  const deselectable = (label: string, key: string, options: Resource[]) => (
     <Field label={label}>
-      <select
-        required={!optional}
-        value={textValue(form.data[key])}
-        onChange={(event) => set(key, event.target.value)}
-      >
-        <option value="">{optional ? '不使用' : '请选择'}</option>
+      <select required value={textValue(form.data[key])} onChange={(event) => set(key, event.target.value)}>
+        <option value="">请选择</option>
         {textValue(form.data[key]) && !options.some((item) => item.id === form.data[key]) && (
           <option value={textValue(form.data[key])}>{textValue(form.data[key])}</option>
         )}
@@ -409,6 +500,84 @@ function ResourceForm({
         ))}
       </select>
     </Field>
+  )
+  const credentialInput = (label: string, required = false) => {
+    const configured = Boolean(textValue(form.data.secret_ref))
+    return (
+      <Field label={label} hint={configured ? '已配置，留空保留原密钥。' : '保存时加密存储。'} wide>
+        <input
+          type="password"
+          autoComplete="new-password"
+          required={required && !configured}
+          value={inlineSecret}
+          onChange={(event) => setInlineSecret(event.target.value)}
+        />
+      </Field>
+    )
+  }
+  const environmentCredentials = (key: string) => (
+    <fieldset className="checkset wide">
+      <legend>环境变量凭证</legend>
+      {Object.keys((form.data[key] as Record<string, string> | undefined) ?? {}).map((name) => (
+        <div key={name} className="actions">
+          <code>{name}</code>
+          <button
+            type="button"
+            className="text-button danger-text"
+            onClick={() =>
+              setRemovedEnv((current) =>
+                current.includes(name) ? current.filter((item) => item !== name) : [...current, name],
+              )
+            }
+          >
+            {removedEnv.includes(name) ? '撤销移除' : '移除'}
+          </button>
+        </div>
+      ))}
+      {envDrafts.map((entry, index) => (
+        <div key={index} className="fields">
+          <Field label="变量名">
+            <input
+              required
+              pattern="[A-Za-z_][A-Za-z0-9_]*"
+              value={entry.name}
+              onChange={(event) =>
+                setEnvDrafts((items) =>
+                  items.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)),
+                )
+              }
+            />
+          </Field>
+          <Field label="变量值">
+            <input
+              type="password"
+              autoComplete="new-password"
+              required
+              value={entry.value}
+              onChange={(event) =>
+                setEnvDrafts((items) =>
+                  items.map((item, i) => (i === index ? { ...item, value: event.target.value } : item)),
+                )
+              }
+            />
+          </Field>
+          <button
+            type="button"
+            className="text-button danger-text"
+            onClick={() => setEnvDrafts((items) => items.filter((_, i) => i !== index))}
+          >
+            取消新增
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => setEnvDrafts((items) => [...items, { name: '', value: '' }])}
+      >
+        <Plus size={15} /> 添加或更新环境变量
+      </button>
+    </fieldset>
   )
   async function persist(event?: FormEvent) {
     event?.preventDefault()
@@ -435,25 +604,17 @@ function ResourceForm({
       for (const key of ['args', 'group_operators']) {
         if (Array.isArray(data[key])) data[key] = lines(array<string>(data[key]).join('\n'))
       }
-      if (form.kind === 'model' && inlineSecret.trim()) {
-        const id = form.id + '-api-key'
-        const existing =
-          secretSaved ?? catalog?.secret?.find((item) => item.tenant_id === tenant && item.id === id)
-        const saved = await saveResource({
-          id,
-          tenant_id: tenant,
-          kind: 'secret',
-          name: form.name + ' API Key',
-          enabled: true,
-          version: existing?.version ?? 0,
-          data: { value: inlineSecret.trim() },
-        })
-        setSecretSaved(saved)
-        setInlineSecret('')
-        set('secret_ref', id)
-        data.secret_ref = id
+      const credentials: ResourceCredentials = {}
+      const secretValue = inlineSecret.trim()
+      if (form.kind === 'feishu' && !secretValue && !textValue(data.secret_ref)) {
+        throw new Error('请填写 App Secret。')
       }
-      const saved = await saveResource({ ...form, data })
+      if (secretValue) credentials.value = secretValue
+      if (envDrafts.length) {
+        credentials.env = Object.fromEntries(envDrafts.map(({ name, value }) => [name, value]))
+      }
+      if (removedEnv.length) credentials.remove_env = removedEnv
+      const saved = await saveResource({ ...form, data }, credentials)
       onSave(saved)
     } catch (err) {
       setError(errorText(err))
@@ -484,11 +645,7 @@ function ResourceForm({
     try {
       const payload = new FormData()
       payload.set('file', file)
-      const result = await api<JSONRecord>(
-        '/skills/preview' + params({ tenant_id: tenant }),
-        'POST',
-        payload,
-      )
+      const result = await api<JSONRecord>('/skills/preview' + params({ tenant_id: tenant }), 'POST', payload)
       setForm((previous) => ({ ...previous, data: { ...previous.data, ...result } }))
       setSuccess('预览已载入，保存后发布。')
     } catch (err) {
@@ -565,17 +722,7 @@ function ResourceForm({
               onChange={(event) => set('context_window', event.target.valueAsNumber)}
             />
           </Field>
-          {deselectable('引用已有密钥', 'secret_ref', catalog?.secret ?? [])}
-          {form.data.provider !== 'demo' && (
-            <Field label="直接填写 API Key" hint="保存时建立对应的密钥并自动引用。" wide>
-              <input
-                autoComplete="new-password"
-                type="password"
-                value={inlineSecret}
-                onChange={(event) => setInlineSecret(event.target.value)}
-              />
-            </Field>
-          )}
+          {form.data.provider !== 'demo' && credentialInput('API Key')}
           <Toggle
             label="接受图片输入"
             checked={!!form.data.supports_image}
@@ -587,16 +734,6 @@ function ResourceForm({
             set={(value) => set('supports_pdf', value)}
           />
         </section>
-      )}
-      {form.kind === 'secret' && (
-        <div className="fields configuration">
-          {field('密钥值', 'value', {
-            type: 'password',
-            required: true,
-            wide: true,
-            hint: form.version ? '填写密钥值以保存此修改。' : undefined,
-          })}
-        </div>
       )}
       {form.kind === 'cli' && (
         <div className="fields configuration">
@@ -688,12 +825,12 @@ function ResourceForm({
             ['http', 'Streamable HTTP'],
             ['stdio', 'stdio'],
           ])}
-          {deselectable('服务密钥引用', 'secret_ref', catalog?.secret ?? [])}
+          {credentialInput('服务密钥')}
           {form.data.mode === 'stdio' ? (
             <>
               {field('程序入口', 'command', { required: true })}
               {memo('固定参数', 'args', '一行一个参数。', true)}
-              {mapping('环境变量', 'env', 'JSON 字符串映射。')}
+              {environmentCredentials('env')}
             </>
           ) : (
             <>
@@ -736,14 +873,14 @@ function ResourceForm({
               onChange={(event) => set('expires_at', event.target.value)}
             />
           </Field>
-          {mapping('凭证环境变量', 'secret_env', '填写环境变量名到密钥标识的 JSON 映射。')}
+          {environmentCredentials('secret_env')}
         </div>
       )}
       {form.kind === 'feishu' && (
         <div className="fields configuration">
           {field('飞书 App ID', 'app_id', { required: true })}
-          {deselectable('App Secret 引用', 'secret_ref', catalog?.secret ?? [], false)}
-          {deselectable('绑定 Agent', 'agent_id', catalog?.agent ?? [], false)}
+          {credentialInput('直接填写 App Secret', true)}
+          {deselectable('绑定 Agent', 'agent_id', catalog?.agent ?? [])}
           {choice('群聊触发方式', 'group_mode', [
             ['mention', '仅 @ 机器人'],
             ['all', '接收全部消息'],
@@ -815,9 +952,6 @@ function catalogKinds(kind: Kind): Kind[] {
   switch (kind) {
     case 'agent':
       return ['model', 'skill', 'cli', 'mcp', 'account']
-    case 'model':
-    case 'mcp':
-      return ['secret']
     case 'cli':
       return ['skill']
     case 'skill':
@@ -825,7 +959,7 @@ function catalogKinds(kind: Kind): Kind[] {
     case 'account':
       return ['cli']
     case 'feishu':
-      return ['secret', 'agent']
+      return ['agent']
     default:
       return []
   }
@@ -835,7 +969,7 @@ async function loadCatalog(tenant: string, kinds: Kind[]): Promise<Catalog> {
   const entries = await Promise.all(
     kinds.map(async (kind) => {
       const publicKind = ['model', 'skill', 'cli'].includes(kind)
-      if (!tenant && !publicKind && kind !== 'secret') return [kind, []]
+      if (!tenant && !publicKind) return [kind, []]
       const [local, shared] = await Promise.all([
         resources(tenant, kind),
         tenant && publicKind ? resources('', kind) : [],
@@ -896,11 +1030,13 @@ function AgentEditor({
   onSave,
   onBack,
   onTry,
+  onDelete,
 }: {
   resource: Resource
   onSave: (saved: Resource) => void
   onBack: () => void
   onTry: (id: string) => void
+  onDelete: () => void
 }) {
   const [form, setForm] = useState(resource)
   const [busy, setBusy] = useState(false)
@@ -991,6 +1127,12 @@ function AgentEditor({
                 <ArrowUpRight size={16} />
               </button>
             )}
+            {resource.version > 0 && (
+              <button className="text-button danger-text" type="button" disabled={busy} onClick={onDelete}>
+                <Trash2 size={16} />
+                删除
+              </button>
+            )}
             <button className="primary" type="submit" disabled={busy}>
               保存 Agent
             </button>
@@ -1075,11 +1217,7 @@ function AgentEditor({
         </div>
       </Panel>
       <Panel title="可用能力">
-        <Toggle
-          label="启用 Shell 与脚本"
-          checked={!!form.data.shell}
-          set={(value) => set('shell', value)}
-        />
+        <Toggle label="启用 Shell 与脚本" checked={!!form.data.shell} set={(value) => set('shell', value)} />
         <RefChecks
           label="Skill"
           options={catalog?.skill?.filter((item) => !item.data.cli_only) ?? []}
@@ -1168,9 +1306,7 @@ function AgentEditor({
                                   const names = binding.tools ?? []
                                   setBindings(kind, index, {
                                     ...binding,
-                                    tools: enabled
-                                      ? [...names, tool]
-                                      : names.filter((name) => name !== tool),
+                                    tools: enabled ? [...names, tool] : names.filter((name) => name !== tool),
                                   })
                                 }}
                               />

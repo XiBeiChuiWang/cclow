@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"github.com/cloudwego/hertz/pkg/app/server"
-	"gitlab.yosein.com/shawn/agent-core/internal/adapters/httpapi"
-	"gitlab.yosein.com/shawn/agent-core/internal/adapters/localexec"
-	"gitlab.yosein.com/shawn/agent-core/internal/application"
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
-	"gitlab.yosein.com/shawn/agent-core/internal/runtime"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/httpapi"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/localexec"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/runtime"
 )
 
 type modelFunc func(context.Context, domain.ModelRequest, func(string)) (domain.ModelResponse, error)

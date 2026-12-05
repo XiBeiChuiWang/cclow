@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"gitlab.yosein.com/shawn/agent-core/internal/domain"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 const maxToolText = 64 << 10
@@ -67,7 +67,7 @@ func (e *Executor) execute(ctx context.Context, in domain.Invocation) domain.Too
 	if err := os.MkdirAll(workspace, 0700); err != nil {
 		return failed("could not prepare conversation workspace")
 	}
-	if err := e.materializeInputs(ctx, workspace, in); err != nil {
+	if err := e.materializeInputs(ctx, workspace, in.Run, in.InputFiles, true); err != nil {
 		return failed("could not materialize conversation input files")
 	}
 	switch kind {
@@ -105,7 +105,7 @@ func (e *Executor) CheckCLI(ctx context.Context, cfg domain.CLIConfig) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	dir, err := os.MkdirTemp("", "agent-core-cli-check-")
+	dir, err := os.MkdirTemp("", "cclow-cli-check-")
 	if err != nil {
 		return err
 	}
@@ -214,6 +214,17 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 		return failed("could not start local command")
 	}
 	err := command.Wait()
+	if in.Call.Definition.Kind == "shell" {
+		// A launcher can exit while a background child in its process group
+		// is still active. Stop that group before the workspace is reused.
+		cleanupErr := command.Cancel()
+		if cleanupErr == nil && ctx.Err() == nil {
+			return unknown("Shell exited with active background processes; the process group was stopped")
+		}
+		if cleanupErr != nil && !errors.Is(cleanupErr, os.ErrProcessDone) {
+			return unknown("could not confirm that the Shell process group stopped")
+		}
+	}
 	if ctx.Err() != nil || errors.Is(err, exec.ErrWaitDelay) {
 		return unknown("local command result could not be determined after an interruption")
 	}
