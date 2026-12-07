@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"gitlab.yosein.com/shawn/cclow/internal/application"
 	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
@@ -100,6 +102,11 @@ func (w *Worker) runTool(ctx, execCtx context.Context, l domain.Lease, r *domain
 	}
 	in, e := w.invocation(execCtx, *r, c, true)
 	if e != nil {
+		if errors.Is(e, application.ErrCLIAuthRequired) && w.CLIAuthRequired != nil {
+			if hint := w.CLIAuthRequired(*r, c.Definition); hint != "" {
+				return w.toolResult(ctx, l, r, i, domain.ToolResult{State: "failed", Text: "CLI_AUTH_REQUIRED: " + hint})
+			}
+		}
 		return w.toolResult(ctx, l, r, i, domain.ToolResult{State: "failed", Text: e.Error()})
 	}
 	ex := w.executor(c.Definition.Kind)
@@ -187,7 +194,7 @@ func (w *Worker) compact(ctx, work context.Context, l domain.Lease, r *domain.Ru
 			return e
 		}
 	}
-	key, e := w.secret(ctx, mr.Tenant, cfg.Secret)
+	key, e := w.secret(ctx, mr, cfg.Secret)
 	if e != nil {
 		return e
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/common/hlog"
 	"gitlab.yosein.com/shawn/cclow/internal/adapters/feishu"
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/githubcli"
 	"gitlab.yosein.com/shawn/cclow/internal/adapters/httpapi"
 	"gitlab.yosein.com/shawn/cclow/internal/adapters/localexec"
 	"gitlab.yosein.com/shawn/cclow/internal/adapters/mcp"
@@ -41,13 +42,13 @@ func env(k, def string) string {
 	}
 	return def
 }
-func loadEnvironment(name string) error {
+func loadEnvironment(name string) (bool, error) {
 	f, e := os.Open(name)
 	if errors.Is(e, os.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	if e != nil {
-		return e
+		return false, e
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
@@ -58,18 +59,18 @@ func loadEnvironment(name string) error {
 		}
 		k, v, ok := strings.Cut(line, "=")
 		if !ok || strings.TrimSpace(k) != k {
-			return fmt.Errorf("invalid environment entry")
+			return false, fmt.Errorf("invalid environment entry")
 		}
 		if len(v) >= 2 && ((v[0] == '\'' && v[len(v)-1] == '\'') || (v[0] == '"' && v[len(v)-1] == '"')) {
 			v = v[1 : len(v)-1]
 		}
 		if _, exists := os.LookupEnv(k); !exists {
 			if e = os.Setenv(k, v); e != nil {
-				return e
+				return false, e
 			}
 		}
 	}
-	return sc.Err()
+	return true, sc.Err()
 }
 
 type models struct{ responses *model.Client }
@@ -85,14 +86,36 @@ func run() error {
 	demo := flag.Bool("demo", false, "initialize deterministic example project")
 	migrateOnly := flag.Bool("migrate-only", false, "apply database migrations and exit")
 	flag.Parse()
-	if e := loadEnvironment(*local); e != nil {
-		return e
+	envFile := ""
+	if *local != "" {
+		path, e := filepath.Abs(*local)
+		if e != nil {
+			return e
+		}
+		loaded, e := loadEnvironment(path)
+		if e != nil {
+			return e
+		}
+		if loaded {
+			envFile = path
+		}
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	dsn := os.Getenv("AGENT_MYSQL_DSN")
 	if dsn == "" {
 		return fmt.Errorf("AGENT_MYSQL_DSN is required")
+	}
+	var paths deploymentPaths
+	if !*migrateOnly {
+		var e error
+		paths, e = resolveDeployment(envFile)
+		if e != nil {
+			return e
+		}
+		if e := paths.checkConsole(); e != nil {
+			return e
+		}
 	}
 	initCtx, stop := context.WithTimeout(ctx, 35*time.Second)
 	store, e := mysql.Open(initCtx, dsn)
@@ -112,26 +135,16 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	data, e := filepath.Abs(env("AGENT_DATA_DIR", ".local/data"))
-	if e != nil {
+	if e := paths.prepareDirectories(); e != nil {
 		return e
-	}
-	cli, e := filepath.Abs(env("AGENT_CLI_ROOT", ".local/cli"))
-	if e != nil {
-		return e
-	}
-	for _, dir := range []string{data, cli} {
-		if e = os.MkdirAll(dir, 0700); e != nil {
-			return e
-		}
 	}
 	if *demo {
-		if e = seedDemo(ctx, store, filepath.Join(filepath.Dir(data), "demo-api-key")); e != nil {
+		if e = seedDemo(ctx, store, filepath.Join(filepath.Dir(paths.data), "demo-api-key")); e != nil {
 			return e
 		}
 	}
-	localexec := localexec.New(data, cli)
-	mcpExec := mcp.New(data)
+	localexec := localexec.New(paths.data, paths.cli)
+	mcpExec := mcp.New(paths.data)
 	defer mcpExec.Close()
 	provider := models{model.New()}
 	bus := &runtime.Bus{}
@@ -139,18 +152,29 @@ func run() error {
 	if e != nil || concurrency < 1 || concurrency > 64 {
 		return fmt.Errorf("AGENT_WORKERS must be between 1 and 64")
 	}
+	fs := feishu.New(store, secrets, localexec)
+	accounts := &application.PersonalCLIAccounts{
+		Catalog: store, Secrets: secrets,
+		Credentials: application.EncryptedCLICredentials{Repository: store, Secrets: secrets},
+		Drivers: map[string]application.PersonalCLIDriver{
+			"platform:lark-cli": feishu.PersonalCLI{Manager: fs, Scopes: os.Getenv("AGENT_FEISHU_CLI_SCOPES")},
+			"platform:gh":       githubcli.Personal{ClientID: os.Getenv("AGENT_GITHUB_CLI_CLIENT_ID")},
+		},
+	}
 	worker := &runtime.Worker{
 		Store: store, Model: provider, Local: localexec, MCP: mcpExec,
-		Secrets: secrets, Accounts: application.CatalogCLIAccounts{Catalog: store, Secrets: secrets},
+		Secrets: secrets, Accounts: accounts,
+		CLIAuthRequired: func(run domain.Run, tool domain.ToolDefinition) string {
+			return fs.CLIAuthRequired(ctx, accounts, run, tool)
+		},
 		Files: localexec, Bus: bus, Workers: concurrency,
 	}
 	workers := worker.Start(ctx)
-	fs := feishu.New(store, secrets, localexec)
 	fs.Start(ctx)
 	address := env("AGENT_LISTEN", "127.0.0.1:18080")
 	hlog.SetLevel(hlog.LevelWarn)
 	h := server.New(server.WithHostPorts(address), server.WithSenseClientDisconnection(true), server.WithMaxRequestBodySize(12<<20), server.WithExitWaitTime(5*time.Second))
-	api := &httpapi.API{Store: store, Files: localexec, Secrets: secrets, Model: provider, MCP: mcpExec, Feishu: fs, Bus: bus, Ready: store.PingContext, WebRoot: env("AGENT_WEB_ROOT", "web/dist")}
+	api := &httpapi.API{Store: store, Files: localexec, Secrets: secrets, Model: provider, MCP: mcpExec, Feishu: fs, Bus: bus, Ready: store.PingContext, WebRoot: paths.web}
 	api.Register(h, user, pw, env("AGENT_SECURE_COOKIE", "false") == "true")
 	errc := make(chan error, 1)
 	go func() { errc <- h.Run() }()

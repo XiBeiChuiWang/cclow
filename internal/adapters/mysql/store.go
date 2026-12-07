@@ -24,7 +24,8 @@ import (
 var initialSchema string
 
 type Store struct {
-	db *sql.DB
+	db       *sql.DB
+	database string
 }
 
 var _ application.Store = (*Store)(nil)
@@ -45,7 +46,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate MySQL: %w", err)
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, database: config.DBName}, nil
 }
 
 func (s *Store) Close() error                          { return s.db.Close() }
@@ -124,8 +125,28 @@ func migrate(ctx context.Context, db *sql.DB, database string) error {
 	if err := migrateProcessingReactions(ctx, conn); err != nil {
 		return err
 	}
-	return applyMigration(ctx, conn, 6, func() error {
+	if err := applyMigration(ctx, conn, 6, func() error {
 		return addColumns(ctx, conn, "resources", "retired_at", `ALTER TABLE resources ADD COLUMN retired_at DATETIME(6) NULL`)
+	}); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, conn, 7, func() error {
+		_, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS cli_account_credentials (
+			tenant_id VARCHAR(64) NOT NULL,
+			account_id VARCHAR(64) NOT NULL,
+			profile_id VARCHAR(64) NOT NULL,
+			ciphertext MEDIUMBLOB NOT NULL,
+			updated_at DATETIME(6) NOT NULL,
+			PRIMARY KEY (tenant_id, account_id)
+		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin`)
+		return err
+	}); err != nil {
+		return err
+	}
+	return applyMigration(ctx, conn, 8, func() error {
+		return addColumns(ctx, conn, "deliveries", "artifacts", `ALTER TABLE deliveries
+			ADD COLUMN conversation_id VARCHAR(64) NULL,
+			ADD COLUMN artifacts JSON NULL`)
 	})
 }
 

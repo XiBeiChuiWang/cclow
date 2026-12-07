@@ -132,9 +132,6 @@ func (w *Worker) definitions(ctx context.Context, r domain.Run, a domain.Agent) 
 		if e = json.Unmarshal(res.Data, &c); e != nil {
 			return nil, e
 		}
-		if c.RequiresShell && !a.Shell {
-			return nil, fmt.Errorf("Skill %s requires Shell", res.ID)
-		}
 		for _, pair := range []struct {
 			deps []domain.Ref
 			bs   []domain.Binding
@@ -236,14 +233,14 @@ func (w *Worker) invocation(ctx context.Context, r domain.Run, c domain.ToolCall
 		}
 		var e error
 		if cfg.Secret != "" {
-			in.Credential, e = w.secret(ctx, r.Tenant, cfg.Secret)
+			in.Credential, e = w.secret(ctx, in.Resource, cfg.Secret)
 			if e != nil {
 				return in, fmt.Errorf("MCP service credential unavailable")
 			}
 		}
 		in.Env = map[string]string{}
 		for name, ref := range cfg.Env {
-			v, e := w.secret(ctx, r.Tenant, ref)
+			v, e := w.secret(ctx, in.Resource, ref)
 			if e != nil {
 				return in, fmt.Errorf("MCP service credential unavailable")
 			}
@@ -260,6 +257,19 @@ func (w *Worker) invocation(ctx context.Context, r domain.Run, c domain.ToolCall
 			return in, err
 		}
 		in.Profile, in.Env = credential.Profile, credential.Env
+		in.CLIFailedBeforeRequest = credential.FailedBeforeRequest
+		if credential.Arguments != nil {
+			var input struct {
+				Args []string `json:"args"`
+			}
+			if err := json.Unmarshal(c.Arguments, &input); err != nil {
+				return in, err
+			}
+			in.CLIArgs, err = credential.Arguments(input.Args)
+			if err != nil {
+				return in, err
+			}
+		}
 	}
 	return in, nil
 }

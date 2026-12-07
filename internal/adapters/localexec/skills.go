@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"gitlab.yosein.com/shawn/cclow/internal/domain"
@@ -137,7 +138,7 @@ func unpackSkill(ctx context.Context, data []byte) (map[string][]byte, error) {
 	total := 0
 	for _, entry := range archive.File {
 		name := strings.TrimSuffix(entry.Name, "/")
-		if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\\x00") || !entry.Mode().IsRegular() && !entry.Mode().IsDir() {
+		if !validSkillZipPath(name) || !entry.Mode().IsRegular() && !entry.Mode().IsDir() {
 			return nil, fmt.Errorf("%w: unsupported Skill ZIP path", domain.ErrInvalid)
 		}
 		if entry.Mode().IsDir() {
@@ -146,17 +147,9 @@ func unpackSkill(ctx context.Context, data []byte) (map[string][]byte, error) {
 		if _, exists := all[name]; exists {
 			return nil, fmt.Errorf("%w: duplicate Skill ZIP entry", domain.ErrInvalid)
 		}
-		if entry.UncompressedSize64 > uint64(maxSkillBytes-total) {
-			return nil, fmt.Errorf("%w: expanded Skill ZIP exceeds size limit", domain.ErrInvalid)
-		}
-		reader, err := entry.Open()
+		raw, err := readSkillZipFile(ctx, entry, maxSkillBytes-total)
 		if err != nil {
-			return nil, fmt.Errorf("%w: unreadable Skill ZIP entry", domain.ErrInvalid)
-		}
-		raw, err := io.ReadAll(io.LimitReader(&contextReader{ctx: ctx, reader: reader}, int64(maxSkillBytes-total+1)))
-		reader.Close()
-		if err != nil || len(raw) > maxSkillBytes-total {
-			return nil, fmt.Errorf("%w: unreadable or oversized Skill ZIP entry", domain.ErrInvalid)
+			return nil, err
 		}
 		total += len(raw)
 		all[name] = raw
@@ -183,6 +176,27 @@ func unpackSkill(ctx context.Context, data []byte) (map[string][]byte, error) {
 		bundle[relative] = content
 	}
 	return bundle, nil
+}
+
+func validSkillZipPath(name string) bool {
+	return len(name) <= 4096 && fs.ValidPath(name) && name != "." &&
+		!strings.ContainsAny(name, "\\:") && strings.IndexFunc(name, unicode.IsControl) == -1
+}
+
+func readSkillZipFile(ctx context.Context, entry *zip.File, remaining int) ([]byte, error) {
+	if entry.UncompressedSize64 > uint64(remaining) {
+		return nil, fmt.Errorf("%w: expanded Skill ZIP exceeds size limit", domain.ErrInvalid)
+	}
+	reader, err := entry.Open()
+	if err != nil {
+		return nil, fmt.Errorf("%w: unreadable Skill ZIP entry", domain.ErrInvalid)
+	}
+	defer reader.Close()
+	data, err := io.ReadAll(io.LimitReader(&contextReader{ctx: ctx, reader: reader}, int64(remaining+1)))
+	if err != nil || len(data) > remaining {
+		return nil, fmt.Errorf("%w: unreadable or oversized Skill ZIP entry", domain.ErrInvalid)
+	}
+	return data, nil
 }
 
 func skillDescription(text string) (string, error) {

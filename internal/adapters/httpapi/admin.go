@@ -45,6 +45,7 @@ func (a *API) registerAdmin(h *server.Hertz) {
 	g.DELETE("/keys/:id", admin(a.revokeKey))
 	g.POST("/check", admin(a.checkResource))
 	g.POST("/skills/preview", admin(a.skillPreview))
+	g.POST("/skills/preview-github", admin(a.gitHubSkillPreview))
 	g.POST("/skills/preview-installed", admin(a.installedSkillPreview))
 	g.GET("/runs", admin(a.adminRuns))
 	g.GET("/runs/:id", admin(a.adminRun))
@@ -241,6 +242,27 @@ func (a *API) installedSkillPreview(ctx context.Context, c *app.RequestContext) 
 	skill, e := a.Files.InstalledCLISkill(ctx, body.Directory)
 	if e != nil {
 		return e
+	}
+	c.JSON(200, skill)
+	return nil
+}
+
+func (a *API) gitHubSkillPreview(ctx context.Context, c *app.RequestContext) error {
+	tenant := c.Query("tenant_id")
+	if a.Files == nil || tenant != "" && !resourceID.MatchString(tenant) {
+		return domain.ErrInvalid
+	}
+	var input struct {
+		Repository string `json:"repository"`
+		Ref        string `json:"ref"`
+		Directory  string `json:"directory"`
+	}
+	if !decode(c, &input) {
+		return nil
+	}
+	skill, err := a.Files.ImportGitHubSkill(ctx, input.Repository, input.Ref, input.Directory)
+	if err != nil {
+		return err
 	}
 	c.JSON(200, skill)
 	return nil

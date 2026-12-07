@@ -1,4 +1,5 @@
 .env
+.env.deploy
 .local/
 .superpowers/
 web/node_modules/

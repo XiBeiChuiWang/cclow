@@ -42,6 +42,9 @@ type Work interface {
 type Delivery struct {
 	ID, Tenant, BindingID, MessageID, Text, Kind, State string
 	Attempts                                            int
+	LastError                                           string
+	ConversationID                                      string        `json:"-"`
+	Artifacts                                           []domain.File `json:"-"`
 }
 type Inbox struct{ Tenant, BindingID, MessageID, ChatID, Sender, Kind, Text, Payload string }
 type Channels interface {

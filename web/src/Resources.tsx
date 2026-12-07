@@ -19,10 +19,11 @@ import {
   deleteResource,
   errorText,
   params,
+  previewGitHubSkill,
   resources,
   saveResource,
 } from './api'
-import type { FeishuStatus, Kind, Ref, Resource, ResourceCredentials } from './api'
+import type { FeishuStatus, GitHubSkillSource, Kind, Ref, Resource, ResourceCredentials } from './api'
 import { agentPolicy } from './console'
 import type { JSONRecord } from './console'
 import { modelPreset, newResource, providers } from './config'
@@ -391,6 +392,12 @@ function BotCard({
           <dt>最近消息投递</dt>
           <dd>{status?.delivery_state ? <Status value={status.delivery_state} /> : '—'}</dd>
         </div>
+        {status?.auth_link_state && (
+          <div>
+            <dt>最近授权链接</dt>
+            <dd>{status.auth_link_state === 'sent' ? '已发出' : '发送失败'}</dd>
+          </div>
+        )}
       </dl>
       {(status?.last_error || error) && <Notice message={status?.last_error || error} />}
       <div className="actions">
@@ -426,10 +433,15 @@ function ResourceForm({
   const [check, setCheck] = useState<JSONRecord>()
   const [inlineSecret, setInlineSecret] = useState('')
   const [installedDirectory, setInstalledDirectory] = useState('')
+  const initialSkillSource = resource.data.source as GitHubSkillSource | undefined
+  const [githubRepository, setGitHubRepository] = useState(initialSkillSource?.repository ?? '')
+  const [githubRef, setGitHubRef] = useState(initialSkillSource?.ref ?? initialSkillSource?.commit ?? '')
+  const [githubDirectory, setGitHubDirectory] = useState(initialSkillSource?.directory ?? '')
   const [mapDrafts, setMapDrafts] = useState<Record<string, string>>({})
   const [envDrafts, setEnvDrafts] = useState<{ name: string; value: string }[]>([])
   const [removedEnv, setRemovedEnv] = useState<string[]>([])
   const tenant = form.tenant_id
+  const skillSource = form.data.source as GitHubSkillSource | undefined
   const { data: catalog, error: catalogError } = useResourceData(
     () => loadCatalog(tenant, catalogKinds(form.kind)),
     [tenant, form.kind],
@@ -646,8 +658,35 @@ function ResourceForm({
       const payload = new FormData()
       payload.set('file', file)
       const result = await api<JSONRecord>('/skills/preview' + params({ tenant_id: tenant }), 'POST', payload)
-      setForm((previous) => ({ ...previous, data: { ...previous.data, ...result } }))
+      applySkillPreview(result)
       setSuccess('预览已载入，保存后发布。')
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function applySkillPreview(result: JSONRecord) {
+    setForm((previous) => {
+      const data = { ...previous.data, ...result }
+      if (!result.source) delete data.source
+      return { ...previous, data }
+    })
+  }
+
+  async function previewFromGitHub() {
+    setBusy(true)
+    setError('')
+    setSuccess('')
+    try {
+      const result = await previewGitHubSkill(tenant, {
+        repository: githubRepository.trim(),
+        ref: githubRef.trim() || undefined,
+        directory: githubDirectory.trim() || undefined,
+      })
+      applySkillPreview(result)
+      setSuccess('GitHub 预览已载入，保存后发布。')
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -663,7 +702,7 @@ function ResourceForm({
       const result = await api<JSONRecord>('/skills/preview-installed', 'POST', {
         directory: installedDirectory.trim(),
       })
-      setForm((previous) => ({ ...previous, data: { ...previous.data, ...result } }))
+      applySkillPreview(result)
       setSuccess('已载入安装目录中的 Skill，保存后发布。')
     } catch (err) {
       setError(errorText(err))
@@ -790,6 +829,7 @@ function ResourceForm({
                 <input
                   type="file"
                   accept=".md,.zip"
+                  disabled={busy}
                   onChange={(event) => {
                     if (event.target.files?.[0]) void preview(event.target.files[0])
                     event.target.value = ''
@@ -798,13 +838,44 @@ function ResourceForm({
               </label>
             </div>
           )}
+          <Field label="GitHub 公开仓库" hint="可粘贴仓库、Skill 目录或 SKILL.md 文件链接。" wide>
+            <input
+              value={githubRepository}
+              onChange={(event) => setGitHubRepository(event.target.value)}
+              placeholder="owner/repo"
+            />
+          </Field>
+          <Field label="Git 引用" hint="可填分支、标签或提交 SHA。仅填写仓库时取默认分支。">
+            <input value={githubRef} onChange={(event) => setGitHubRef(event.target.value)} placeholder="main" />
+          </Field>
+          <Field label="Skill 目录" hint="仓库含多个 Skill 时填写目标目录，根目录填 .">
+            <input
+              value={githubDirectory}
+              onChange={(event) => setGitHubDirectory(event.target.value)}
+              placeholder="skills/triage"
+            />
+          </Field>
+          <div className="wide">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || !githubRepository.trim()}
+              onClick={previewFromGitHub}
+            >
+              <Upload size={16} />
+              从 GitHub 导入并预览
+            </button>
+          </div>
           {field('简介', 'description', { wide: true })}
-          {memo('SKILL.md', 'text')}
-          <Toggle
-            label="需要 Shell"
-            checked={!!form.data.requires_shell}
-            set={(value) => set('requires_shell', value)}
-          />
+          {skillSource?.commit ? (
+            <Field
+              label="SKILL.md"
+              hint={`${skillSource.repository} · ${skillSource.directory || '.'} · ${skillSource.commit}`}
+              wide
+            >
+              <textarea rows={6} value={textValue(form.data.text)} readOnly />
+            </Field>
+          ) : memo('SKILL.md', 'text')}
           <RefChecks
             label="CLI 依赖"
             options={catalog?.cli ?? []}
@@ -1359,6 +1430,7 @@ type Delivery = {
   Kind: string
   State: string
   Attempts: number
+  LastError?: string
 }
 function Deliveries({ tenant }: { tenant: string }) {
   const list = useResourceData(
@@ -1411,9 +1483,10 @@ function Deliveries({ tenant }: { tenant: string }) {
                     <td>
                       <code>{item.MessageID}</code>
                     </td>
-                    <td>{item.Kind === 'reaction' || item.Kind === 'ack' ? '处理中回执' : '消息回复'}</td>
+                    <td>{['reaction', 'ack', 'processing_reaction'].includes(item.Kind) ? '处理中回执' : '消息回复'}</td>
                     <td>
                       <Status value={item.State} />
+                      {item.LastError && <small className="muted">{item.LastError}</small>}
                     </td>
                     <td>{item.Attempts}</td>
                     <td>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"gitlab.yosein.com/shawn/cclow/internal/domain"
@@ -15,9 +16,13 @@ type CLIAccountResolver interface {
 }
 
 type CLICredentials struct {
-	Profile string
-	Env     map[string]string
+	Profile             string
+	Env                 map[string]string
+	Arguments           func([]string) ([]string, error)
+	FailedBeforeRequest func([]string, int, []byte) bool
 }
+
+var ErrCLIAuthRequired = errors.New("CLI_AUTH_REQUIRED")
 
 type CatalogCLIAccounts struct {
 	Catalog interface {
@@ -46,16 +51,23 @@ func (a CatalogCLIAccounts) ResolveCLIAccount(ctx context.Context, p domain.Prin
 		return credentials, err
 	}
 	if account.ExpiresAt != nil && !time.Now().Before(*account.ExpiresAt) {
-		return credentials, errors.New("CLI_AUTH_REQUIRED: account authorization expired")
+		return credentials, fmt.Errorf("%w: account authorization expired", ErrCLIAuthRequired)
 	}
-	credentials = CLICredentials{Profile: account.Profile, Env: make(map[string]string, len(account.SecretEnv))}
+	return a.credentials(ctx, p.Tenant, account)
+}
+
+func (a CatalogCLIAccounts) credentials(ctx context.Context, tenant string, account domain.Account) (CLICredentials, error) {
+	if account.Managed {
+		return CLICredentials{}, errors.New("个人 CLI 凭证库不可用")
+	}
+	credentials := CLICredentials{Profile: account.Profile, Env: make(map[string]string, len(account.SecretEnv))}
 	for name, ref := range account.SecretEnv {
 		if a.Secrets == nil {
-			return CLICredentials{}, errors.New("CLI_AUTH_REQUIRED: credential unavailable")
+			return CLICredentials{}, fmt.Errorf("%w: credential unavailable", ErrCLIAuthRequired)
 		}
-		value, err := a.Secrets.Secret(ctx, p.Tenant, ref)
+		value, err := a.Secrets.Secret(ctx, tenant, ref)
 		if err != nil {
-			return CLICredentials{}, errors.New("CLI_AUTH_REQUIRED: credential unavailable")
+			return CLICredentials{}, fmt.Errorf("%w: credential unavailable", ErrCLIAuthRequired)
 		}
 		credentials.Env[name] = value
 	}
@@ -75,13 +87,19 @@ func (a CatalogCLIAccounts) service(ctx context.Context, tenant, provider, id st
 }
 
 func (a CatalogCLIAccounts) personal(ctx context.Context, p domain.Principal, provider string) (domain.Account, error) {
+	_, account, err := a.personalResource(ctx, p, provider)
+	return account, err
+}
+
+func (a CatalogCLIAccounts) personalResource(ctx context.Context, p domain.Principal, provider string) (domain.Resource, domain.Account, error) {
+	var resource domain.Resource
 	var account domain.Account
 	if p.User == "" {
-		return account, errors.New("CLI_AUTH_REQUIRED: no verified task user")
+		return resource, account, errors.New("CLI_AUTH_REQUIRED: no verified task user")
 	}
 	rows, err := a.Catalog.ListResources(ctx, p.Tenant, "account")
 	if err != nil {
-		return account, err
+		return resource, account, err
 	}
 	found := false
 	for _, row := range rows {
@@ -90,12 +108,12 @@ func (a CatalogCLIAccounts) personal(ctx context.Context, p domain.Principal, pr
 			continue
 		}
 		if found {
-			return domain.Account{}, errors.New("CLI_AUTH_REQUIRED: more than one personal account matches")
+			return domain.Resource{}, domain.Account{}, errors.New("CLI_AUTH_REQUIRED: more than one personal account matches")
 		}
-		found, account = true, candidate
+		found, resource, account = true, row, candidate
 	}
 	if !found {
-		return account, errors.New("CLI_AUTH_REQUIRED: personal account authorization is missing")
+		return resource, account, fmt.Errorf("%w: personal account authorization is missing", ErrCLIAuthRequired)
 	}
-	return account, nil
+	return resource, account, nil
 }

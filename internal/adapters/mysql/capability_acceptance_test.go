@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -56,8 +57,9 @@ func TestPlatformSkillPublishRejectsMissingDependencyAndKeepsRevision(t *testing
 	agent.Data = storeJSON(t, v)
 	agent, err = store.PutResource(ctx, agent, agent.Version)
 	check(t, err)
-	updated := preview("---\nname: fixture\ndescription: Replacement release\n---\nUse the new shell steps.")
-	updated.RequiresShell = true
+	updated := preview("---\nname: fixture\ndescription: Replacement release\n---\nUse the new CLI steps.")
+	cliRef := domain.Ref{Scope: "project", ID: "fixture"}
+	updated.RequiresCLI = []domain.Ref{cliRef}
 	skill.Version = 1
 	skill.Data = storeJSON(t, updated)
 	rejected := admin("/admin/v1/resources", "application/json", storeJSON(t, skill))
@@ -71,7 +73,12 @@ func TestPlatformSkillPublishRejectsMissingDependencyAndKeepsRevision(t *testing
 		t.Fatalf("rejected release became active: %+v", current)
 	}
 
-	v.Shell = true
+	_, err = store.PutResource(ctx, domain.Resource{
+		Tenant: p.Tenant, ID: cliRef.ID, Kind: "cli", Enabled: true,
+		Data: storeJSON(t, domain.CLIConfig{Entry: "fixture/1.0.0/bin/fixture", Version: "1.0.0"}),
+	}, 0)
+	check(t, err)
+	v.CLI = []domain.Binding{{Ref: cliRef}}
 	agent.Data = storeJSON(t, v)
 	_, err = store.PutResource(ctx, agent, agent.Version)
 	check(t, err)
@@ -91,6 +98,43 @@ func TestPlatformSkillPublishRejectsMissingDependencyAndKeepsRevision(t *testing
 			t.Fatalf("wrong snapshot for revision %d: %+v", tc.revision, got)
 		}
 	}
+}
+
+func TestLegacySkillShellFlagDoesNotControlAgentTools(t *testing.T) {
+	store, ctx := openTestStore(t)
+	p := fixture(t, store, ctx)
+	enableCapabilityProject(t, store, ctx, p)
+	files := localexec.New(t.TempDir(), t.TempDir())
+	admin := capabilityAdmin(t, store, files)
+	skill := domain.Resource{
+		Tenant: p.Tenant, Kind: "skill", ID: "legacy", Enabled: true,
+		Data: json.RawMessage(`{"text":"Use the project guide.","requires_shell":true}`),
+	}
+	requireCapabilityHTTPStatus(t, admin("/admin/v1/resources", "application/json", storeJSON(t, skill)), http.StatusCreated)
+
+	agent := configuredAgent(t, ctx, store, p.Tenant, domain.Policy{})
+	agent.Data = storeJSON(t, domain.Agent{
+		Model:  domain.Ref{Scope: "project", ID: "first"},
+		Skills: []domain.Ref{{Scope: "project", ID: skill.ID}},
+	})
+	requireCapabilityHTTPStatus(t, admin("/admin/v1/resources", "application/json", storeJSON(t, agent)), http.StatusOK)
+
+	conversation := create(t, store, ctx, p, "legacy-skill")
+	run := submit(t, store, ctx, p, conversation, "legacy-skill", "check available tools")
+	worker := &runtime.Worker{
+		Store: store, Local: files,
+		Model: modelFunc(func(_ context.Context, req domain.ModelRequest, _ func(string)) (domain.ModelResponse, error) {
+			if !slices.ContainsFunc(req.Tools, func(tool domain.ToolDefinition) bool { return tool.Kind == "skill" && tool.ResourceID == skill.ID }) {
+				t.Fatal("legacy Skill was not available")
+			}
+			if slices.ContainsFunc(req.Tools, func(tool domain.ToolDefinition) bool { return tool.Kind == "shell" }) {
+				t.Fatal("legacy Skill enabled Shell for the Agent")
+			}
+			return domain.ModelResponse{Text: "checked tools"}, nil
+		}),
+	}
+	check(t, worker.ProcessNext(ctx, "legacy-skill"))
+	requireRunStatus(t, ctx, store, p, run.ID, "succeeded")
 }
 
 func TestCLIRecordedVersionExecutesWithAccountAndDoesNotLeakToShell(t *testing.T) {
@@ -163,6 +207,52 @@ func TestCLIRecordedVersionExecutesWithAccountAndDoesNotLeakToShell(t *testing.T
 	run = requireRunStatus(t, ctx, store, p, run.ID, "succeeded")
 	if len(run.Tools) != 2 || run.Tools[0].Definition.Revision != 1 || run.Tools[0].Result != "authenticated 1.0.0" || run.Tools[1].Result != "clean-shell" {
 		t.Fatalf("incorrect CLI revision, credential or shell isolation: %+v", run.Tools)
+	}
+}
+
+func TestMissingPersonalCLIAccountRequestsConsentBeforeStarting(t *testing.T) {
+	store, ctx := openTestStore(t)
+	p := fixture(t, store, ctx)
+	enableCapabilityProject(t, store, ctx, p)
+	cliID := p.Tenant + "_cli"
+	cleanCapabilityPlatformResource(t, store, "cli", cliID)
+	_, err := store.PutResource(ctx, domain.Resource{Kind: "cli", ID: cliID, Enabled: true,
+		Data: storeJSON(t, domain.CLIConfig{Entry: "fixture/1/bin/fixture", Version: "1"})}, 0)
+	check(t, err)
+	agent := configuredAgent(t, ctx, store, p.Tenant, domain.Policy{})
+	agent.Data = storeJSON(t, domain.Agent{
+		Model: domain.Ref{Scope: "project", ID: "first"},
+		CLI:   []domain.Binding{{Ref: domain.Ref{Scope: "platform", ID: cliID}, Mode: "personal"}},
+	})
+	_, err = store.PutResource(ctx, agent, agent.Version)
+	check(t, err)
+	conversation := create(t, store, ctx, p, "cli-consent")
+	run := submit(t, store, ctx, p, conversation, "cli-consent", "use my account")
+	requested := 0
+	modelCalls := 0
+	worker := &runtime.Worker{
+		Store: store,
+		CLIAuthRequired: func(r domain.Run, tool domain.ToolDefinition) string {
+			requested++
+			if r.User != p.User || r.App != p.App || tool.ResourceID != cliID {
+				t.Fatal("authorization routed to the wrong caller or tool")
+			}
+			return "请查看这条消息的授权入口。"
+		},
+		Model: modelFunc(func(_ context.Context, req domain.ModelRequest, _ func(string)) (domain.ModelResponse, error) {
+			modelCalls++
+			if modelCalls == 1 {
+				return domain.ModelResponse{Calls: []domain.ToolCall{
+					{ID: "cli-call", Name: "cli_" + cliID, Arguments: json.RawMessage(`{"args":["repo","list"]}`)},
+				}}, nil
+			}
+			return domain.ModelResponse{Text: "请查看授权私信。"}, nil
+		}),
+	}
+	check(t, worker.ProcessNext(ctx, "cli-consent"))
+	run = requireRunStatus(t, ctx, store, p, run.ID, "succeeded")
+	if requested != 1 || len(run.Tools) != 1 || run.Tools[0].State != "failed" || !strings.Contains(run.Tools[0].Result, "请查看这条消息的授权入口") {
+		t.Fatalf("authorization was not handled before execution: %d, %+v", requested, run.Tools)
 	}
 }
 

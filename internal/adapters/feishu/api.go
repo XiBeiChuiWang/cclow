@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"gitlab.yosein.com/shawn/cclow/internal/application"
 	"gitlab.yosein.com/shawn/cclow/internal/domain"
@@ -135,71 +134,81 @@ func (m *Manager) reply(ctx context.Context, cfg bindingConfig, secret string, d
 	if strings.TrimSpace(text) == "" {
 		text = "任务已完成。"
 	}
+	images, files, missing, retry := m.prepareReplyArtifacts(ctx, cfg, secret, token, d)
+	if retry != "" {
+		return "retry", retry
+	}
+	if len(missing) > 0 {
+		text += "\n\n飞书未能发送以下附件：" + strings.Join(missing, "、")
+	}
+	parts := append(cardReplies(text, images), files...)
 	if authorize != nil {
 		if err := authorize(); err != nil {
 			return "retry", "无法登记飞书最终回复请求"
 		}
 	}
-	for index, part := range splitText(text, 9000) {
-		digest := sha256.Sum256([]byte(d.ID + "\x00" + strconv.Itoa(index)))
-		content, _ := json.Marshal(map[string]string{"text": part})
-		payload, _ := json.Marshal(map[string]any{"msg_type": "text", "content": string(content), "uuid": hex.EncodeToString(digest[:16]), "reply_in_thread": thread})
-		response, err := m.request(ctx, http.MethodPost, "/open-apis/im/v1/messages/"+url.PathEscape(d.MessageID)+"/reply", token, payload)
-		if err != nil {
-			return "unknown", "飞书回复结果未知"
-		}
-		var body struct {
-			Code *int `json:"code"`
-			Data struct {
-				MessageID string `json:"message_id"`
-			} `json:"data"`
-		}
-		err = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&body)
-		response.Body.Close()
-		if response.StatusCode == http.StatusTooManyRequests {
-			return "retry", "飞书回复触发限流"
-		}
-		if response.StatusCode >= 500 {
-			return "unknown", fmt.Sprintf("飞书回复结果未知，HTTP %d", response.StatusCode)
-		}
-		if response.StatusCode == http.StatusUnauthorized {
-			m.discardToken(cfg, secret, token)
-			return "retry", "飞书应用令牌失效"
-		}
-		if response.StatusCode >= 400 {
-			return "failed", fmt.Sprintf("飞书拒绝回复，HTTP %d", response.StatusCode)
-		}
-		if err != nil || response.StatusCode != http.StatusOK || body.Code == nil {
-			return "unknown", "飞书返回的回复结果无法核实"
-		}
-		switch *body.Code {
-		case 0:
-			if !validOpaque(body.Data.MessageID, 256) {
-				return "unknown", "飞书回复缺少消息凭证"
+	for index, part := range parts {
+		state, detail := m.sendReplyPart(ctx, cfg, secret, token, d, thread, index, part)
+		if state != "sent" {
+			if index > 0 {
+				// Feishu only deduplicates a UUID for a limited time. Keep a
+				// partially delivered reply from automatically replaying.
+				return "unknown", "部分回复已送达。" + detail
 			}
-		case 230020, 99991400:
-			return "retry", "飞书回复触发限流"
-		case 99991663, 99991664, 99991668:
-			m.discardToken(cfg, secret, token)
-			return "retry", "飞书应用令牌失效"
-		default:
-			return "failed", fmt.Sprintf("飞书拒绝回复，错误码 %d", *body.Code)
+			return state, detail
 		}
+	}
+	if len(missing) > 0 {
+		return "sent", "卡片已送达，部分附件未能发送"
 	}
 	return "sent", ""
 }
 
-func splitText(text string, maxBytes int) []string {
-	var parts []string
-	for len(text) > maxBytes {
-		end := maxBytes
-		for !utf8.RuneStart(text[end]) {
-			end--
-		}
-		parts = append(parts, text[:end])
-		text = text[end:]
+func (m *Manager) sendReplyPart(ctx context.Context, cfg bindingConfig, secret, token string, d application.Delivery, thread bool, index int, part replyPart) (string, string) {
+	digest := sha256.Sum256([]byte(d.ID + "\x00" + strconv.Itoa(index)))
+	payload, _ := json.Marshal(map[string]any{"msg_type": part.kind, "content": part.content, "uuid": hex.EncodeToString(digest[:16]), "reply_in_thread": thread})
+	response, err := m.request(ctx, http.MethodPost, "/open-apis/im/v1/messages/"+url.PathEscape(d.MessageID)+"/reply", token, payload)
+	if err != nil {
+		return "unknown", "飞书回复结果未知"
 	}
-	return append(parts, text)
+	var body struct {
+		Code *int `json:"code"`
+		Data struct {
+			MessageID string `json:"message_id"`
+		} `json:"data"`
+	}
+	err = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&body)
+	response.Body.Close()
+	if response.StatusCode == http.StatusTooManyRequests {
+		return "retry", "飞书回复触发限流"
+	}
+	if response.StatusCode >= 500 {
+		return "unknown", fmt.Sprintf("飞书回复结果未知，HTTP %d", response.StatusCode)
+	}
+	if response.StatusCode == http.StatusUnauthorized {
+		m.discardToken(cfg, secret, token)
+		return "retry", "飞书应用令牌失效"
+	}
+	if response.StatusCode >= 400 {
+		return "failed", fmt.Sprintf("飞书拒绝回复，HTTP %d", response.StatusCode)
+	}
+	if err != nil || response.StatusCode != http.StatusOK || body.Code == nil {
+		return "unknown", "飞书返回的回复结果无法核实"
+	}
+	switch *body.Code {
+	case 0:
+		if !validOpaque(body.Data.MessageID, 256) {
+			return "unknown", "飞书回复缺少消息凭证"
+		}
+	case 230020, 99991400:
+		return "retry", "飞书回复触发限流"
+	case 99991663, 99991664, 99991668:
+		m.discardToken(cfg, secret, token)
+		return "retry", "飞书应用令牌失效"
+	default:
+		return "failed", fmt.Sprintf("飞书拒绝回复，错误码 %d", *body.Code)
+	}
+	return "sent", ""
 }
 
 func (m *Manager) download(ctx context.Context, cfg bindingConfig, secret string, in application.Inbox, meta inboxMetadata, conversation string) (domain.File, error) {

@@ -175,9 +175,6 @@ func (a *API) validateResource(ctx context.Context, r *domain.Resource) error {
 	return nil
 }
 func dependencies(tenant string, s domain.SkillConfig, v domain.Agent) error {
-	if s.RequiresShell && !v.Shell {
-		return invalid("Skill requires Shell to be enabled")
-	}
 	for _, b := range []struct {
 		need []domain.Ref
 		has  []domain.Binding
@@ -392,7 +389,7 @@ func (a *API) checkResource(ctx context.Context, c *app.RequestContext) error {
 		}
 		key := ""
 		if v.Secret != "" {
-			key, e = a.Secrets.Secret(ctx, b.Tenant, v.Secret)
+			key, e = a.Secrets.SecretForResource(ctx, r, v.Secret)
 			if e != nil {
 				return invalid(e.Error())
 			}
@@ -411,13 +408,13 @@ func (a *API) checkResource(ctx context.Context, c *app.RequestContext) error {
 		key := ""
 		env := map[string]string{}
 		if v.Secret != "" {
-			key, e = a.Secrets.Secret(ctx, b.Tenant, v.Secret)
+			key, e = a.Secrets.SecretForResource(ctx, r, v.Secret)
 			if e != nil {
 				return invalid(e.Error())
 			}
 		}
 		for k, ref := range v.Env {
-			env[k], e = a.Secrets.Secret(ctx, b.Tenant, ref)
+			env[k], e = a.Secrets.SecretForResource(ctx, r, ref)
 			if e != nil {
 				return invalid(e.Error())
 			}

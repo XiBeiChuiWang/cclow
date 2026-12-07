@@ -74,6 +74,7 @@ type Manager struct {
 
 type connectionStatus struct {
 	State, Error, DeliveryState string
+	AuthLinkState               string
 	LastEvent, LastDelivery     time.Time
 }
 
@@ -116,6 +117,9 @@ func (m *Manager) Status(_ context.Context, tenant, id string) map[string]any {
 	}
 	if status.DeliveryState != "" {
 		view["delivery_state"] = status.DeliveryState
+	}
+	if status.AuthLinkState != "" {
+		view["auth_link_state"] = status.AuthLinkState
 	}
 	if !status.LastEvent.IsZero() {
 		view["last_event_at"] = status.LastEvent

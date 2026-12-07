@@ -43,6 +43,11 @@ func (s *Store) RetireResource(ctx context.Context, tenant, kind, id string, exp
 		if rows == 0 {
 			return struct{}{}, domain.ErrNotFound
 		}
+		if kind == "account" {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM cli_account_credentials WHERE tenant_id=? AND account_id=?", tenant, id); err != nil {
+				return struct{}{}, err
+			}
+		}
 		target.Enabled = false
 		target.Version++
 		if err := insertResourceRevision(ctx, tx, target); err != nil {

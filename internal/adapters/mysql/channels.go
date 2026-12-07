@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -242,7 +243,8 @@ func queueRunDelivery(ctx context.Context, tx *sql.Tx, run domain.Run, now time.
 	if run.Origin == nil {
 		return nil
 	}
-	d := application.Delivery{Tenant: run.Tenant, BindingID: run.Origin.BindingID, MessageID: run.Origin.MessageID, Kind: "final", State: "queued"}
+	d := application.Delivery{Tenant: run.Tenant, BindingID: run.Origin.BindingID, MessageID: run.Origin.MessageID,
+		Kind: "final", State: "queued", ConversationID: run.ConversationID}
 	switch run.Status {
 	case "needs_attention":
 		d.Kind, d.Text = "attention", "工具结果需要人工确认，当前会话已暂停。"
@@ -250,6 +252,17 @@ func queueRunDelivery(ctx context.Context, tx *sql.Tx, run domain.Run, now time.
 		d.Text = "任务已完成。"
 		if run.Result != nil && run.Result.Text != "" {
 			d.Text = run.Result.Text
+		}
+		seen := make(map[string]struct{}, len(run.Files))
+		for _, file := range run.Files {
+			if file.Kind != "artifact" || file.ID == "" {
+				continue
+			}
+			if _, exists := seen[file.ID]; exists {
+				continue
+			}
+			seen[file.ID] = struct{}{}
+			d.Artifacts = append(d.Artifacts, file)
 		}
 	case "failed":
 		d.Text = "任务执行失败。"
@@ -275,8 +288,18 @@ func putDelivery(ctx context.Context, q executor, d application.Delivery, now ti
 	if d.Tenant == "" || d.BindingID == "" || d.MessageID == "" || d.Kind == "" || d.State != "queued" {
 		return domain.ErrInvalid
 	}
-	_, err := q.ExecContext(ctx, `INSERT INTO deliveries (id,tenant_id,binding_id,message_id,kind,content_text,state,next_attempt_at,created_at)
-  VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id`, d.ID, d.Tenant, d.BindingID, d.MessageID, d.Kind, d.Text, d.State, now, now)
+	var artifacts []byte
+	if len(d.Artifacts) > 0 {
+		var err error
+		artifacts, err = json.Marshal(d.Artifacts)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := q.ExecContext(ctx, `INSERT INTO deliveries
+		(id,tenant_id,binding_id,message_id,kind,content_text,state,next_attempt_at,created_at,conversation_id,artifacts)
+		VALUES (?,?,?,?,?,?,?,?,?,NULLIF(?,''),?) ON DUPLICATE KEY UPDATE id=id`,
+		d.ID, d.Tenant, d.BindingID, d.MessageID, d.Kind, d.Text, d.State, now, now, d.ConversationID, artifacts)
 	return err
 }
 
@@ -290,11 +313,21 @@ func (s *Store) PutDelivery(ctx context.Context, d application.Delivery) error {
 
 func scanDelivery(row scanner) (application.Delivery, error) {
 	var d application.Delivery
-	err := row.Scan(&d.ID, &d.Tenant, &d.BindingID, &d.MessageID, &d.Text, &d.Kind, &d.State, &d.Attempts)
-	return d, mapMissing(err)
+	var artifacts []byte
+	if err := row.Scan(&d.ID, &d.Tenant, &d.BindingID, &d.MessageID, &d.Text, &d.Kind, &d.State, &d.Attempts, &d.LastError,
+		&d.ConversationID, &artifacts); err != nil {
+		return application.Delivery{}, mapMissing(err)
+	}
+	if len(artifacts) > 0 {
+		if err := json.Unmarshal(artifacts, &d.Artifacts); err != nil {
+			return application.Delivery{}, err
+		}
+	}
+	return d, nil
 }
 
-const deliveryFields = `id,tenant_id,binding_id,message_id,content_text,kind,state,attempts`
+const deliveryFields = `id,tenant_id,binding_id,message_id,content_text,kind,state,attempts,COALESCE(last_error,''),
+	COALESCE(conversation_id,''),artifacts`
 
 func (s *Store) Deliveries(ctx context.Context, limit int) ([]application.Delivery, error) {
 	limit = pageSize(limit)

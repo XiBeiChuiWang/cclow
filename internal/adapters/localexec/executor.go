@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,7 +76,7 @@ func (e *Executor) execute(ctx context.Context, in domain.Invocation) domain.Too
 		if strings.TrimSpace(args.Command) == "" {
 			return failed("command is required")
 		}
-		return e.run(ctx, in, workspace, "/bin/sh", []string{"-c", args.Command})
+		return e.run(ctx, in, workspace, "/bin/sh", []string{"-c", args.Command}, nil)
 	case "cli":
 		var config domain.CLIConfig
 		if err := json.Unmarshal(in.Resource.Data, &config); err != nil {
@@ -85,7 +86,13 @@ func (e *Executor) execute(ctx context.Context, in domain.Invocation) domain.Too
 		if err != nil {
 			return failed(err.Error())
 		}
-		return e.run(ctx, in, workspace, entry, args.Args)
+		if in.CLIArgs != nil {
+			args.Args = in.CLIArgs
+		}
+		if software, _, _ := strings.Cut(config.Entry, "/"); software == agentBrowser {
+			return e.runAgentBrowser(ctx, in, workspace, entry, config, args.Args)
+		}
+		return e.run(ctx, in, workspace, entry, args.Args, nil)
 	case "file_read", "file_list", "file_write", "file_publish":
 		return e.workspaceFile(ctx, workspace, kind, args, in.Run)
 	default:
@@ -151,10 +158,11 @@ func (e *Executor) cliEntry(cfg domain.CLIConfig) (string, error) {
 	return executable, nil
 }
 
-func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, executable string, args []string) domain.ToolResult {
+func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, executable string, args []string, settings map[string]string) domain.ToolResult {
 	environment := filepath.Join(e.root, "execution-env", in.Run.Tenant, in.Run.ConversationID)
 	homeDir := filepath.Join(environment, "home")
-	if in.Profile != "" && in.Call.Definition.Kind == "cli" {
+	isCLI := in.Call.Definition.Kind == "cli"
+	if isCLI && in.Profile != "" {
 		var err error
 		homeDir, err = e.profileDir(in.Run.Tenant, in.Profile)
 		if err != nil {
@@ -164,7 +172,7 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 	cache := filepath.Join(environment, "cache")
 	temp := filepath.Join(environment, "tmp")
 	configuration := filepath.Join(environment, "config")
-	if in.Profile != "" && in.Call.Definition.Kind == "cli" {
+	if isCLI && in.Profile != "" {
 		cache = filepath.Join(homeDir, ".cache")
 		configuration = filepath.Join(homeDir, ".config")
 	}
@@ -201,12 +209,35 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 		}
 		env[name] = value
 	}
+	if in.Call.Definition.Kind == "cli" {
+		for name, value := range cliProxyEnvironment() {
+			if _, configured := env[name]; !configured {
+				env[name] = value
+			}
+		}
+		if in.CLIArgs != nil && in.Env["GH_TOKEN"] != "" {
+			// Only managed GitHub.com credentials reach this path. Keep gh
+			// from consulting a host Git configuration or OS credential store.
+			env["GH_HOST"] = "github.com"
+			env["GH_ENTERPRISE_TOKEN"] = "cclow-unsupported-host"
+			env["GH_PROMPT_DISABLED"] = "1"
+			env["GH_NO_TELEMETRY"] = "1"
+			env["GH_NO_UPDATE_NOTIFIER"] = "1"
+			env["GIT_CONFIG_NOSYSTEM"] = "1"
+			env["GIT_CONFIG_GLOBAL"] = os.DevNull
+		}
+	}
+	maps.Copy(env, settings)
 	for name, value := range env {
 		command.Env = append(command.Env, name+"="+value)
 	}
 	output := &limitedOutput{remaining: maxToolText + (32 << 10)}
+	stderr := output
+	if in.CLIFailedBeforeRequest != nil {
+		stderr = &limitedOutput{remaining: maxToolText + (32 << 10)}
+	}
 	command.Stdout = output
-	command.Stderr = output
+	command.Stderr = stderr
 	if err := command.Start(); err != nil {
 		if ctx.Err() != nil {
 			return failed("local command canceled before start")
@@ -228,8 +259,12 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 	if ctx.Err() != nil || errors.Is(err, exec.ErrWaitDelay) {
 		return unknown("local command result could not be determined after an interruption")
 	}
-	text := redact(output.String(), in.Credential, in.Env)
-	if output.truncated || len(text) > maxToolText {
+	result := output.String()
+	if stderr != output && stderr.Len() != 0 {
+		result = strings.Trim(result+"\n"+stderr.String(), "\n")
+	}
+	text := redact(result, in.Credential, in.Env)
+	if output.truncated || stderr.truncated || len(text) > maxToolText {
 		text = text[:min(len(text), maxToolText)] + "\n[output truncated]"
 	}
 	if err == nil {
@@ -238,6 +273,10 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() >= 0 {
 		text = strings.TrimSpace(fmt.Sprintf("exit code %d\n%s", exit.ExitCode(), text))
+		if in.CLIFailedBeforeRequest != nil && !stderr.truncated &&
+			in.CLIFailedBeforeRequest(args, exit.ExitCode(), stderr.Bytes()) {
+			return failed(text)
+		}
 		return unknown(text + "\n程序已启动，退出码无法证明外部操作是否已生效。")
 	}
 	return unknown("local command exited without a verifiable result")

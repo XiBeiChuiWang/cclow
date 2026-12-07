@@ -28,6 +28,7 @@ type Files interface {
 	OpenFile(context.Context, string, string, string) (domain.File, io.ReadCloser, error)
 	FindFile(context.Context, string, string) (string, domain.File, error)
 	PutSkill(context.Context, string, io.Reader) (domain.SkillConfig, error)
+	ImportGitHubSkill(context.Context, string, string, string) (domain.SkillConfig, error)
 	CheckCLI(context.Context, domain.CLIConfig) error
 	InstalledCLISkill(context.Context, string) (domain.SkillConfig, error)
 }

@@ -172,40 +172,44 @@ func (s *Store) PutResource(ctx context.Context, resource domain.Resource, expec
 		return domain.Resource{}, domain.ErrInvalid
 	}
 	return transaction(ctx, s.db, func(tx *sql.Tx) (domain.Resource, error) {
-		// Take the epoch lock before resource locks so a tool authorization
-		// cannot record a permit against results from an older revision.
-		if err := advanceConfiguration(ctx, tx); err != nil {
-			return domain.Resource{}, err
-		}
-		if err := ensureProjectNotRetired(ctx, tx, resource.Tenant, false); err != nil {
-			return domain.Resource{}, err
-		}
-		switch expected {
-		case 0:
-			_, err := tx.ExecContext(ctx, "INSERT INTO resources (tenant_id,kind,id,version) VALUES (?,?,?,1)", resource.Tenant, resource.Kind, resource.ID)
-			if duplicate(err) {
-				return domain.Resource{}, domain.ErrConflict
-			}
-			if err != nil {
-				return domain.Resource{}, err
-			}
-		default:
-			result, err := tx.ExecContext(ctx, `UPDATE resources SET version=version+1
-    WHERE tenant_id=? AND kind=? AND id=? AND version=? AND retired_at IS NULL`, resource.Tenant, resource.Kind, resource.ID, expected)
-			if err != nil {
-				return domain.Resource{}, err
-			}
-			changed, err := result.RowsAffected()
-			if err != nil {
-				return domain.Resource{}, err
-			}
-			if changed == 0 {
-				return domain.Resource{}, domain.ErrConflict
-			}
-		}
-		resource.Version = expected + 1
-		return resource, insertResourceRevision(ctx, tx, resource)
+		return putResource(ctx, tx, resource, expected)
 	})
+}
+
+func putResource(ctx context.Context, tx *sql.Tx, resource domain.Resource, expected int64) (domain.Resource, error) {
+	// Take the epoch lock before resource locks so a tool authorization
+	// cannot record a permit against results from an older revision.
+	if err := advanceConfiguration(ctx, tx); err != nil {
+		return domain.Resource{}, err
+	}
+	if err := ensureProjectNotRetired(ctx, tx, resource.Tenant, false); err != nil {
+		return domain.Resource{}, err
+	}
+	switch expected {
+	case 0:
+		_, err := tx.ExecContext(ctx, "INSERT INTO resources (tenant_id,kind,id,version) VALUES (?,?,?,1)", resource.Tenant, resource.Kind, resource.ID)
+		if duplicate(err) {
+			return domain.Resource{}, domain.ErrConflict
+		}
+		if err != nil {
+			return domain.Resource{}, err
+		}
+	default:
+		result, err := tx.ExecContext(ctx, `UPDATE resources SET version=version+1
+    WHERE tenant_id=? AND kind=? AND id=? AND version=? AND retired_at IS NULL`, resource.Tenant, resource.Kind, resource.ID, expected)
+		if err != nil {
+			return domain.Resource{}, err
+		}
+		changed, err := result.RowsAffected()
+		if err != nil {
+			return domain.Resource{}, err
+		}
+		if changed == 0 {
+			return domain.Resource{}, domain.ErrConflict
+		}
+	}
+	resource.Version = expected + 1
+	return resource, insertResourceRevision(ctx, tx, resource)
 }
 
 func insertResourceRevision(ctx context.Context, tx *sql.Tx, resource domain.Resource) error {

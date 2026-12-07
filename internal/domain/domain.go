@@ -267,16 +267,24 @@ type Account struct {
 	Owner     string            `json:"owner"`
 	SecretEnv map[string]string `json:"secret_env"`
 	Profile   string            `json:"profile,omitempty"`
+	Managed   bool              `json:"managed,omitempty"`
 	ExpiresAt *time.Time        `json:"expires_at,omitempty"`
 }
 type SkillConfig struct {
-	Text          string `json:"text"`
-	Description   string `json:"description"`
-	Bundle        string `json:"bundle,omitempty"`
-	RequiresShell bool   `json:"requires_shell"`
-	CLIOnly       bool   `json:"cli_only,omitempty"`
-	RequiresCLI   []Ref  `json:"requires_cli,omitempty"`
-	RequiresMCP   []Ref  `json:"requires_mcp,omitempty"`
+	Text        string             `json:"text"`
+	Description string             `json:"description"`
+	Bundle      string             `json:"bundle,omitempty"`
+	CLIOnly     bool               `json:"cli_only,omitempty"`
+	RequiresCLI []Ref              `json:"requires_cli,omitempty"`
+	RequiresMCP []Ref              `json:"requires_mcp,omitempty"`
+	Source      *GitHubSkillSource `json:"source,omitempty"`
+}
+
+type GitHubSkillSource struct {
+	Repository string `json:"repository"`
+	Ref        string `json:"ref,omitempty"`
+	Commit     string `json:"commit"`
+	Directory  string `json:"directory,omitempty"`
 }
 
 type ToolResult struct {
@@ -284,13 +292,15 @@ type ToolResult struct {
 	Files       []File
 }
 type Invocation struct {
-	Run        Run
-	Call       ToolCall
-	Resource   Resource
-	Credential string
-	Env        map[string]string
-	Profile    string
-	InputFiles []File
+	Run                    Run
+	Call                   ToolCall
+	Resource               Resource
+	Credential             string
+	Env                    map[string]string
+	Profile                string
+	CLIFailedBeforeRequest func([]string, int, []byte) bool `json:"-"`
+	CLIArgs                []string
+	InputFiles             []File
 }
 type Executor interface {
 	Execute(context.Context, Invocation) ToolResult

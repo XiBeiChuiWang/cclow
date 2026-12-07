@@ -18,10 +18,7 @@ import (
 
 func openTestStore(t *testing.T) (*Store, context.Context) {
 	t.Helper()
-	dsn := os.Getenv("AGENT_MYSQL_TEST_DSN")
-	if dsn == "" {
-		t.Skip("set AGENT_MYSQL_TEST_DSN to run the MySQL integration tests")
-	}
+	dsn := integrationTestDSN(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	store, err := Open(ctx, dsn)
@@ -53,7 +50,7 @@ func fixture(t *testing.T, store *Store, ctx context.Context) domain.Principal {
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		for _, table := range []string{"delivery_attempts", "deliveries", "channel_contexts", "inbox", "resolutions", "summaries", "conversation_events", "messages", "idempotency_keys", "runs", "conversations", "app_credentials", "resource_revisions", "resources", "audit_log"} {
+		for _, table := range []string{"delivery_attempts", "deliveries", "channel_contexts", "inbox", "resolutions", "summaries", "conversation_events", "messages", "idempotency_keys", "runs", "conversations", "app_credentials", "cli_account_credentials", "resource_revisions", "resources", "audit_log"} {
 			if _, err := store.db.ExecContext(cleanup, "DELETE FROM "+table+" WHERE tenant_id=?", tenant); err != nil {
 				t.Error(err)
 			}

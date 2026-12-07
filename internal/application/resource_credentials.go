@@ -132,25 +132,53 @@ func WithoutResourceCiphertexts(resource domain.Resource) domain.Resource {
 	return resource
 }
 
-func (s *Secrets) owned(ctx context.Context, tenant, ref string) (string, error) {
-	parts := strings.SplitN(strings.TrimPrefix(ref, ownedCredentialPrefix), ":", 3)
-	if len(parts) != 3 {
+// SecretForResource resolves a credential from the selected resource revision.
+// Deployment and standalone credential references keep their independent lookup.
+func (s *Secrets) SecretForResource(ctx context.Context, resource domain.Resource, ref string) (string, error) {
+	if !strings.HasPrefix(ref, ownedCredentialPrefix) {
+		return s.Secret(ctx, resource.Tenant, ref)
+	}
+	kind, id, field, err := ownedResourceRef(ref)
+	if err != nil {
+		return "", err
+	}
+	if resource.Kind != kind || resource.ID != id {
 		return "", domain.ErrInvalid
+	}
+	return s.openResourceCredential(resource, ref, field)
+}
+
+func (s *Secrets) owned(ctx context.Context, tenant, ref string) (string, error) {
+	kind, id, field, err := ownedResourceRef(ref)
+	if err != nil {
+		return "", err
+	}
+	resource, err := s.catalog.GetResource(ctx, tenant, kind, id, 0)
+	if err != nil {
+		return "", fmt.Errorf("resource credential is unavailable")
+	}
+	return s.openResourceCredential(resource, ref, field)
+}
+
+func ownedResourceRef(ref string) (kind, id, field string, err error) {
+	parts := strings.SplitN(strings.TrimPrefix(ref, ownedCredentialPrefix), ":", 3)
+	if len(parts) != 3 || parts[1] == "" {
+		return "", "", "", domain.ErrInvalid
 	}
 	envKey, hasValue := credentialSlots(parts[0])
 	envName, isEnv := strings.CutPrefix(parts[2], "env/")
 	if !(hasValue && parts[2] == "primary") && !(envKey != "" && isEnv && environmentName.MatchString(envName)) {
-		return "", domain.ErrInvalid
+		return "", "", "", domain.ErrInvalid
 	}
-	resource, err := s.catalog.GetResource(ctx, tenant, parts[0], parts[1], 0)
-	if err != nil {
-		return "", fmt.Errorf("resource credential is unavailable")
-	}
+	return parts[0], parts[1], parts[2], nil
+}
+
+func (s *Secrets) openResourceCredential(resource domain.Resource, ref, field string) (string, error) {
 	var data struct {
 		Ciphertexts map[string]string `json:"_resource_credentials"`
 	}
-	if json.Unmarshal(resource.Data, &data) != nil || data.Ciphertexts[parts[2]] == "" {
+	if json.Unmarshal(resource.Data, &data) != nil || data.Ciphertexts[field] == "" {
 		return "", fmt.Errorf("resource credential is unavailable")
 	}
-	return s.Open(tenant, ref, data.Ciphertexts[parts[2]])
+	return s.Open(resource.Tenant, ref, data.Ciphertexts[field])
 }

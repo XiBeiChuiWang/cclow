@@ -60,7 +60,7 @@ export function newResource(kind: Kind, tenant: string): Resource {
     agent: { prompt: '', policy: agentPolicy(), shell: false },
     model: modelPreset('openai'),
     cli: {},
-    skill: { text: '', requires_shell: false },
+    skill: { text: '' },
     mcp: { mode: 'http', args: [], tools: [] },
     account: { provider: '', owner: '', secret_env: {} },
     secret: { value: '' },

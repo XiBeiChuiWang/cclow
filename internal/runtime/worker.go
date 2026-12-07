@@ -21,16 +21,17 @@ type Files interface {
 	OpenFile(context.Context, string, string, string) (domain.File, io.ReadCloser, error)
 }
 type Worker struct {
-	Store     application.Store
-	Model     domain.Model
-	Local     domain.Executor
-	MCP       domain.Executor
-	Secrets   domain.CredentialResolver
-	Accounts  application.CLIAccountResolver
-	Files     Files
-	Bus       *Bus
-	Workers   int
-	LeaseTime time.Duration
+	Store           application.Store
+	Model           domain.Model
+	Local           domain.Executor
+	MCP             domain.Executor
+	Secrets         domain.CredentialResolver
+	Accounts        application.CLIAccountResolver
+	CLIAuthRequired func(domain.Run, domain.ToolDefinition) string
+	Files           Files
+	Bus             *Bus
+	Workers         int
+	LeaseTime       time.Duration
 }
 
 func NewID(prefix string) string {
@@ -163,7 +164,7 @@ func (w *Worker) ProcessNext(ctx context.Context, owner string) error {
 		if countPurpose(r, "main") >= p.MaxModelCalls {
 			return w.fail(ctx, lease, &r, "MODEL_LIMIT_EXCEEDED", "Agent model call limit reached")
 		}
-		key, e := w.secret(ctx, current.ModelResource.Tenant, cfg.Secret)
+		key, e := w.secret(ctx, current.ModelResource, cfg.Secret)
 		if e != nil {
 			return w.fail(ctx, lease, &r, "MODEL_AUTH_REQUIRED", e.Error())
 		}
@@ -446,14 +447,22 @@ func (w *Worker) endAttempt(ctx context.Context, l domain.Lease, r *domain.Run, 
 		return nil, nil, nil, nil
 	})
 }
-func (w *Worker) secret(ctx context.Context, tenant, ref string) (string, error) {
+func (w *Worker) secret(ctx context.Context, resource domain.Resource, ref string) (string, error) {
 	if ref == "" {
 		return "", nil
 	}
 	if w.Secrets == nil {
 		return "", fmt.Errorf("credential unavailable")
 	}
-	return w.Secrets.Secret(ctx, tenant, ref)
+	if resolver, ok := w.Secrets.(interface {
+		SecretForResource(context.Context, domain.Resource, string) (string, error)
+	}); ok {
+		return resolver.SecretForResource(ctx, resource, ref)
+	}
+	if strings.HasPrefix(ref, "owned:") {
+		return "", fmt.Errorf("resource credential revision is unavailable")
+	}
+	return w.Secrets.Secret(ctx, resource.Tenant, ref)
 }
 
 type resolvedAgent struct {

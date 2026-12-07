@@ -1,0 +1,46 @@
+name: cclow
+services:
+  cclow:
+    image: ${CCLOW_IMAGE:-cclow:local}
+    build:
+      context: .
+      args:
+        LARK_CLI_VERSIONS: ${LARK_CLI_VERSIONS:-}
+        GH_VERSIONS: ${GH_VERSIONS:-}
+    init: true
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      AGENT_MYSQL_DSN: agentcore:${AGENT_DB_PASSWORD:?set AGENT_DB_PASSWORD}@tcp(mysql:3306)/agentcore
+      AGENT_ADMIN_USER: ${AGENT_ADMIN_USER:-admin}
+      AGENT_ADMIN_PASSWORD: ${AGENT_ADMIN_PASSWORD:?set AGENT_ADMIN_PASSWORD}
+      AGENT_MASTER_KEY: ${AGENT_MASTER_KEY:?set AGENT_MASTER_KEY}
+      AGENT_SECURE_COOKIE: ${AGENT_SECURE_COOKIE:-false}
+      AGENT_FEISHU_CLI_SCOPES: ${AGENT_FEISHU_CLI_SCOPES:-}
+      AGENT_GITHUB_CLI_CLIENT_ID: ${AGENT_GITHUB_CLI_CLIENT_ID:-}
+      AGENT_WORKERS: ${AGENT_WORKERS:-4}
+    ports:
+      - "${CCLOW_BIND:-127.0.0.1}:${CCLOW_PORT:-18080}:18080"
+    volumes:
+      - cclow-data:/var/lib/cclow
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: agentcore
+      MYSQL_USER: agentcore
+      MYSQL_PASSWORD: ${AGENT_DB_PASSWORD:?set AGENT_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${AGENT_DB_ROOT_PASSWORD:?set AGENT_DB_ROOT_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$${MYSQL_PASSWORD}\" mysql -h 127.0.0.1 -u \"$${MYSQL_USER}\" \"$${MYSQL_DATABASE}\" -e 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 20s
+volumes:
+  cclow-data:
+  mysql-data:

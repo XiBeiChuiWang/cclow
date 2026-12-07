@@ -310,3 +310,36 @@ func TestShellBackgroundCannotContinueAfterRunCompletes(t *testing.T) {
 		t.Fatalf("a background effect must require confirmation: %+v", execution)
 	}
 }
+
+func TestCLIKnownPreRequestValidationDoesNotBecomeUncertain(t *testing.T) {
+	t.Setenv("HTTPS_PROXY", "http://test-proxy.invalid:3128")
+	t.Setenv("GH_TOKEN", "ambient-fixture-token")
+	cliRoot := t.TempDir()
+	path := filepath.Join(cliRoot, "fixture", "1", "bin", "fixture")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+test "$HTTPS_PROXY" = 'http://test-proxy.invalid:3128' || exit 10
+test -z "$GH_TOKEN" || exit 11
+printf 'fixture validation' >&2
+exit 2
+`
+	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ex := New(t.TempDir(), cliRoot)
+	in := invocation("cli", `{"args":["docs","+create"]}`, "call")
+	in.Resource.Data, _ = json.Marshal(domain.CLIConfig{Entry: "fixture/1/bin/fixture", Version: "1"})
+	in.CLIFailedBeforeRequest = func(args []string, code int, stderr []byte) bool {
+		return len(args) == 2 && args[1] == "+create" && code == 2 && string(stderr) == "fixture validation"
+	}
+	if got := ex.Execute(context.Background(), in); got.State != "failed" {
+		t.Fatalf("validation failure should leave the conversation runnable: %+v", got)
+	}
+	in.Call.ID = "unknown"
+	in.CLIFailedBeforeRequest = nil
+	if got := ex.Execute(context.Background(), in); got.State != "unknown" {
+		t.Fatalf("the same exit code alone does not prove no external effect: %+v", got)
+	}
+}

@@ -51,10 +51,22 @@ func TestReplyUsesStableTokenAndOriginalMessage(t *testing.T) {
 			var input struct {
 				UUID    string `json:"uuid"`
 				Thread  bool   `json:"reply_in_thread"`
+				Type    string `json:"msg_type"`
 				Content string `json:"content"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&input); err != nil || !input.Thread || input.Content != `{"text":"reply"}` {
+			if err := json.NewDecoder(r.Body).Decode(&input); err != nil || !input.Thread || input.Type != "interactive" {
 				t.Errorf("wrong reply %+v %v", input, err)
+			}
+			var content struct {
+				Schema string
+				Body   struct {
+					Elements []struct{ Tag, Content string }
+				}
+			}
+			if err := json.Unmarshal([]byte(input.Content), &content); err != nil || content.Schema != "2.0" ||
+				len(content.Body.Elements) != 1 || content.Body.Elements[0].Tag != "markdown" ||
+				content.Body.Elements[0].Content != "网页标题：**Example Domain**" {
+				t.Errorf("reply did not contain a Markdown card: %s", input.Content)
 			}
 			uuids = append(uuids, input.UUID)
 			if len(uuids) == 1 {
@@ -71,7 +83,7 @@ func TestReplyUsesStableTokenAndOriginalMessage(t *testing.T) {
 	m := New(nil, nil, nil)
 	m.apiBase = s.URL
 	ctx := context.Background()
-	delivery := application.Delivery{ID: "stable-delivery", MessageID: "om_message", Text: "reply"}
+	delivery := application.Delivery{ID: "stable-delivery", MessageID: "om_message", Text: "网页标题：**Example Domain**"}
 	state, detail := m.reply(ctx, bindingConfig{AppID: "cli_bot"}, "secret", delivery, true, nil)
 	if state != "retry" {
 		t.Fatalf("rate limited reply was %q %q", state, detail)

@@ -13,6 +13,12 @@ export type Resource = {
   data: JSONRecord
 }
 export type Ref = { scope: 'platform' | 'project'; id: string }
+export type GitHubSkillSource = {
+  repository: string
+  ref?: string
+  directory?: string
+  commit: string
+}
 export type Attachment = { file_id: string; mode?: string }
 export type FileInfo = { id: string; name: string; size: number; mime: string; kind: string }
 export type Call = { id: string; name: string; state: string; arguments: unknown; result?: string }
@@ -75,6 +81,7 @@ export type FeishuStatus = {
   last_event_at?: string
   last_error?: string
   delivery_state?: string
+  auth_link_state?: 'sent' | 'failed'
 }
 
 export class APIError extends Error {
@@ -131,6 +138,14 @@ export async function api<T>(
   if (response.status === 204 || !response.headers.get('Content-Type')?.includes('json'))
     return undefined as T
   return (await response.json()) as T
+}
+
+export function previewGitHubSkill(tenant: string, input: Omit<GitHubSkillSource, 'commit'>) {
+  return api<JSONRecord & { source: GitHubSkillSource }>(
+    '/skills/preview-github' + params({ tenant_id: tenant || undefined }),
+    'POST',
+    input,
+  )
 }
 
 export function rows<T>(response: T[] | { items?: T[] } | null | undefined): T[] {
