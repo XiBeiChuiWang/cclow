@@ -9,7 +9,6 @@ import {
   Paperclip,
   Plus,
   RefreshCw,
-  User,
   Workflow,
   X,
 } from 'lucide-react'
@@ -27,13 +26,13 @@ import {
   runPath,
   streamEvents,
 } from './api'
-import type { Attachment, Conversation, FileInfo, Message, Run } from './api'
+import type { Attachment, Conversation, FileInfo, HistoryPage, Message, Run } from './api'
 import { latestRun, terminalStatuses, updatePreview } from './console'
 import type { Previews } from './console'
-import { RunStopButton } from './Runs'
+import { MessageBubble } from './MessageBubble'
+import { RunStopButton } from './RunStopButton'
 import { Empty, Field, Loading, Notice, PageHeading, Status, useResourceData } from './ui'
 
-type HistoryPage = { items: Message[]; next_cursor?: string; has_more?: boolean }
 type PendingFile = FileInfo & { mode: string }
 const initialMessages = { items: [] as Message[] }
 export function Workbench({
@@ -595,52 +594,5 @@ function Thread({
         </div>
       </form>
     </section>
-  )
-}
-
-function MessageBubble({
-  message,
-  tenant,
-  conversation,
-  pending = false,
-}: {
-  message: Message
-  tenant: string
-  conversation: string
-  pending?: boolean
-}) {
-  if (message.role === 'tool')
-    return (
-      <details className="tool-message">
-        <summary>工具结果 · {message.tool_id || '调用详情'}</summary>
-        <pre className="payload">{message.text}</pre>
-      </details>
-    )
-  const user = message.role === 'user'
-  return (
-    <article className={`message ${user ? 'user' : 'assistant'}`}>
-      <span className={`message-icon ${user ? 'blue' : 'violet'}`}>
-        {user ? <User size={16} /> : <Bot size={17} />}
-      </span>
-      <div className="message-content">
-        <header>
-          <strong>{user ? '你' : 'Agent'}</strong>
-          {pending ? <small>生成中…</small> : <small>{dateTime(message.created_at)}</small>}
-        </header>
-        {message.text && <div className="message-text">{message.text}</div>}
-        {message.attachments?.map((item) => (
-          <a className="tag" key={item.file_id} href={downloadPath(item.file_id, tenant, conversation)}>
-            <Download size={14} />
-            附件
-          </a>
-        ))}
-        {message.tools?.map((item) => (
-          <details className="tool-message" key={item.id}>
-            <summary>{item.name}</summary>
-            <pre className="payload">{JSON.stringify(item.arguments, null, 2)}</pre>
-          </details>
-        ))}
-      </div>
-    </article>
   )
 }

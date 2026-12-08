@@ -33,6 +33,25 @@ export type Message = {
   tool_id?: string
   tools?: Call[]
 }
+export type HistoryPage = { items: Message[]; next_cursor?: string; has_more?: boolean }
+export type RunRecord = {
+  run_id: string
+  kind: string
+  status: string
+  cancel_requested: boolean
+  preview: string
+  created_at: string
+}
+export type RunConversation = {
+  conversation_id: string
+  agent_id: string
+  type: string
+  status: string
+  current_run_id: string
+  cancel_requested: boolean
+  queue_depth: number
+  latest_run: RunRecord
+}
 export type Conversation = {
   conversation_id: string
   agent_id: string
@@ -181,6 +200,8 @@ export function params(values: Record<string, string | number | undefined>) {
 export const admin = '/admin/v1'
 export const debugPath = (id = '') => '/debug/conversations' + (id ? '/' + encodeURIComponent(id) : '')
 export const runPath = (id = '') => '/runs' + (id ? '/' + encodeURIComponent(id) : '')
+export const runConversationPath = (id = '') =>
+  '/run-conversations' + (id ? '/' + encodeURIComponent(id) : '')
 
 export async function api<T>(
   path: string,

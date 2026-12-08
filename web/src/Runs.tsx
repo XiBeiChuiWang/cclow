@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Activity, ClipboardCopy, Download, KeyRound, Plus, RefreshCw, Square } from 'lucide-react'
-import { api, dateTime, downloadPath, errorText, listItems, params, requestRunStop, runPath } from './api'
+import { Activity, ClipboardCopy, Download, KeyRound, Plus, RefreshCw } from 'lucide-react'
+import { api, dateTime, downloadPath, errorText, listItems, params, runPath } from './api'
 import type { APIKey, Call, Run } from './api'
-import { latestRun, terminalStatuses } from './console'
+import { latestRun } from './console'
+import { RunConversationDetail, RunConversationList } from './RunConversations'
+import type { ConversationListFilter } from './RunConversations'
+import { RunStopButton } from './RunStopButton'
 import {
   Drawer,
   Empty,
@@ -13,182 +16,67 @@ import {
   PageHeading,
   Panel,
   Status,
-  statuses,
   useResourceData,
 } from './ui'
 
 export const listRuns = (tenant: string) =>
   listItems<Run>(runPath() + params({ tenant_id: tenant }))
 
-export function RunStopButton({
-  run,
-  tenant,
-  onChanged,
-  onError,
-  className = 'text-button danger-text',
-}: {
-  run: Run
-  tenant: string
-  onChanged: (run: Run) => void
-  onError: (message: string) => void
-  className?: string
-}) {
-  const [requesting, setRequesting] = useState(false)
-  const { run_id: id, status, cancel_requested: cancelRequested } = run
-  const terminal = terminalStatuses.includes(status)
-  const stopping = !terminal && cancelRequested && status !== 'needs_attention'
-
-  useEffect(() => {
-    if (!stopping) return
-    let mounted = true
-    let timer: ReturnType<typeof setTimeout>
-    async function refresh() {
-      try {
-        const updated = await api<Run>(runPath(id) + params({ tenant_id: tenant }))
-        if (!mounted) return
-        if (updated.status !== status || !updated.cancel_requested) {
-          onChanged(updated)
-        } else {
-          timer = setTimeout(() => void refresh(), 500)
-        }
-      } catch (err) {
-        if (mounted) onError(errorText(err))
-      }
-    }
-    timer = setTimeout(() => void refresh(), 300)
-    return () => {
-      mounted = false
-      clearTimeout(timer)
-    }
-  }, [id, onChanged, onError, status, stopping, tenant])
-
-  async function stop() {
-    if (status === 'needs_attention' &&
-      !window.confirm('停止任务并放行后续任务？已发出的工具调用结果仍待核对。')) return
-    setRequesting(true)
-    onError('')
-    try {
-      onChanged(await requestRunStop(tenant, id))
-    } catch (err) {
-      onError(errorText(err))
-    } finally {
-      setRequesting(false)
-    }
-  }
-
-  if (terminal) return null
-  return (
-    <button type="button" className={className} disabled={requesting || stopping} onClick={() => void stop()}>
-      <Square size={14} />
-      {requesting || stopping ? '正在停止…' : '停止任务'}
-    </button>
-  )
-}
-
 export function Runs({
   tenant,
   selected,
+  conversation,
   onSelect,
+  onConversation,
 }: {
   tenant: string
   selected: string
+  conversation: string
   onSelect: (value: string) => void
+  onConversation: (value: string) => void
 }) {
-  const list = useResourceData(() => listRuns(tenant), [tenant])
-  const [filter, setFilter] = useState('')
-  const [stopError, setStopError] = useState('')
-  const updateRun = (next: Run) =>
-    list.setData((items) => items?.map((run) => run.run_id === next.run_id ? latestRun(run, next) : run))
-  const shown = list.data?.filter((item) => !filter || item.status === filter)
+  const [filter, setFilter] = useState<ConversationListFilter>({ status: '', page: 0 })
+  const [revision, setRevision] = useState(0)
   return (
     <>
-      <PageHeading
-        title="运行记录"
-        description="查看任务进度、调用详情和需要人工确认的工具结果。"
-        actions={
-          <button className="secondary" onClick={list.reload}>
-            <RefreshCw size={16} />
-            刷新
-          </button>
-        }
-      />
-      <div className="filters">
-        <label>
-          任务状态
-          <select value={filter} onChange={(event) => setFilter(event.target.value)}>
-            <option value="">全部</option>
-            {['needs_attention', 'queued', 'running', 'succeeded', 'failed', 'canceled'].map((status) => (
-              <option key={status} value={status}>
-                {statuses[status]}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {list.error && <Notice message={list.error} />}
-      {stopError && <Notice message={stopError} />}
-      {!list.data && !list.error && <Loading />}
-      {shown && (
-        <section className="surface">
-          {shown.length ? (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>任务</th>
-                    <th>Agent</th>
-                    <th>状态</th>
-                    <th>创建时间</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((item) => (
-                    <tr key={item.run_id}>
-                      <td>
-                        <strong className="truncate">
-                          {item.input?.text || (item.kind === 'compaction' ? '压缩上下文' : item.run_id)}
-                        </strong>
-                        <small className="table-detail">
-                          <code>{item.run_id}</code>
-                        </small>
-                      </td>
-                      <td>{item.agent_id}</td>
-                      <td>
-                        <Status value={item.status} />
-                      </td>
-                      <td>{dateTime(item.created_at)}</td>
-                      <td>
-                        <div className="row-actions">
-                          <RunStopButton run={item} tenant={tenant} onChanged={updateRun} onError={setStopError} />
-                          <button className="text-button" onClick={() => onSelect(item.run_id)}>
-                            查看详情
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <Empty
-              title="暂无任务"
-              description={filter ? '当前状态下没有任务。' : '工作台和应用提交的任务会出现在这里。'}
-            />
-          )}
-        </section>
+      {conversation ? (
+        <RunConversationDetail
+          key={conversation}
+          tenant={tenant}
+          id={conversation}
+          revision={revision}
+          onBack={() => onConversation('')}
+          onRun={onSelect}
+        />
+      ) : (
+        <RunConversationList tenant={tenant} revision={revision} filter={filter} onFilter={setFilter} onSelect={onConversation} />
       )}
       {selected && (
         <Drawer title="任务详情" onClose={() => onSelect('')}>
-          <RunDetail key={selected} tenant={tenant} id={selected} onChanged={list.reload} />
+          <RunDetail
+            key={selected}
+            tenant={tenant}
+            id={selected}
+            onChanged={() => setRevision((value) => value + 1)}
+            onConversation={conversation ? undefined : onConversation}
+          />
         </Drawer>
       )}
     </>
   )
 }
 
-function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onChanged: () => void }) {
+function RunDetail({
+  tenant,
+  id,
+  onChanged,
+  onConversation,
+}: {
+  tenant: string
+  id: string
+  onChanged: () => void
+  onConversation?: (id: string) => void
+}) {
   const detail = useResourceData(() => api<Run>(runPath(id) + params({ tenant_id: tenant })), [tenant, id])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -242,6 +130,9 @@ function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onCh
           <dt>会话</dt>
           <dd>
             <code>{run.conversation_id}</code>
+            {onConversation && (
+              <button className="text-button" onClick={() => onConversation(run.conversation_id)}>查看会话</button>
+            )}
           </dd>
         </div>
         <div>
