@@ -70,7 +70,7 @@ func (e *Executor) importGitHubSkill(ctx context.Context, transport http.RoundTr
 	if err != nil {
 		return domain.SkillConfig{}, err
 	}
-	skill, err := e.snapshotSkill(ctx, bundle)
+	skill, err := e.snapshotSkill(ctx, bundle, maxToolText)
 	if err != nil {
 		return domain.SkillConfig{}, err
 	}

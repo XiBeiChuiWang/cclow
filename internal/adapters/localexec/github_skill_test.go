@@ -73,10 +73,10 @@ func TestGitHubSkillImportPinsArchiveAndSnapshotsSelectedDirectory(t *testing.T)
 		t.Fatal(err)
 	}
 	resource := domain.Resource{Data: raw}
-	if got := ex.readSkill(resource, "references/guide.md"); got.State != "succeeded" || got.Text != "versioned guide" {
+	if got := ex.readSkill(resource, "references/guide.md", 0); got.State != "succeeded" || got.Text != "versioned guide" {
 		t.Fatalf("reference did not survive snapshotting: %+v", got)
 	}
-	if got := ex.readSkill(resource, "README.md"); got.State != "failed" {
+	if got := ex.readSkill(resource, "README.md", 0); got.State != "failed" {
 		t.Fatalf("file outside the requested Skill was included: %+v", got)
 	}
 	local := githubFixtureArchive(t,

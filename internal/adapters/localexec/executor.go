@@ -48,6 +48,7 @@ type arguments struct {
 	Command string   `json:"command"`
 	Args    []string `json:"args"`
 	Path    string   `json:"path"`
+	Offset  int64    `json:"offset"`
 	Content *string  `json:"content"`
 	Name    string   `json:"name"`
 	MIME    string   `json:"mime"`
@@ -62,7 +63,7 @@ func (e *Executor) execute(ctx context.Context, in domain.Invocation) domain.Too
 	}
 	kind := in.Call.Definition.Kind
 	if kind == "skill" {
-		return e.readSkill(in.Resource, args.Path)
+		return e.readSkill(in.Resource, args.Path, args.Offset)
 	}
 	workspace := filepath.Join(e.root, "workspaces", in.Run.Tenant, in.Run.ConversationID)
 	if err := os.MkdirAll(workspace, 0700); err != nil {

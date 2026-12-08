@@ -131,6 +131,8 @@ CLI 程序位于 `AGENT_CLI_ROOT/<软件>/<版本>/bin/<程序>`，本机默认�
 
 选择「从 GitHub 导入并预览」后会显示固定提交及正文，保存才发布新修订。平台 CLI 配套 Skill 也可从 GitHub 导入，保留「CLI 配套 Skill」勾选后保存并关联 CLI。参考文件随正文保存为本地快照，分支或标签移动后仍可读到旧版本。下载归档上限为 32 MiB 和 4,096 个条目，所选 Skill 上限为 256 个条目和解压后 16 MiB。
 
+Skill 文件较长时，读取工具会返回下一页的字节偏移量。使用相同文件路径和返回的 `offset` 即可继续读取。部署目录预装的 CLI Skill 每包最多 4,096 个文件、32 MiB，主文件最多 256 KiB。
+
 - [三条代码导读](docs/walkthrough.md)
 - [设计稿](docs/design.md)
 - [HTTP、SSE 接入示例](docs/integration.md)

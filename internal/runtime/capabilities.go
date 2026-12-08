@@ -167,7 +167,7 @@ func (w *Worker) definitions(ctx context.Context, r domain.Run, a domain.Agent) 
 				}
 			}
 		}
-		t := withResource(domain.ToolDefinition{Name: toolName("skill", res.ID), Description: "Read the Skill " + res.Name + ": " + c.Description, Schema: schema(`{"type":"object","properties":{"path":{"type":"string"}}}`)}, "skill", res)
+		t := withResource(domain.ToolDefinition{Name: toolName("skill", res.ID), Description: "Read the Skill " + res.Name + ": " + c.Description, Schema: schema(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0,"description":"Byte offset reported by the previous page of this file"}}}`)}, "skill", res)
 		if e = appendOne(t); e != nil {
 			return nil, e
 		}
