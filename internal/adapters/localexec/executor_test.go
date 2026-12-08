@@ -257,7 +257,7 @@ func TestInstalledCLISkillPublishesImmutableBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(published)
-	got := ex.readSkill(domain.Resource{Data: raw}, "reference.md")
+	got := ex.readSkill(domain.Resource{Data: raw}, "reference.md", 0)
 	if got.State != "succeeded" || got.Text != "immutable reference" {
 		t.Fatalf("published reference changed: %+v", got)
 	}

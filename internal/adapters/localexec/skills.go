@@ -23,8 +23,11 @@ import (
 )
 
 const (
-	maxSkillFiles = 256
-	maxSkillBytes = 16 << 20
+	maxSkillFiles          = 256
+	maxSkillBytes          = 16 << 20
+	maxInstalledSkillFiles = 4096
+	maxInstalledSkillBytes = 32 << 20
+	maxInstalledSkillPage  = 256 << 10
 )
 
 func (e *Executor) PutSkill(ctx context.Context, name string, body io.Reader) (domain.SkillConfig, error) {
@@ -49,7 +52,7 @@ func (e *Executor) PutSkill(ctx context.Context, name string, body io.Reader) (d
 	default:
 		return domain.SkillConfig{}, fmt.Errorf("%w: upload SKILL.md or a Skill ZIP", domain.ErrInvalid)
 	}
-	return e.snapshotSkill(ctx, bundle)
+	return e.snapshotSkill(ctx, bundle, maxToolText)
 }
 
 func (e *Executor) InstalledCLISkill(ctx context.Context, directory string) (domain.SkillConfig, error) {
@@ -75,7 +78,7 @@ func (e *Executor) InstalledCLISkill(ctx context.Context, directory string) (dom
 		if entry.IsDir() {
 			return nil
 		}
-		if len(files) >= maxSkillFiles || !entry.Type().IsRegular() {
+		if len(files) >= maxInstalledSkillFiles || !entry.Type().IsRegular() {
 			return fmt.Errorf("%w: installed Skill must contain regular files within the package limit", domain.ErrInvalid)
 		}
 		f, err := root.Open(filepath.FromSlash(path))
@@ -83,12 +86,12 @@ func (e *Executor) InstalledCLISkill(ctx context.Context, directory string) (dom
 			return err
 		}
 		defer f.Close()
-		data, err := io.ReadAll(io.LimitReader(&contextReader{ctx: ctx, reader: f}, int64(maxSkillBytes-total+1)))
+		data, err := io.ReadAll(io.LimitReader(&contextReader{ctx: ctx, reader: f}, int64(maxInstalledSkillBytes-total+1)))
 		if err != nil {
 			return err
 		}
 		total += len(data)
-		if total > maxSkillBytes {
+		if total > maxInstalledSkillBytes {
 			return fmt.Errorf("%w: installed Skill exceeds the package size limit", domain.ErrInvalid)
 		}
 		files[path] = data
@@ -97,14 +100,14 @@ func (e *Executor) InstalledCLISkill(ctx context.Context, directory string) (dom
 	if err != nil {
 		return domain.SkillConfig{}, err
 	}
-	result, err := e.snapshotSkill(ctx, files)
+	result, err := e.snapshotSkill(ctx, files, maxInstalledSkillPage)
 	result.CLIOnly = true
 	return result, err
 }
 
-func (e *Executor) snapshotSkill(ctx context.Context, bundle map[string][]byte) (domain.SkillConfig, error) {
+func (e *Executor) snapshotSkill(ctx context.Context, bundle map[string][]byte, mainLimit int) (domain.SkillConfig, error) {
 	text := string(bundle["SKILL.md"])
-	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || len(text) > maxToolText {
+	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" || len(text) > mainLimit {
 		return domain.SkillConfig{}, fmt.Errorf("%w: invalid SKILL.md content", domain.ErrInvalid)
 	}
 	description, err := skillDescription(text)
@@ -256,7 +259,7 @@ func (e *Executor) writeSkillBundle(ctx context.Context, id string, bundle map[s
 	return syncDir(dir)
 }
 
-func (e *Executor) readSkill(resource domain.Resource, name string) domain.ToolResult {
+func (e *Executor) readSkill(resource domain.Resource, name string, offset int64) domain.ToolResult {
 	var cfg domain.SkillConfig
 	if err := json.Unmarshal(resource.Data, &cfg); err != nil {
 		return failed("invalid Skill resource")
@@ -270,7 +273,7 @@ func (e *Executor) readSkill(resource domain.Resource, name string) domain.ToolR
 	}
 	if cfg.Bundle == "" {
 		if name == "SKILL.md" && cfg.Text != "" {
-			return domain.ToolResult{State: "succeeded", Text: limitedText(cfg.Text)}
+			return skillPage(strings.NewReader(cfg.Text), int64(len(cfg.Text)), offset)
 		}
 		return failed("Skill reference file is unavailable")
 	}
@@ -294,20 +297,39 @@ func (e *Executor) readSkill(resource domain.Resource, name string) domain.ToolR
 		return failed("Skill reference file is unavailable")
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxToolText+1))
-	if err != nil || (!utf8.Valid(data) && len(data) <= maxToolText) {
+	return skillPage(file, info.Size(), offset)
+}
+
+func skillPage(file io.ReaderAt, size, offset int64) domain.ToolResult {
+	if offset < 0 || offset > size {
+		return failed("invalid Skill file offset")
+	}
+	limit := domain.ToolResultContextBytes
+	if size-offset > int64(limit) {
+		// The model must receive the continuation as well as the page text.
+		limit -= len(skillContinuation(size))
+	}
+	data, err := io.ReadAll(io.NewSectionReader(file, offset, int64(limit)+1))
+	if err != nil || (!utf8.Valid(data) && len(data) <= limit) {
 		return failed("Skill reference file is unreadable or is not text")
 	}
-	// The limit can split a multibyte character.
-	for !utf8.Valid(data) && len(data) > maxToolText-4 {
-		data = data[:len(data)-1]
+	if len(data) > limit {
+		end := limit
+		for end > limit-utf8.UTFMax && !utf8.RuneStart(data[end]) {
+			end--
+		}
+		data = data[:end]
 	}
 	if !utf8.Valid(data) {
 		return failed("Skill reference file is unreadable or is not text")
 	}
-	result := limitedText(string(data))
-	if info.Size() > maxToolText && len(data) <= maxToolText {
-		result += "\n[output truncated]"
+	result := string(data)
+	if next := offset + int64(len(data)); next < size {
+		result += skillContinuation(next)
 	}
 	return domain.ToolResult{State: "succeeded", Text: result}
+}
+
+func skillContinuation(offset int64) string {
+	return fmt.Sprintf("\n[Read more with offset %d]", offset)
 }

@@ -26,6 +26,8 @@ type Runs interface {
 	Submit(context.Context, domain.Principal, string, domain.Input, string, string, *domain.Origin) (domain.Run, error)
 	GetRun(context.Context, domain.Principal, string) (domain.Run, error)
 	ListRuns(context.Context, string, int) ([]domain.Run, error)
+	ListRunConversations(context.Context, string, RunConversationFilter) ([]RunConversation, error)
+	ListConversationRuns(context.Context, string, string, int, int64) ([]RunRecord, error)
 	Cancel(context.Context, domain.Principal, string) (domain.Run, error)
 	Messages(context.Context, domain.Principal, string, int64, int) ([]domain.Message, error)
 	Events(context.Context, domain.Principal, string, int64, int) ([]domain.Event, error)

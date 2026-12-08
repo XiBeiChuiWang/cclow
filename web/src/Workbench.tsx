@@ -9,8 +9,6 @@ import {
   Paperclip,
   Plus,
   RefreshCw,
-  Square,
-  User,
   Workflow,
   X,
 } from 'lucide-react'
@@ -28,12 +26,13 @@ import {
   runPath,
   streamEvents,
 } from './api'
-import type { Attachment, Conversation, FileInfo, Message, Run } from './api'
-import { terminalStatuses, updatePreview } from './console'
+import type { Attachment, Conversation, FileInfo, HistoryPage, Message, Run } from './api'
+import { latestRun, terminalStatuses, updatePreview } from './console'
 import type { Previews } from './console'
+import { MessageBubble } from './MessageBubble'
+import { RunStopButton } from './RunStopButton'
 import { Empty, Field, Loading, Notice, PageHeading, Status, useResourceData } from './ui'
 
-type HistoryPage = { items: Message[]; next_cursor?: string; has_more?: boolean }
 type PendingFile = FileInfo & { mode: string }
 const initialMessages = { items: [] as Message[] }
 export function Workbench({
@@ -207,6 +206,20 @@ function Thread({
   const runIds = useRef(new Set<string>())
   const settled = useRef(new Set<string>())
 
+  function updateRun(run: Run) {
+    const id = run.run_id
+    setRuns((previous) => ({ ...previous, [id]: latestRun(previous[id], run) }))
+    if (terminalStatuses.includes(run.status)) {
+      settled.current.add(id)
+      setPreviews((previous) =>
+        updatePreview(previous, {
+          type: 'run.status_changed',
+          data: { run_id: id, status: run.status },
+        }),
+      )
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController()
     let applied: string | undefined
@@ -216,16 +229,7 @@ function Thread({
     const loadRun = async (id: string) => {
       const item = await api<Run>(runPath(id) + query)
       if (controller.signal.aborted) return
-      setRuns((previous) => ({ ...previous, [id]: item }))
-      if (terminalStatuses.includes(item.status)) {
-        settled.current.add(id)
-        setPreviews((previews) =>
-          updatePreview(previews, {
-            type: 'run.status_changed',
-            data: { run_id: id, status: item.status },
-          }),
-        )
-      }
+      updateRun(item)
     }
     let pending = false
     async function refresh() {
@@ -377,18 +381,6 @@ function Thread({
     }
   }
 
-  async function cancel(run: Run) {
-    if (run.status === 'needs_attention' &&
-      !window.confirm('取消任务并放行后续任务？已发出的工具调用结果仍待核对。')) return
-    setError('')
-    try {
-      const next = await api<Run>(runPath(run.run_id) + '/cancel', 'POST', { tenant_id: tenant })
-      setRuns((previous) => ({ ...previous, [next.run_id]: next }))
-    } catch (err) {
-      setError(errorText(err))
-    }
-  }
-
   async function loadOlder() {
     const page = older ?? history
     if (!page.next_cursor) return
@@ -512,12 +504,6 @@ function Thread({
           <button className="text-button" onClick={() => onRuns(currentRun.run_id)}>
             查看运行
           </button>
-          {(!currentRun.cancel_requested || currentRun.status === 'needs_attention') && (
-            <button className="text-button" onClick={() => void cancel(currentRun)}>
-              <Square size={14} />
-              取消任务
-            </button>
-          )}
         </div>
       )}
       {files.length > 0 && (
@@ -588,6 +574,15 @@ function Thread({
             />
           </label>
           {uploading && <small>正在上传…</small>}
+          {currentRun && (
+            <RunStopButton
+              run={currentRun}
+              tenant={tenant}
+              onChanged={updateRun}
+              onError={setError}
+              className="secondary stop-button"
+            />
+          )}
           <button
             type="submit"
             className="primary send-button"
@@ -599,52 +594,5 @@ function Thread({
         </div>
       </form>
     </section>
-  )
-}
-
-function MessageBubble({
-  message,
-  tenant,
-  conversation,
-  pending = false,
-}: {
-  message: Message
-  tenant: string
-  conversation: string
-  pending?: boolean
-}) {
-  if (message.role === 'tool')
-    return (
-      <details className="tool-message">
-        <summary>工具结果 · {message.tool_id || '调用详情'}</summary>
-        <pre className="payload">{message.text}</pre>
-      </details>
-    )
-  const user = message.role === 'user'
-  return (
-    <article className={`message ${user ? 'user' : 'assistant'}`}>
-      <span className={`message-icon ${user ? 'blue' : 'violet'}`}>
-        {user ? <User size={16} /> : <Bot size={17} />}
-      </span>
-      <div className="message-content">
-        <header>
-          <strong>{user ? '你' : 'Agent'}</strong>
-          {pending ? <small>生成中…</small> : <small>{dateTime(message.created_at)}</small>}
-        </header>
-        {message.text && <div className="message-text">{message.text}</div>}
-        {message.attachments?.map((item) => (
-          <a className="tag" key={item.file_id} href={downloadPath(item.file_id, tenant, conversation)}>
-            <Download size={14} />
-            附件
-          </a>
-        ))}
-        {message.tools?.map((item) => (
-          <details className="tool-message" key={item.id}>
-            <summary>{item.name}</summary>
-            <pre className="payload">{JSON.stringify(item.arguments, null, 2)}</pre>
-          </details>
-        ))}
-      </div>
-    </article>
   )
 }

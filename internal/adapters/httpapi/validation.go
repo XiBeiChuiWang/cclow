@@ -59,6 +59,19 @@ func (a *API) validateCLIServiceAccount(ctx context.Context, tenant string, cli 
 	return nil
 }
 
+func validateModelConfig(v domain.ModelConfig) error {
+	if v.Model == "" || (v.Provider != "demo" && !validEndpoint(v.Endpoint)) {
+		return invalid("model ID and valid endpoint are required")
+	}
+	if v.Protocol != "" && v.Protocol != "responses" && v.Protocol != "demo" {
+		return invalid("unsupported model protocol")
+	}
+	if v.ContextWindow < 0 {
+		return invalid("invalid model context window")
+	}
+	return nil
+}
+
 func (a *API) validateResource(ctx context.Context, r *domain.Resource) error {
 	switch r.Kind {
 	case "tenant":
@@ -76,15 +89,10 @@ func (a *API) validateResource(ctx context.Context, r *domain.Resource) error {
 		return a.validateAgent(ctx, r.Tenant, v)
 	case "model":
 		var v domain.ModelConfig
-		if json.Unmarshal(r.Data, &v) != nil || v.Model == "" || (v.Provider != "demo" && !validEndpoint(v.Endpoint)) {
+		if json.Unmarshal(r.Data, &v) != nil {
 			return invalid("model ID and valid endpoint are required")
 		}
-		if v.Protocol != "" && v.Protocol != "responses" && v.Protocol != "demo" {
-			return invalid("unsupported model protocol")
-		}
-		if v.ContextWindow < 0 {
-			return invalid("invalid model context window")
-		}
+		return validateModelConfig(v)
 	case "secret":
 		var b struct {
 			Value string `json:"value"`
@@ -424,7 +432,7 @@ func (a *API) checkResource(ctx context.Context, c *app.RequestContext) error {
 				return invalid(e.Error())
 			}
 		}
-		res, e := a.Model.Generate(ctx, domain.ModelRequest{Config: v, Credential: key, MaxOutput: 128, Messages: []domain.Message{{Role: "user", Text: "Reply with OK."}}}, func(string) {})
+		res, e := a.generateConnectivitySample(ctx, v, key)
 		if e != nil {
 			return invalid(e.Error())
 		}

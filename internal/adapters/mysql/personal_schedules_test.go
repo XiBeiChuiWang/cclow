@@ -36,28 +36,28 @@ func (d scheduleGrantDriver) AuthorizeToken(context.Context, domain.Principal, f
 	return raw, "", err
 }
 
-func (d scheduleGrantDriver) ResolveToken(ctx context.Context, p domain.Principal, raw []byte) (map[string]string, []byte, error) {
+func (d scheduleGrantDriver) ResolveToken(ctx context.Context, p domain.Principal, raw []byte) (application.CLICredentials, []byte, error) {
 	if d.expectedUser != p.ProjectUserID || p.App != "feishu:bot" || p.User != "ou_alice" || p.UserIssuer != "cli_original" {
-		return nil, nil, fmt.Errorf("wrong delegated identity: %+v", p)
+		return application.CLICredentials{}, nil, fmt.Errorf("wrong delegated identity: %+v", p)
 	}
 	var grant scheduleGrant
 	if err := json.Unmarshal(raw, &grant); err != nil {
-		return nil, nil, err
+		return application.CLICredentials{}, nil, err
 	}
 	if d.duringRead != nil {
 		if err := d.duringRead(ctx); err != nil {
-			return nil, nil, err
+			return application.CLICredentials{}, nil, err
 		}
 	}
 	if time.Now().Before(grant.Expires) {
-		return map[string]string{"TEST_ACCESS": grant.Access}, nil, nil
+		return application.CLICredentials{Env: map[string]string{"TEST_ACCESS": grant.Access}}, nil, nil
 	}
 	if !grant.Refresh || !time.Now().Before(grant.ExpiresAt) {
-		return nil, nil, application.ErrCLIAuthRequired
+		return application.CLICredentials{}, nil, application.ErrCLIAuthRequired
 	}
 	grant.Access, grant.Expires = "renewed-access", time.Now().Add(time.Hour)
 	next, err := json.Marshal(grant)
-	return map[string]string{"TEST_ACCESS": grant.Access}, next, err
+	return application.CLICredentials{Env: map[string]string{"TEST_ACCESS": grant.Access}}, next, err
 }
 
 func (d scheduleGrantDriver) AccountMetadata(_ domain.Principal, raw []byte) (domain.CLIAccountMetadata, error) {
@@ -73,6 +73,20 @@ func (d scheduleGrantDriver) AccountMetadata(_ domain.Principal, raw []byte) (do
 
 func (scheduleGrantDriver) Arguments(args []string) ([]string, error) { return args, nil }
 
+type sharedScheduleGrantDriver struct {
+	scheduleGrantDriver
+	provider string
+}
+
+func (d sharedScheduleGrantDriver) AccountProvider() string { return d.provider }
+func (sharedScheduleGrantDriver) CheckRun(_ context.Context, run domain.Run) error {
+	if run.Schedule == nil || run.Schedule.Personal == nil {
+		return domain.ErrUnauthorized
+	}
+	return nil
+}
+func (sharedScheduleGrantDriver) Arguments([]string) ([]string, error) { return nil, nil }
+
 type personalPlanFixture struct {
 	store    *Store
 	ctx      context.Context
@@ -82,6 +96,11 @@ type personalPlanFixture struct {
 }
 
 func setUpPersonalPlan(t *testing.T, grant scheduleGrant) personalPlanFixture {
+	t.Helper()
+	return setUpPersonalPlanWithProvider(t, grant, "")
+}
+
+func setUpPersonalPlanWithProvider(t *testing.T, grant scheduleGrant, provider string) personalPlanFixture {
 	t.Helper()
 	store, ctx := openTestStore(t)
 	plan := scheduleFixture(t, store, ctx)
@@ -101,9 +120,14 @@ func setUpPersonalPlan(t *testing.T, grant scheduleGrant) personalPlanFixture {
 	plan = createPrivatePlanFromChat(t, ctx, store, users, owner)
 	secrets, err := application.NewSecrets(store, strings.Repeat("1", 64))
 	check(t, err)
+	driver := scheduleGrantDriver{grant: grant, expectedUser: owner.ProjectUserID}
+	drivers := map[string]application.PersonalCLIDriver{scheduleCLI: driver}
+	if provider != "" {
+		scoped := sharedScheduleGrantDriver{scheduleGrantDriver: driver, provider: provider}
+		drivers[scheduleCLI], drivers[provider] = scoped, scoped
+	}
 	accounts := &application.PersonalCLIAccounts{Catalog: store, Secrets: secrets, Users: users,
-		Credentials: application.EncryptedCLICredentials{Repository: store, Secrets: secrets},
-		Drivers:     map[string]application.PersonalCLIDriver{scheduleCLI: scheduleGrantDriver{grant: grant, expectedUser: owner.ProjectUserID}}}
+		Credentials: application.EncryptedCLICredentials{Repository: store, Secrets: secrets}, Drivers: drivers}
 	notices := make(chan string, 1)
 	if !accounts.Begin(ctx, owner, domain.ToolDefinition{Scope: "project", ResourceID: "personal-tool", Mode: "personal"}, "consent",
 		func(_ context.Context, n application.CLIAuthNotice) error { notices <- n.Text; return nil }) {
@@ -202,6 +226,32 @@ func TestPrivateScheduleRefreshesExpiredCreatorGrantAndProjectsCurrentAccount(t 
 	check(t, err)
 	if used != "renewed-access" || r.User != "" || len(grants) != 1 || grants[0].Status != "active" {
 		t.Fatalf("expired grant not refreshed through the personal worker, status=%+v", grants)
+	}
+}
+
+func TestRevokingSharedGrantPausesItsPersonalSchedule(t *testing.T) {
+	provider := "project:shared-provider"
+	p := setUpPersonalPlanWithProvider(t, scheduleGrant{Access: "access", Expires: time.Now().Add(time.Hour)}, provider)
+	fire := p.fire(t)
+	worker := p.worker(func(_ context.Context, in domain.Invocation) domain.ToolResult {
+		if in.CLIArgs == nil || len(in.CLIArgs) != 0 {
+			t.Error("driver did not override the model's arguments with an empty list")
+		}
+		return domain.ToolResult{State: "succeeded", Text: "ok"}
+	})
+	check(t, worker.ProcessNext(p.ctx, "shared-grant-worker"))
+	requireRunStatus(t, p.ctx, p.store, domain.Principal{Tenant: p.owner.Tenant}, fire.RunID, "succeeded")
+
+	grants, err := p.accounts.ListUserAuthorizations(p.ctx, p.owner.Tenant, p.owner.ProjectUserID)
+	check(t, err)
+	if len(grants) != 1 || grants[0].Provider != provider {
+		t.Fatalf("wrong grant provider: %+v", grants)
+	}
+	check(t, p.accounts.RevokeUserAuthorization(p.ctx, p.owner.Tenant, p.owner.ProjectUserID, grants[0].ID, "admin"))
+	plans, err := p.store.ListSchedules(p.ctx, p.owner.Tenant)
+	check(t, err)
+	if len(plans) != 1 || plans[0].Enabled || plans[0].PauseReason != "authorization_revoked" {
+		t.Fatalf("revocation did not pause the dependent plan: %+v", plans)
 	}
 }
 

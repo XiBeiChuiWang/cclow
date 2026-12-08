@@ -21,19 +21,20 @@ type Files interface {
 	OpenFile(context.Context, string, string, string) (domain.File, io.ReadCloser, error)
 }
 type Worker struct {
-	Store           application.Store
-	Model           domain.Model
-	Local           domain.Executor
-	MCP             domain.Executor
-	ScheduleTools   domain.Executor
-	Users           *application.UserService
-	Secrets         domain.CredentialResolver
-	Accounts        application.CLIAccountResolver
-	CLIAuthRequired func(domain.Run, domain.ToolDefinition) string
-	Files           Files
-	Bus             *Bus
-	Workers         int
-	LeaseTime       time.Duration
+	Store                   application.Store
+	Model                   domain.Model
+	Local                   domain.Executor
+	MCP                     domain.Executor
+	ScheduleTools           domain.Executor
+	Users                   *application.UserService
+	Secrets                 domain.CredentialResolver
+	Accounts                application.CLIAccountResolver
+	CLIAuthRequired         func(domain.Run, domain.ToolDefinition) string
+	Files                   Files
+	Bus                     *Bus
+	Workers                 int
+	LeaseTime               time.Duration
+	StopFeishuOnUnknownTool bool
 }
 
 func NewID(prefix string) string {

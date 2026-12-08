@@ -21,6 +21,8 @@ go run ./cmd/cclow --demo
 
 机器人用卡片回复原消息，卡片支持 Markdown。已发布的截图等图片会显示在卡片里，其他文件作为附件回复。发送产物需要给自建应用开通上传图片和文件的权限 `im:resource`。 [飞书消息资源接口](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1)
 
+飞书聊天中的工具结果无法核实时，默认暂停任务，等待管理员在运行记录中确认。可设置 `AGENT_FEISHU_STOP_ON_UNKNOWN_TOOL=true`，让聊天任务结束并在原消息下说明情况。运行记录会保留不确定的结果，用户可核对外部操作后再决定是否重试。
+
 后台删除配置时保留已有运行记录和历史修订。删除正在被启用配置引用的资源前，先移除对应的绑定。
 
 ## 定时任务
@@ -54,6 +56,8 @@ docker compose --env-file .env.deploy -f compose.deploy.yaml up -d --build --wai
 ```
 
 默认监听服务器的 `127.0.0.1:18080`。通过 HTTPS 反代提供远程访问时设置 `AGENT_SECURE_COOKIE=true`，并保留浏览器访问的 `Host`。
+
+需要按域名选择 HTTPS 代理时，同时设置 `AGENT_HTTPS_PROXY_URL` 和 `AGENT_HTTPS_PROXY_HOSTS`。后者使用逗号分隔的完整域名。启用后，cclow 的 HTTP 客户端仅对列出的 HTTPS 域名使用代理，其余请求直连。省略这两项时，客户端沿用标准 HTTP 代理环境变量。CLI 子进程沿用自己的代理环境变量。
 
 多台服务器部署时，可以在构建机生成多架构镜像并上传到自己的镜像仓库。把示例中的镜像地址和标签换成实际地址。
 
@@ -121,11 +125,15 @@ CLI 程序位于 `AGENT_CLI_ROOT/<软件>/<版本>/bin/<程序>`，本机默认�
 
 个人账号按项目、入口、用户和 CLI 归属。cclow 通过供应商的 OAuth 接口获取和刷新凭证，加密保存到 MySQL。执行官方 CLI 时通过环境变量传入短期访问令牌。切换部署节点时，需要同一个 MySQL 和凭证加密主密钥。曾使用本机 Profile 的个人账号需要重新授权。
 
+受管 CLI 驱动也可以返回一次性的标准输入凭证，供支持从 stdin 读取凭证的 CLI 使用。多个 CLI 驱动实现 `ScopedPersonalCLIDriver` 且注册同一个授权提供方时，可以在同一项目、入口和外部用户身份下共用一份授权。驱动在每次调用前检查可信运行来源。
+
 ## 接入与验证
 
 在公共 Skill 或项目 Skill 的编辑页，可以上传 `SKILL.md` 或 ZIP，也可以从 GitHub 导入。输入公开仓库的 `owner/repo`，或粘贴 GitHub 的仓库、Skill 目录或 `SKILL.md` 文件链接。仅填写仓库时使用默认分支。引用可填分支、标签或提交 SHA，带斜杠的分支请在引用栏填写完整分支名，必要时用 `refs/heads/` 或 `refs/tags/` 指定类型。仓库包含多个 Skill 时填写目标目录。
 
 选择「从 GitHub 导入并预览」后会显示固定提交及正文，保存才发布新修订。平台 CLI 配套 Skill 也可从 GitHub 导入，保留「CLI 配套 Skill」勾选后保存并关联 CLI。参考文件随正文保存为本地快照，分支或标签移动后仍可读到旧版本。下载归档上限为 32 MiB 和 4,096 个条目，所选 Skill 上限为 256 个条目和解压后 16 MiB。
+
+Skill 文件较长时，读取工具会返回下一页的字节偏移量。使用相同文件路径和返回的 `offset` 即可继续读取。部署目录预装的 CLI Skill 每包最多 4,096 个文件、32 MiB，主文件最多 256 KiB。
 
 - [三条代码导读](docs/walkthrough.md)
 - [设计稿](docs/design.md)

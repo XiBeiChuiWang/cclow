@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   ArrowLeft,
@@ -23,8 +23,9 @@ import {
   resources,
   retryDelivery,
   saveResource,
+  testModelConnectivity,
 } from './api'
-import type { FeishuStatus, GitHubSkillSource, Kind, Ref, Resource, ResourceCredentials } from './api'
+import type { FeishuStatus, GitHubSkillSource, Kind, ModelProbe, Ref, Resource, ResourceCredentials } from './api'
 import { agentPolicy } from './console'
 import type { JSONRecord } from './console'
 import { modelPreset, newResource, providers } from './config'
@@ -264,6 +265,7 @@ export function ResourceArea({
                               <Pencil size={14} />
                               编辑
                             </button>
+                            {kind === 'model' && <ModelConnectivity resource={item} />}
                             {kind === 'agent' && item.enabled && (
                               <LinkButton onClick={() => onTry(item.id)}>试跑</LinkButton>
                             )}
@@ -419,6 +421,67 @@ function BotCard({
         </button>
       </div>
     </article>
+  )
+}
+
+function ModelConnectivity({
+  resource,
+  draftKey,
+  disabled = false,
+}: {
+  resource: Resource
+  draftKey?: string
+  disabled?: boolean
+}) {
+  const [testing, setTesting] = useState(false)
+  const [result, setResult] = useState<ModelProbe>()
+  const [error, setError] = useState('')
+  const generation = useRef(0)
+  useEffect(() => {
+    setTesting(false)
+    setResult(undefined)
+    setError('')
+    return () => { generation.current++ }
+  }, [resource.data, draftKey])
+
+  async function test() {
+    const request = ++generation.current
+    setTesting(true)
+    setResult(undefined)
+    setError('')
+    try {
+      const next = await testModelConnectivity(resource, draftKey)
+      if (generation.current === request) setResult(next)
+    } catch (err) {
+      if (generation.current === request) setError(errorText(err))
+    } finally {
+      if (generation.current === request) setTesting(false)
+    }
+  }
+
+  const detail = result && [
+    result.ok ? '连通性测试通过' : (result.message || '连通性测试失败'),
+    result.http_status ? `HTTP ${result.http_status}` : '',
+    result.elapsed_ms > 0 ? `${result.elapsed_ms} ms` : '',
+  ].filter(Boolean).join(' · ')
+
+  return (
+    <div className="model-connectivity">
+      <button
+        type="button"
+        className="text-button"
+        disabled={disabled || testing || !textValue(resource.data.model).trim()}
+        onClick={() => void test()}
+      >
+        <FlaskConical size={15} />
+        {testing ? '正在测试…' : '测试连通性'}
+      </button>
+      {(detail || error) && (
+        <small role="status" className={result?.ok ? 'success-text' : 'danger-text'}>
+          {detail || error}
+        </small>
+      )}
+    </div>
   )
 }
 
@@ -766,6 +829,9 @@ function ResourceForm({
             />
           </Field>
           {form.data.provider !== 'demo' && credentialInput('API Key')}
+          <div className="wide">
+            <ModelConnectivity resource={form} draftKey={inlineSecret} disabled={busy} />
+          </div>
           <Toggle
             label="接受图片输入"
             checked={!!form.data.supports_image}
@@ -1001,7 +1067,7 @@ function ResourceForm({
         <button type="button" className="secondary" onClick={onClose}>
           返回
         </button>
-        {form.version > 0 && ['model', 'cli', 'mcp', 'skill'].includes(form.kind) && (
+        {form.version > 0 && ['cli', 'mcp', 'skill'].includes(form.kind) && (
           <button type="button" className="secondary" disabled={busy} onClick={validate}>
             <FlaskConical size={16} />
             检查已保存配置

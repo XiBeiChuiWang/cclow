@@ -3,7 +3,10 @@ import type { FormEvent } from 'react'
 import { Activity, ClipboardCopy, Download, KeyRound, Plus, RefreshCw } from 'lucide-react'
 import { api, dateTime, downloadPath, errorText, listItems, params, runPath } from './api'
 import type { APIKey, Call, Run } from './api'
-import { terminalStatuses } from './console'
+import { latestRun } from './console'
+import { RunConversationDetail, RunConversationList } from './RunConversations'
+import type { ConversationListFilter } from './RunConversations'
+import { RunStopButton } from './RunStopButton'
 import {
   Drawer,
   Empty,
@@ -13,7 +16,6 @@ import {
   PageHeading,
   Panel,
   Status,
-  statuses,
   useResourceData,
 } from './ui'
 
@@ -23,100 +25,58 @@ export const listRuns = (tenant: string) =>
 export function Runs({
   tenant,
   selected,
+  conversation,
   onSelect,
+  onConversation,
 }: {
   tenant: string
   selected: string
+  conversation: string
   onSelect: (value: string) => void
+  onConversation: (value: string) => void
 }) {
-  const list = useResourceData(() => listRuns(tenant), [tenant])
-  const [filter, setFilter] = useState('')
-  const shown = list.data?.filter((item) => !filter || item.status === filter)
+  const [filter, setFilter] = useState<ConversationListFilter>({ status: '', page: 0 })
+  const [revision, setRevision] = useState(0)
   return (
     <>
-      <PageHeading
-        title="运行记录"
-        description="查看任务进度、调用详情和需要人工确认的工具结果。"
-        actions={
-          <button className="secondary" onClick={list.reload}>
-            <RefreshCw size={16} />
-            刷新
-          </button>
-        }
-      />
-      <div className="filters">
-        <label>
-          任务状态
-          <select value={filter} onChange={(event) => setFilter(event.target.value)}>
-            <option value="">全部</option>
-            {['needs_attention', 'queued', 'running', 'succeeded', 'failed', 'canceled'].map((status) => (
-              <option key={status} value={status}>
-                {statuses[status]}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      {list.error && <Notice message={list.error} />}
-      {!list.data && !list.error && <Loading />}
-      {shown && (
-        <section className="surface">
-          {shown.length ? (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>任务</th>
-                    <th>Agent</th>
-                    <th>状态</th>
-                    <th>创建时间</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((item) => (
-                    <tr key={item.run_id}>
-                      <td>
-                        <strong className="truncate">
-                          {item.input?.text || (item.kind === 'compaction' ? '压缩上下文' : item.run_id)}
-                        </strong>
-                        <small className="table-detail">
-                          <code>{item.run_id}</code>
-                        </small>
-                      </td>
-                      <td>{item.agent_id}</td>
-                      <td>
-                        <Status value={item.status} />
-                      </td>
-                      <td>{dateTime(item.created_at)}</td>
-                      <td>
-                        <button className="text-button" onClick={() => onSelect(item.run_id)}>
-                          查看详情
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <Empty
-              title="暂无任务"
-              description={filter ? '当前状态下没有任务。' : '工作台和应用提交的任务会出现在这里。'}
-            />
-          )}
-        </section>
+      {conversation ? (
+        <RunConversationDetail
+          key={conversation}
+          tenant={tenant}
+          id={conversation}
+          revision={revision}
+          onBack={() => onConversation('')}
+          onRun={onSelect}
+        />
+      ) : (
+        <RunConversationList tenant={tenant} revision={revision} filter={filter} onFilter={setFilter} onSelect={onConversation} />
       )}
       {selected && (
         <Drawer title="任务详情" onClose={() => onSelect('')}>
-          <RunDetail key={selected} tenant={tenant} id={selected} onChanged={list.reload} />
+          <RunDetail
+            key={selected}
+            tenant={tenant}
+            id={selected}
+            onChanged={() => setRevision((value) => value + 1)}
+            onConversation={conversation ? undefined : onConversation}
+          />
         </Drawer>
       )}
     </>
   )
 }
 
-function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onChanged: () => void }) {
+function RunDetail({
+  tenant,
+  id,
+  onChanged,
+  onConversation,
+}: {
+  tenant: string
+  id: string
+  onChanged: () => void
+  onConversation?: (id: string) => void
+}) {
   const detail = useResourceData(() => api<Run>(runPath(id) + params({ tenant_id: tenant })), [tenant, id])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -128,18 +88,12 @@ function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onCh
   if (!run) return detail.error ? <Notice message={detail.error} /> : <Loading />
   const unknown = (run.tools ?? []).filter((call) => ['unknown', 'needs_attention'].includes(call.state))
   const selectedCall = callID || unknown[0]?.id || ''
-  async function submit(action: 'cancel' | 'resolve', event?: FormEvent) {
-    event?.preventDefault()
-    if (action === 'cancel' && run?.status === 'needs_attention' &&
-      !window.confirm('取消任务并放行后续任务？已发出的工具调用结果仍待核对。')) return
+  async function resolve(event: FormEvent) {
+    event.preventDefault()
     setBusy(true)
     setError('')
     try {
-      const body =
-        action === 'cancel'
-          ? { tenant_id: tenant }
-          : { tenant_id: tenant, call_id: selectedCall, outcome, reason, result }
-      await api(runPath(id) + '/' + action, 'POST', body)
+      await api(runPath(id) + '/resolve', 'POST', { tenant_id: tenant, call_id: selectedCall, outcome, reason, result })
       setCallID('')
       setResult('')
       setReason('')
@@ -176,6 +130,9 @@ function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onCh
           <dt>会话</dt>
           <dd>
             <code>{run.conversation_id}</code>
+            {onConversation && (
+              <button className="text-button" onClick={() => onConversation(run.conversation_id)}>查看会话</button>
+            )}
           </dd>
         </div>
         <div>
@@ -196,18 +153,19 @@ function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onCh
         </div>
       </dl>
       {run.error && <Notice message={run.error} />}
-      {!terminalStatuses.includes(run.status) && (
-        <button
-          className="secondary fit"
-          disabled={busy || (run.cancel_requested && run.status !== 'needs_attention')}
-          onClick={() => void submit('cancel')}
-        >
-          {run.cancel_requested && run.status !== 'needs_attention' ? '已请求取消' : '取消任务'}
-        </button>
-      )}
+      <RunStopButton
+        run={run}
+        tenant={tenant}
+        onChanged={(next) => {
+          detail.setData((current) => latestRun(current, next))
+          onChanged()
+        }}
+        onError={setError}
+        className="secondary fit"
+      />
       {run.status === 'needs_attention' && (
         <Panel title="人工确认工具结果" detail="核对外部执行事实后提交结论，会话队列将继续。">
-          <form className="form-stack" onSubmit={(event) => void submit('resolve', event)}>
+          <form className="form-stack" onSubmit={(event) => void resolve(event)}>
             <div className="fields">
               <Field label="待确认调用">
                 <select required value={selectedCall} onChange={(event) => setCallID(event.target.value)}>

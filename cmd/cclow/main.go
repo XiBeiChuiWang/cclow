@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -116,6 +117,12 @@ func run() error {
 		if e := paths.checkConsole(); e != nil {
 			return e
 		}
+		transport, e := egressTransport(http.DefaultTransport.(*http.Transport),
+			os.Getenv("AGENT_HTTPS_PROXY_URL"), os.Getenv("AGENT_HTTPS_PROXY_HOSTS"))
+		if e != nil {
+			return e
+		}
+		http.DefaultTransport = transport
 	}
 	initCtx, stop := context.WithTimeout(ctx, 35*time.Second)
 	store, e := mysql.Open(initCtx, dsn)
@@ -152,6 +159,10 @@ func run() error {
 	if e != nil || concurrency < 1 || concurrency > 64 {
 		return fmt.Errorf("AGENT_WORKERS must be between 1 and 64")
 	}
+	stopFeishuOnUnknown, e := strconv.ParseBool(env("AGENT_FEISHU_STOP_ON_UNKNOWN_TOOL", "false"))
+	if e != nil {
+		return fmt.Errorf("AGENT_FEISHU_STOP_ON_UNKNOWN_TOOL must be a boolean")
+	}
 	fs := feishu.New(store, secrets, localexec)
 	schedules := &application.ScheduleService{Repository: store}
 	users := &application.UserService{Repository: store}
@@ -170,7 +181,7 @@ func run() error {
 		CLIAuthRequired: func(run domain.Run, tool domain.ToolDefinition) string {
 			return fs.CLIAuthRequired(ctx, accounts, run, tool)
 		},
-		Files: localexec, Bus: bus, Workers: concurrency,
+		Files: localexec, Bus: bus, Workers: concurrency, StopFeishuOnUnknownTool: stopFeishuOnUnknown,
 	}
 	workers := worker.Start(ctx)
 	schedulerDone := make(chan struct{})

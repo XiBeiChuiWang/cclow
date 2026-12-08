@@ -147,6 +147,8 @@ func (s *Store) failInbox(ctx context.Context, in application.Inbox, detail stri
 	return err
 }
 
+const newConversationConfirmation = "已开始新会话。"
+
 func (s *Store) ChannelConversation(ctx context.Context, in application.Inbox, agent string, forceNew bool) (domain.Conversation, error) {
 	if agent == "" {
 		return domain.Conversation{}, domain.ErrInvalid
@@ -219,7 +221,7 @@ func (s *Store) ChannelConversation(ctx context.Context, in application.Inbox, a
 		}
 		if forceNew {
 			err = putDelivery(ctx, tx, application.Delivery{Tenant: in.Tenant, BindingID: in.BindingID, MessageID: in.MessageID,
-				Kind: "command", Text: "已开始新会话。", State: "queued"}, now)
+				Kind: "final", Text: newConversationConfirmation, State: "queued", ConversationID: c.ID}, now)
 			if err != nil {
 				return domain.Conversation{}, err
 			}
@@ -279,10 +281,21 @@ func queueRunDelivery(ctx context.Context, tx *sql.Tx, run domain.Run, now time.
 		}
 	case "failed":
 		d.Text = "任务执行失败。"
-		if authNotice {
+		switch {
+		case authNotice:
 			d.Text = run.Error
-		} else if target != nil && run.ErrorCode == "TOOL_RESULT_UNKNOWN" {
+		case run.ErrorCode == "RUN_DEADLINE_EXCEEDED":
+			d.Text = "任务执行超时，已停止。"
+			for _, tool := range run.Tools {
+				if tool.State == "unknown" {
+					d.Text += "工具结果无法确认，请先核对再重试。"
+					break
+				}
+			}
+		case run.ErrorCode == "TOOL_RESULT_UNKNOWN" && target != nil:
 			d.Text = "定时任务执行失败。工具结果无法确认，请在后台查看运行记录。"
+		case run.ErrorCode == "TOOL_RESULT_UNKNOWN":
+			d.Text = "工具调用结果无法确认，任务已停止。请先核对结果再重试。"
 		}
 	case "canceled":
 		d.Text = "任务已取消。"

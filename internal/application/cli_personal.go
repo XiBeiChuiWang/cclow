@@ -1,6 +1,7 @@
 package application
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -18,8 +19,64 @@ import (
 // trusted task identity after the application has selected the account.
 type PersonalCLIDriver interface {
 	AuthorizeToken(context.Context, domain.Principal, func(CLIAuthNotice) error) ([]byte, string, error)
-	ResolveToken(context.Context, domain.Principal, []byte) (env map[string]string, updated []byte, err error)
+	ResolveToken(context.Context, domain.Principal, []byte) (credentials CLICredentials, updated []byte, err error)
 	Arguments([]string) ([]string, error)
+}
+
+// ScopedPersonalCLIDriver validates the trusted run before its CLI can use a
+// personal grant. Related CLI drivers may use the same registered provider key.
+type ScopedPersonalCLIDriver interface {
+	PersonalCLIDriver
+	AccountProvider() string
+	CheckRun(context.Context, domain.Run) error
+}
+
+func (a *PersonalCLIAccounts) CheckCLIInvocation(ctx context.Context, run domain.Run, call domain.ToolCall) error {
+	tool := call.Definition
+	key := tool.Scope + ":" + tool.ResourceID
+	driver, ok := a.Drivers[key].(ScopedPersonalCLIDriver)
+	if !ok {
+		return nil
+	}
+	if !personalCLI(tool) {
+		return errors.New("该受管 CLI 必须绑定个人账号")
+	}
+	if _, err := a.accountProvider(key, driver); err != nil {
+		return err
+	}
+	if err := driver.CheckRun(ctx, run); err != nil {
+		return err
+	}
+	var input struct {
+		Args []string `json:"args"`
+	}
+	if err := json.Unmarshal(call.Arguments, &input); err != nil {
+		return err
+	}
+	_, err := driver.Arguments(input.Args)
+	return err
+}
+
+func (a *PersonalCLIAccounts) accountProvider(toolID string, driver PersonalCLIDriver) (string, error) {
+	scoped, ok := driver.(ScopedPersonalCLIDriver)
+	if !ok {
+		return toolID, nil
+	}
+	provider := scoped.AccountProvider()
+	if provider == "" {
+		return toolID, nil
+	}
+	canonical, ok := a.Drivers[provider].(ScopedPersonalCLIDriver)
+	if !ok || canonical.AccountProvider() != provider {
+		return "", errors.New("共享的 CLI 授权提供方未注册")
+	}
+	return provider, nil
+}
+
+// PersonalAccountProvider identifies the grant a personal schedule depends on.
+func (a *PersonalCLIAccounts) PersonalAccountProvider(tool domain.ToolDefinition) (string, error) {
+	key := tool.Scope + ":" + tool.ResourceID
+	return a.accountProvider(key, a.Drivers[key])
 }
 
 type cliFailureClassifier interface {
@@ -55,6 +112,9 @@ func (a *PersonalCLIAccounts) ResolveCLIAccount(ctx context.Context, p domain.Pr
 	provider := tool.Scope + ":" + tool.ResourceID
 	driver := a.Drivers[provider]
 	base.serviceDriver, _ = driver.(cliServiceDriver)
+	if _, scoped := driver.(ScopedPersonalCLIDriver); scoped && !personalCLI(tool) {
+		return CLICredentials{}, errors.New("该受管 CLI 必须绑定个人账号")
+	}
 	if !personalCLI(tool) || driver == nil {
 		credential, err := base.ResolveCLIAccount(ctx, p, tool)
 		if classifier, ok := driver.(cliFailureClassifier); ok {
@@ -63,6 +123,10 @@ func (a *PersonalCLIAccounts) ResolveCLIAccount(ctx context.Context, p domain.Pr
 		return credential, err
 	}
 	if err := a.Users.RequireEnabled(ctx, p.Tenant, p.ProjectUserID); err != nil {
+		return CLICredentials{}, err
+	}
+	provider, err := a.accountProvider(provider, driver)
+	if err != nil {
 		return CLICredentials{}, err
 	}
 	resource, account, err := base.personalResource(ctx, p, provider)
@@ -84,8 +148,19 @@ func (a *PersonalCLIAccounts) ResolveCLIAccount(ctx context.Context, p domain.Pr
 	}
 	probe, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	env, updated, resolveErr := driver.ResolveToken(probe, p, data)
-	if saveErr := finish(updated); saveErr != nil {
+	credential, updated, resolveErr := driver.ResolveToken(probe, p, data)
+	if credential.Input != nil {
+		input := *credential.Input
+		defer clear(input.Secret)
+		// The original bytes can alias a checked-out grant, which finish clears.
+		input.Secret = bytes.Clone(input.Secret)
+		credential.Input = &input
+	}
+	saveErr := finish(updated)
+	if (saveErr != nil || resolveErr != nil) && credential.Input != nil {
+		clear(credential.Input.Secret)
+	}
+	if saveErr != nil {
 		if errors.Is(saveErr, domain.ErrConflict) || errors.Is(saveErr, domain.ErrNotFound) {
 			return CLICredentials{}, ErrCLIAuthRequired
 		}
@@ -95,7 +170,7 @@ func (a *PersonalCLIAccounts) ResolveCLIAccount(ctx context.Context, p domain.Pr
 	if resolveErr != nil {
 		return CLICredentials{}, resolveErr
 	}
-	credential := CLICredentials{Env: env, Arguments: driver.Arguments}
+	credential.Arguments = driver.Arguments
 	if classifier, ok := driver.(cliFailureClassifier); ok {
 		credential.FailedWithoutEffect = classifier.FailedWithoutEffect
 	}
@@ -116,7 +191,15 @@ func (a *PersonalCLIAccounts) Begin(ctx context.Context, p domain.Principal, too
 	if err := a.Users.RequireEnabled(ctx, p.Tenant, p.ProjectUserID); err != nil {
 		return false
 	}
-	sum := sha256.Sum256([]byte(p.Tenant + "\x00" + p.ProjectUserID + "\x00" + provider))
+	provider, err := a.accountProvider(provider, driver)
+	if err != nil {
+		return false
+	}
+	key := p.Tenant + "\x00" + p.ProjectUserID + "\x00" + provider
+	if _, scoped := driver.(ScopedPersonalCLIDriver); scoped {
+		key += "\x00" + p.UserIssuer + "\x00" + p.App + "\x00" + p.User
+	}
+	sum := sha256.Sum256([]byte(key))
 	id := "cli-" + hex.EncodeToString(sum[:16])
 	a.mu.Lock()
 	if a.pending == nil {

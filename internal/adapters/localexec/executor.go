@@ -48,6 +48,7 @@ type arguments struct {
 	Command string   `json:"command"`
 	Args    []string `json:"args"`
 	Path    string   `json:"path"`
+	Offset  int64    `json:"offset"`
 	Content *string  `json:"content"`
 	Name    string   `json:"name"`
 	MIME    string   `json:"mime"`
@@ -62,7 +63,7 @@ func (e *Executor) execute(ctx context.Context, in domain.Invocation) domain.Too
 	}
 	kind := in.Call.Definition.Kind
 	if kind == "skill" {
-		return e.readSkill(in.Resource, args.Path)
+		return e.readSkill(in.Resource, args.Path, args.Offset)
 	}
 	workspace := filepath.Join(e.root, "workspaces", in.Run.Tenant, in.Run.ConversationID)
 	if err := os.MkdirAll(workspace, 0700); err != nil {
@@ -160,6 +161,17 @@ func (e *Executor) cliEntry(cfg domain.CLIConfig) (string, error) {
 
 func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, executable string, args []string, settings map[string]string) domain.ToolResult {
 	environment := filepath.Join(e.root, "execution-env", in.Run.Tenant, in.Run.ConversationID)
+	if in.CLIInput != nil {
+		if in.Call.Definition.Kind != "cli" || !credentialCoversRun(ctx, *in.CLIInput) {
+			return failed("此调用的短期凭证无法覆盖执行时间")
+		}
+		dir, err := os.MkdirTemp(e.root, "managed-cli-")
+		if err != nil {
+			return failed("could not prepare managed CLI environment")
+		}
+		defer os.RemoveAll(dir)
+		environment = dir
+	}
 	homeDir := filepath.Join(environment, "home")
 	cache := filepath.Join(environment, "cache")
 	temp := filepath.Join(environment, "tmp")
@@ -170,6 +182,9 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 		}
 	}
 	command := exec.CommandContext(ctx, executable, args...)
+	if in.CLIInput != nil {
+		command.Stdin = bytes.NewReader(in.CLIInput.Secret)
+	}
 	command.Dir = workspace
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error {
@@ -216,13 +231,21 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 		}
 	}
 	maps.Copy(env, settings)
+	if in.CLIInput != nil {
+		env["XDG_DATA_HOME"] = homeDir
+		env["XDG_STATE_HOME"] = homeDir
+	}
 	for name, value := range env {
 		command.Env = append(command.Env, name+"="+value)
 	}
-	output := &limitedOutput{remaining: maxToolText + (32 << 10)}
+	captureLimit := maxToolText + (32 << 10)
+	if in.CLIInput != nil {
+		captureLimit = maxToolText + len(in.CLIInput.Secret)
+	}
+	output := &limitedOutput{remaining: captureLimit}
 	stderr := output
 	if in.CLIFailedWithoutEffect != nil {
-		stderr = &limitedOutput{remaining: maxToolText + (32 << 10)}
+		stderr = &limitedOutput{remaining: captureLimit}
 	}
 	command.Stdout = output
 	command.Stderr = stderr
@@ -233,12 +256,11 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 		return failed("could not start local command")
 	}
 	err := command.Wait()
-	if in.Call.Definition.Kind == "shell" {
-		// A launcher can exit while a background child in its process group
-		// is still active. Stop that group before the workspace is reused.
+	if in.Call.Definition.Kind == "shell" || in.CLIInput != nil {
+		// Stop any remaining child before the workspace or credentials are released.
 		cleanupErr := command.Cancel()
 		if cleanupErr == nil && ctx.Err() == nil {
-			return unknown("Shell exited with active background processes; the process group was stopped")
+			return unknown("Local command exited with active background processes; the process group was stopped")
 		}
 		if cleanupErr != nil && !errors.Is(cleanupErr, os.ErrProcessDone) {
 			return unknown("could not confirm that the Shell process group stopped")
@@ -248,8 +270,16 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 		return unknown("local command result could not be determined after an interruption")
 	}
 	result := output.String()
+	stderrText := stderr.String()
+	if in.CLIInput != nil {
+		secret := string(in.CLIInput.Secret)
+		result = redactCLIOutput(output, secret)
+		if stderr != output {
+			stderrText = redactCLIOutput(stderr, secret)
+		}
+	}
 	if stderr != output && stderr.Len() != 0 {
-		result = strings.Trim(result+"\n"+stderr.String(), "\n")
+		result = strings.Trim(result+"\n"+stderrText, "\n")
 	}
 	text := redact(result, in.Credential, in.Env)
 	if output.truncated || stderr.truncated || len(text) > maxToolText {
@@ -268,6 +298,40 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 		return unknown(text + "\n程序已启动，退出码无法证明外部操作是否已生效。")
 	}
 	return unknown("local command exited without a verifiable result")
+}
+
+// Retain lookahead when the capture fills so a credential starting in the returned
+// prefix can be matched even if it ends past that prefix.
+func redactCLIOutput(output *limitedOutput, secret string) string {
+	text := output.String()
+	if !output.truncated {
+		return strings.ReplaceAll(text, secret, "[redacted]")
+	}
+	limit := len(text) - len(secret) + 1
+	var result strings.Builder
+	for limit > 0 {
+		at := strings.Index(text, secret)
+		if at < 0 || at >= limit {
+			result.WriteString(text[:limit])
+			break
+		}
+		result.WriteString(text[:at])
+		result.WriteString("[redacted]")
+		end := at + len(secret)
+		text, limit = text[end:], limit-end
+	}
+	return result.String()
+}
+
+func credentialCoversRun(ctx context.Context, input domain.CLIInput) bool {
+	if len(input.Secret) == 0 || len(input.Secret) > 64<<10 {
+		return false
+	}
+	until, ok := ctx.Deadline()
+	if !ok {
+		until = time.Now()
+	}
+	return input.ExpiresAt.After(until.Add(5 * time.Second))
 }
 
 type limitedOutput struct {

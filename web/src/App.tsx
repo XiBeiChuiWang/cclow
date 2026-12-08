@@ -61,9 +61,11 @@ function locationData() {
   const page = navigation.find((item) => item.id === pathname)?.id ?? 'overview'
   return { page, query: new URLSearchParams(query) }
 }
-function go(page: Page, entity?: string) {
-  const search = entity ? '?' + new URLSearchParams({ id: entity }).toString() : ''
-  window.location.hash = '#/' + page + search
+function go(page: Page, entity?: string, conversation?: string) {
+  const search = new URLSearchParams()
+  if (entity) search.set('id', entity)
+  if (conversation) search.set('conversation', conversation)
+  window.location.hash = '#/' + page + (search.size ? '?' + search.toString() : '')
 }
 
 export function App() {
@@ -238,8 +240,8 @@ function Console({ logout, error }: { logout: () => void; error: string }) {
     go('overview')
     setMobile(false)
   }
-  function navigate(next: Page, item?: string) {
-    go(next, item)
+  function navigate(next: Page, item?: string, conversation?: string) {
+    go(next, item, conversation)
     setMobile(false)
   }
   let body: ReactNode
@@ -290,8 +292,16 @@ function Console({ logout, error }: { logout: () => void; error: string }) {
       />
     )
   } else if (page === 'runs') {
+    const conversation = route.query.get('conversation') || ''
     body = (
-      <Runs key={selected} tenant={selected} selected={entity} onSelect={(id) => navigate('runs', id)} />
+      <Runs
+        key={selected}
+        tenant={selected}
+        selected={entity}
+        conversation={conversation}
+        onSelect={(id) => navigate('runs', id, conversation)}
+        onConversation={(id) => navigate('runs', undefined, id)}
+      />
     )
   } else if (page === 'schedules') {
     body = (

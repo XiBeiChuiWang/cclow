@@ -167,7 +167,7 @@ func (w *Worker) definitions(ctx context.Context, r domain.Run, a domain.Agent) 
 				}
 			}
 		}
-		t := withResource(domain.ToolDefinition{Name: toolName("skill", res.ID), Description: "Read the Skill " + res.Name + ": " + c.Description, Schema: schema(`{"type":"object","properties":{"path":{"type":"string"}}}`)}, "skill", res)
+		t := withResource(domain.ToolDefinition{Name: toolName("skill", res.ID), Description: "Read the Skill " + res.Name + ": " + c.Description, Schema: schema(`{"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer","minimum":0,"description":"Byte offset reported by the previous page of this file"}}}`)}, "skill", res)
 		if e = appendOne(t); e != nil {
 			return nil, e
 		}
@@ -284,6 +284,7 @@ func (w *Worker) invocation(ctx context.Context, r domain.Run, c domain.ToolCall
 			return in, err
 		}
 		in.Env = credential.Env
+		in.CLIInput = credential.Input
 		in.CLIFailedWithoutEffect = credential.FailedWithoutEffect
 		if credential.ReadOnlyCommand != nil || credential.Arguments != nil {
 			var input struct {
@@ -302,6 +303,9 @@ func (w *Worker) invocation(ctx context.Context, r domain.Run, c domain.ToolCall
 				in.CLIArgs, err = credential.Arguments(input.Args)
 				if err != nil {
 					return in, err
+				}
+				if in.CLIArgs == nil {
+					in.CLIArgs = []string{}
 				}
 			}
 		}

@@ -620,6 +620,32 @@ td > .text-button {
   display: block;
   margin-top: 3px;
 }
+.record-title {
+  max-width: 100%;
+  text-align: left;
+}
+.record-meta,
+.record-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.record-meta {
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.record-pages {
+  justify-content: flex-end;
+  padding: 12px 16px;
+  border-top: 1px solid #edf0f6;
+}
+.record-transcript {
+  padding: 12px clamp(12px, 3vw, 28px);
+}
+.record-transcript .message-content header {
+  flex-wrap: wrap;
+}
 .status {
   border-radius: 15px;
   display: inline-flex;
@@ -1180,6 +1206,21 @@ textarea {
   min-width: 22px;
   min-height: 22px;
 }
+.model-connectivity {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+}
+.model-connectivity small {
+  max-width: 250px;
+  white-space: normal;
+}
+.model-connectivity .success-text {
+  color: #21744a;
+}
+.model-connectivity .danger-text {
+  color: #ac303e;
+}
 .workbench-run {
   display: flex;
   align-items: center;
@@ -1205,6 +1246,13 @@ textarea {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+.stop-button {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.stop-button + .send-button {
+  margin-left: 0;
 }
 .send-button {
   width: 35px;

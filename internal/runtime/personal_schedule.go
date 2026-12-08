@@ -57,7 +57,17 @@ func (w *Worker) trackPersonalScheduleCLI(ctx context.Context, run domain.Run, d
 	if !ok {
 		return domain.ErrUnauthorized
 	}
-	return store.TrackPersonalScheduleCLI(ctx, run.Tenant, run.Schedule.ScheduleID, run.Schedule.Personal.UserID, d.Scope+":"+d.ResourceID)
+	provider := d.Scope + ":" + d.ResourceID
+	if accounts, ok := w.Accounts.(interface {
+		PersonalAccountProvider(domain.ToolDefinition) (string, error)
+	}); ok {
+		var err error
+		provider, err = accounts.PersonalAccountProvider(d)
+		if err != nil {
+			return err
+		}
+	}
+	return store.TrackPersonalScheduleCLI(ctx, run.Tenant, run.Schedule.ScheduleID, run.Schedule.Personal.UserID, provider)
 }
 
 func (w *Worker) pauseForPersonalAuthorization(ctx context.Context, lease domain.Lease, run *domain.Run, tool domain.ToolDefinition) error {

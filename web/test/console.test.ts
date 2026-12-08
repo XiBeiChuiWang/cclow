@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentPolicy, extractEvent, decodeEventFrames, scheduleCron, scheduleTiming, updatePreview } from '../src/console.ts'
+import { agentPolicy, extractEvent, decodeEventFrames, latestRun, scheduleCron, scheduleTiming, updatePreview } from '../src/console.ts'
 
 test('uses the configured defaults and bounds context by the provider window', () => {
   assert.deepEqual(agentPolicy(16000), {
@@ -81,4 +81,11 @@ test('editing a preset restores its clock time without simplifying custom Cron e
   assert.deepEqual(scheduleTiming('5 9 * * *'), { frequency: 'daily', time: '09:05', weekday: '1' })
   assert.deepEqual(scheduleTiming('45 2 * * 0'), { frequency: 'weekly', time: '02:45', weekday: '0' })
   assert.equal(scheduleTiming('0 6 * * 1-5').frequency, 'cron')
+})
+
+test('a stale refresh cannot replace a stopped run', () => {
+  const active = { version: 3, status: 'running' }
+  const stopped = { version: 4, status: 'canceled' }
+  assert.equal(latestRun(active, stopped), stopped)
+  assert.equal(latestRun(stopped, active), stopped)
 })

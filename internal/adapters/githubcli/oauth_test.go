@@ -102,11 +102,11 @@ func TestRefreshRotationIsReturnedEvenIfIdentityProbeTemporarilyFails(t *testing
 	g := newTestOAuth(stub, now)
 	old := []byte(`{"version":1,"client_id":"registered-app","github_user_id":251,"github_login":"octocat","access_token":"previous-access","refresh_token":"previous-refresh","expires_at":"2026-12-01T00:01:00Z","refresh_expires_at":"2026-12-01T01:00:00Z","scopes":["repo"]}`)
 	env, rotated, err := g.ResolveToken(t.Context(), domain.Principal{Tenant: "project", User: "user"}, old)
-	if err == nil || errors.Is(err, application.ErrCLIAuthRequired) || len(env) != 0 || len(rotated) == 0 {
+	if err == nil || errors.Is(err, application.ErrCLIAuthRequired) || len(env.Env) != 0 || len(rotated) == 0 {
 		t.Fatal("a transient identity check must withhold GH_TOKEN but preserve an already-rotated credential")
 	}
 	env, next, err := g.ResolveToken(t.Context(), domain.Principal{Tenant: "project", User: "user"}, rotated)
-	if err != nil || env["GH_TOKEN"] != "rotated-access" || len(env) != 1 || polls != 1 {
+	if err != nil || env.Env["GH_TOKEN"] != "rotated-access" || len(env.Env) != 1 || polls != 1 {
 		t.Fatalf("rechecked rotated credential: polls=%d error=%v", polls, err)
 	}
 	var saved oauthCredential
@@ -144,7 +144,7 @@ func TestGitHubPersonalCLIExpiredGrantWithoutRefreshRequiresConsent(t *testing.T
 	g := newTestOAuth(stub, now)
 	data := []byte(`{"version":1,"client_id":"registered-app","github_user_id":251,"github_login":"octocat","access_token":"previous-access","expires_at":"2026-11-30T23:59:59Z"}`)
 	env, updated, err := g.ResolveToken(t.Context(), domain.Principal{Tenant: "project"}, data)
-	if !errors.Is(err, application.ErrCLIAuthRequired) || len(env) != 0 || len(updated) != 0 {
+	if !errors.Is(err, application.ErrCLIAuthRequired) || len(env.Env) != 0 || len(updated) != 0 {
 		t.Fatalf("expected a new consent prompt without credentials, got %v", err)
 	}
 }
@@ -194,7 +194,7 @@ func TestGitHubCredentialFailuresDistinguishExpiredIdentityAndTransientErrors(t 
 			defer stub.Close()
 			g := newTestOAuth(stub, now)
 			env, next, err := g.ResolveToken(t.Context(), domain.Principal{Tenant: "project"}, tokenFixture(t, now, tc.expiresAt))
-			if err == nil || errors.Is(err, application.ErrCLIAuthRequired) != tc.wantReauthorize || len(env) != 0 || len(next) != 0 {
+			if err == nil || errors.Is(err, application.ErrCLIAuthRequired) != tc.wantReauthorize || len(env.Env) != 0 || len(next) != 0 {
 				t.Fatalf("unexpected error class or credential state: %v", err)
 			}
 		})

@@ -185,9 +185,30 @@ func migrate(ctx context.Context, db *sql.DB, database string) error {
 	}); err != nil {
 		return err
 	}
-	return applyMigration(ctx, conn, 11, func() error {
+	if err := applyMigration(ctx, conn, 11, func() error {
 		return addColumns(ctx, conn, "schedules", "retired_at", `ALTER TABLE schedules ADD COLUMN retired_at DATETIME(6) NULL`)
+	}); err != nil {
+		return err
+	}
+	return applyMigration(ctx, conn, 12, func() error {
+		return recoverNewConversationReplies(ctx, conn)
 	})
+}
+
+// Only restore confirmations for the conversation currently mapped to a chat.
+// Earlier resets may have been superseded while their replies were stuck.
+func recoverNewConversationReplies(ctx context.Context, q executor) error {
+	_, err := q.ExecContext(ctx, `UPDATE deliveries AS d
+		JOIN inbox AS i ON i.tenant_id=d.tenant_id AND i.binding_id=d.binding_id AND i.message_id=d.message_id
+		JOIN channel_contexts AS c ON c.tenant_id=i.tenant_id AND c.binding_id=i.binding_id
+			AND c.chat_id=i.chat_id AND c.conversation_id=i.conversation_id
+		LEFT JOIN deliveries AS reply ON reply.tenant_id=d.tenant_id AND reply.binding_id=d.binding_id
+			AND reply.message_id=d.message_id AND reply.kind='final'
+		SET d.kind='final', d.conversation_id=i.conversation_id, d.next_attempt_at=UTC_TIMESTAMP(6)
+		WHERE d.kind='command' AND d.state='queued' AND d.attempts=0 AND d.content_text=?
+			AND i.closed_at IS NOT NULL AND i.failed_at IS NULL AND i.run_id IS NULL AND reply.id IS NULL`,
+		newConversationConfirmation)
+	return err
 }
 
 func addColumns(ctx context.Context, conn *sql.Conn, table, column, ddl string) error {
