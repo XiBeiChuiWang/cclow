@@ -305,6 +305,14 @@ type ToolResult struct {
 	State, Text string
 	Files       []File
 }
+
+// CLIInput carries a short-lived secret from the trusted account resolver to
+// one subprocess through stdin. It is never persisted.
+type CLIInput struct {
+	Secret    []byte
+	ExpiresAt time.Time
+}
+
 type Invocation struct {
 	Run                    Run
 	Call                   ToolCall
@@ -313,6 +321,7 @@ type Invocation struct {
 	Env                    map[string]string
 	CLIFailedWithoutEffect func([]string, int, []byte) bool `json:"-"`
 	CLIArgs                []string
+	CLIInput               *CLIInput   `json:"-"`
 	CLIResult              *ToolResult `json:"-"`
 	InputFiles             []File
 }

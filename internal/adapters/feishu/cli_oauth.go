@@ -145,14 +145,14 @@ func (p PersonalCLI) AuthorizeToken(ctx context.Context, principal domain.Princi
 	}
 }
 
-func (p PersonalCLI) ResolveToken(ctx context.Context, principal domain.Principal, data []byte) (map[string]string, []byte, error) {
+func (p PersonalCLI) ResolveToken(ctx context.Context, principal domain.Principal, data []byte) (application.CLICredentials, []byte, error) {
 	cfg, secret, err := p.Manager.cliAuthBinding(ctx, principal)
 	if err != nil {
-		return nil, nil, err
+		return application.CLICredentials{}, nil, err
 	}
 	token, err := parseFeishuCLIToken(principal, data)
 	if err != nil {
-		return nil, nil, err
+		return application.CLICredentials{}, nil, err
 	}
 	var identity feishuCLIIdentity
 	refreshed := false
@@ -162,7 +162,7 @@ func (p PersonalCLI) ResolveToken(ctx context.Context, principal domain.Principa
 	}
 	if errors.Is(verifyErr, application.ErrCLIAuthRequired) {
 		if token.Refresh == "" || !time.Now().Before(token.RefreshAt) {
-			return nil, nil, application.ErrCLIAuthRequired
+			return application.CLICredentials{}, nil, application.ErrCLIAuthRequired
 		}
 		body, _ := json.Marshal(map[string]string{
 			"grant_type": "refresh_token", "client_id": cfg.AppID, "client_secret": secret, "refresh_token": token.Refresh,
@@ -171,14 +171,14 @@ func (p PersonalCLI) ResolveToken(ctx context.Context, principal domain.Principa
 		status, err := p.oauthRequest(ctx, "/oauth/v3/token", "application/json", string(body), "", "", &result)
 		clear(body)
 		if err != nil || status == http.StatusTooManyRequests || status >= 500 {
-			return nil, nil, errors.New("飞书凭证刷新暂时不可用")
+			return application.CLICredentials{}, nil, errors.New("飞书凭证刷新暂时不可用")
 		}
 		if result.Error == "invalid_grant" || result.Error == "expired_token" || result.Code == 20037 || result.Code == 20073 {
-			return nil, nil, application.ErrCLIAuthRequired
+			return application.CLICredentials{}, nil, application.ErrCLIAuthRequired
 		}
 		next, err := result.token(cfg.AppID, status)
 		if err != nil {
-			return nil, nil, err
+			return application.CLICredentials{}, nil, err
 		}
 		if result.Scope == nil {
 			next.Scopes = token.Scopes
@@ -189,7 +189,7 @@ func (p PersonalCLI) ResolveToken(ctx context.Context, principal domain.Principa
 		identity, verifyErr = p.verifyUser(ctx, token.Access, principal.User)
 	}
 	if errors.Is(verifyErr, errFeishuCLIIdentityMismatch) {
-		return nil, nil, verifyErr
+		return application.CLICredentials{}, nil, verifyErr
 	}
 	identityChanged := verifyErr == nil && token.feishuCLIIdentity != identity
 	if verifyErr == nil {
@@ -199,20 +199,20 @@ func (p PersonalCLI) ResolveToken(ctx context.Context, principal domain.Principa
 	if refreshed || identityChanged {
 		updated, err = json.Marshal(token)
 		if err != nil {
-			return nil, nil, err
+			return application.CLICredentials{}, nil, err
 		}
 	}
 	if verifyErr != nil {
 		// Keep the rotated grant if verification encountered a transient error.
 		// Reusing the previous refresh token would permanently lose the session.
-		return nil, updated, verifyErr
+		return application.CLICredentials{}, updated, verifyErr
 	}
-	return map[string]string{
+	return application.CLICredentials{Env: map[string]string{
 		// The official env provider limits identity to user when only a UAT is
 		// supplied. Arguments enforces user mode on the business command too.
 		"LARKSUITE_CLI_APP_ID":            cfg.AppID,
 		"LARKSUITE_CLI_USER_ACCESS_TOKEN": token.Access,
-	}, updated, nil
+	}}, updated, nil
 }
 
 // AccountMetadata projects verified identity and lifetime information from the

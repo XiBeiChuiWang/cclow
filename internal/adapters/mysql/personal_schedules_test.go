@@ -36,28 +36,28 @@ func (d scheduleGrantDriver) AuthorizeToken(context.Context, domain.Principal, f
 	return raw, "", err
 }
 
-func (d scheduleGrantDriver) ResolveToken(ctx context.Context, p domain.Principal, raw []byte) (map[string]string, []byte, error) {
+func (d scheduleGrantDriver) ResolveToken(ctx context.Context, p domain.Principal, raw []byte) (application.CLICredentials, []byte, error) {
 	if d.expectedUser != p.ProjectUserID || p.App != "feishu:bot" || p.User != "ou_alice" || p.UserIssuer != "cli_original" {
-		return nil, nil, fmt.Errorf("wrong delegated identity: %+v", p)
+		return application.CLICredentials{}, nil, fmt.Errorf("wrong delegated identity: %+v", p)
 	}
 	var grant scheduleGrant
 	if err := json.Unmarshal(raw, &grant); err != nil {
-		return nil, nil, err
+		return application.CLICredentials{}, nil, err
 	}
 	if d.duringRead != nil {
 		if err := d.duringRead(ctx); err != nil {
-			return nil, nil, err
+			return application.CLICredentials{}, nil, err
 		}
 	}
 	if time.Now().Before(grant.Expires) {
-		return map[string]string{"TEST_ACCESS": grant.Access}, nil, nil
+		return application.CLICredentials{Env: map[string]string{"TEST_ACCESS": grant.Access}}, nil, nil
 	}
 	if !grant.Refresh || !time.Now().Before(grant.ExpiresAt) {
-		return nil, nil, application.ErrCLIAuthRequired
+		return application.CLICredentials{}, nil, application.ErrCLIAuthRequired
 	}
 	grant.Access, grant.Expires = "renewed-access", time.Now().Add(time.Hour)
 	next, err := json.Marshal(grant)
-	return map[string]string{"TEST_ACCESS": grant.Access}, next, err
+	return application.CLICredentials{Env: map[string]string{"TEST_ACCESS": grant.Access}}, next, err
 }
 
 func (d scheduleGrantDriver) AccountMetadata(_ domain.Principal, raw []byte) (domain.CLIAccountMetadata, error) {

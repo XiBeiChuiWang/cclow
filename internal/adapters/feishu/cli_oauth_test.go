@@ -95,8 +95,8 @@ func TestFeishuPersonalOAuthRotatesTokensWithoutLocalProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	env, updated, err := driver.ResolveToken(context.Background(), principal, data)
-	if err != nil || env["LARKSUITE_CLI_USER_ACCESS_TOKEN"] != "fixture-new-access" ||
-		env["LARKSUITE_CLI_APP_ID"] != "cli_fixture" || len(env) != 2 {
+	if err != nil || env.Env["LARKSUITE_CLI_USER_ACCESS_TOKEN"] != "fixture-new-access" ||
+		env.Env["LARKSUITE_CLI_APP_ID"] != "cli_fixture" || len(env.Env) != 2 {
 		t.Fatalf("rotated OAuth credential did not reach the CLI: %v", err)
 	}
 	if err := json.Unmarshal(updated, &token); err != nil || token.Refresh != "fixture-new-refresh" {
@@ -172,7 +172,7 @@ func TestFeishuPersonalCLIRequiresConsentForUnrefreshableGrant(t *testing.T) {
 				t.Fatal(err)
 			}
 			env, updated, err := driver.ResolveToken(t.Context(), principal, data)
-			if !errors.Is(err, application.ErrCLIAuthRequired) || len(env) != 0 || len(updated) != 0 {
+			if !errors.Is(err, application.ErrCLIAuthRequired) || len(env.Env) != 0 || len(updated) != 0 {
 				t.Fatalf("expected a new consent prompt without credentials, got %v", err)
 			}
 		})
@@ -216,7 +216,7 @@ func TestFeishuPersonalCLIRotatedGrantSurvivesTransientIdentityCheck(t *testing.
 				t.Fatal(err)
 			}
 			env, updated, err := driver.ResolveToken(t.Context(), principal, data)
-			if err == nil || len(env) != 0 || (len(updated) != 0) != tc.keepGrant {
+			if err == nil || len(env.Env) != 0 || (len(updated) != 0) != tc.keepGrant {
 				t.Fatalf("unexpected credential state after identity check: %v", err)
 			}
 			if tc.keepGrant {

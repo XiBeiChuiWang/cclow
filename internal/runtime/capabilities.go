@@ -284,6 +284,7 @@ func (w *Worker) invocation(ctx context.Context, r domain.Run, c domain.ToolCall
 			return in, err
 		}
 		in.Env = credential.Env
+		in.CLIInput = credential.Input
 		in.CLIFailedWithoutEffect = credential.FailedWithoutEffect
 		if credential.ReadOnlyCommand != nil || credential.Arguments != nil {
 			var input struct {

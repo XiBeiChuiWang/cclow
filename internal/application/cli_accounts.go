@@ -21,6 +21,7 @@ type cliServiceDriver interface {
 
 type CLICredentials struct {
 	Env                 map[string]string
+	Input               *domain.CLIInput
 	Arguments           func([]string) ([]string, error)
 	ReadOnlyCommand     func([]string) (string, bool)
 	FailedWithoutEffect func([]string, int, []byte) bool

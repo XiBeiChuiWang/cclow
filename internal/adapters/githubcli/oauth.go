@@ -185,10 +185,10 @@ func (g Personal) AuthorizeToken(ctx context.Context, _ domain.Principal, notify
 // ResolveToken returns only the environment required for the gh process. The
 // caller must save any nonempty replacement, even if a post-refresh identity
 // check failed temporarily. GitHub rotates both tokens before that check.
-func (g Personal) ResolveToken(ctx context.Context, _ domain.Principal, data []byte) (map[string]string, []byte, error) {
+func (g Personal) ResolveToken(ctx context.Context, _ domain.Principal, data []byte) (application.CLICredentials, []byte, error) {
 	credential, err := g.parseCredential(data)
 	if err != nil {
-		return nil, nil, err
+		return application.CLICredentials{}, nil, err
 	}
 	o := g.options()
 	now := o.now()
@@ -200,7 +200,7 @@ func (g Personal) ResolveToken(ctx context.Context, _ domain.Principal, data []b
 	case expiring && canRefresh:
 		replacement, err = o.refresh(ctx, &credential)
 	case !credential.ExpiresAt.IsZero() && !now.Before(credential.ExpiresAt):
-		return nil, nil, application.ErrCLIAuthRequired
+		return application.CLICredentials{}, nil, application.ErrCLIAuthRequired
 	default:
 		who, err = o.identity(ctx, credential.AccessToken)
 		if errors.Is(err, application.ErrCLIAuthRequired) && canRefresh {
@@ -208,25 +208,25 @@ func (g Personal) ResolveToken(ctx context.Context, _ domain.Principal, data []b
 		}
 	}
 	if err != nil {
-		return nil, nil, err
+		return application.CLICredentials{}, nil, err
 	}
 	if len(replacement) > 0 {
 		who, err = o.identity(ctx, credential.AccessToken)
 		if err != nil {
-			return nil, replacement, err
+			return application.CLICredentials{}, replacement, err
 		}
 	}
 	if who.ID != credential.UserID {
-		return nil, nil, application.ErrCLIAuthRequired
+		return application.CLICredentials{}, nil, application.ErrCLIAuthRequired
 	}
 	if who.Login != credential.Login {
 		credential.Login = who.Login
 		replacement, err = json.Marshal(credential)
 		if err != nil {
-			return nil, nil, err
+			return application.CLICredentials{}, nil, err
 		}
 	}
-	return map[string]string{"GH_TOKEN": credential.AccessToken}, replacement, nil
+	return application.CLICredentials{Env: map[string]string{"GH_TOKEN": credential.AccessToken}}, replacement, nil
 }
 
 // AccountMetadata projects the GitHub identity and lifetime information already

@@ -32,9 +32,9 @@ type personalTestDriver struct {
 	got string
 }
 
-func (d *personalTestDriver) ResolveToken(_ context.Context, _ domain.Principal, _ []byte) (map[string]string, []byte, error) {
+func (d *personalTestDriver) ResolveToken(_ context.Context, _ domain.Principal, _ []byte) (CLICredentials, []byte, error) {
 	d.got = "resolved"
-	return map[string]string{"TOKEN": "fixture"}, nil, d.err
+	return CLICredentials{Env: map[string]string{"TOKEN": "fixture"}}, nil, d.err
 }
 func (d *personalTestDriver) Arguments(args []string) ([]string, error) { return args, nil }
 

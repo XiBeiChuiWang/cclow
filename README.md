@@ -125,6 +125,8 @@ CLI 程序位于 `AGENT_CLI_ROOT/<软件>/<版本>/bin/<程序>`，本机默认�
 
 个人账号按项目、入口、用户和 CLI 归属。cclow 通过供应商的 OAuth 接口获取和刷新凭证，加密保存到 MySQL。执行官方 CLI 时通过环境变量传入短期访问令牌。切换部署节点时，需要同一个 MySQL 和凭证加密主密钥。曾使用本机 Profile 的个人账号需要重新授权。
 
+受管 CLI 驱动也可以返回一次性的标准输入凭证，供支持从 stdin 读取凭证的 CLI 使用。多个 CLI 驱动实现 `ScopedPersonalCLIDriver` 且注册同一个授权提供方时，可以在同一项目、入口和外部用户身份下共用一份授权。驱动在每次调用前检查可信运行来源。
+
 ## 接入与验证
 
 在公共 Skill 或项目 Skill 的编辑页，可以上传 `SKILL.md` 或 ZIP，也可以从 GitHub 导入。输入公开仓库的 `owner/repo`，或粘贴 GitHub 的仓库、Skill 目录或 `SKILL.md` 文件链接。仅填写仓库时使用默认分支。引用可填分支、标签或提交 SHA，带斜杠的分支请在引用栏填写完整分支名，必要时用 `refs/heads/` 或 `refs/tags/` 指定类型。仓库包含多个 Skill 时填写目标目录。

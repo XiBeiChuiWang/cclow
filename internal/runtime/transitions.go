@@ -104,12 +104,24 @@ func (w *Worker) runTool(ctx, execCtx context.Context, l domain.Lease, r *domain
 	if e != nil {
 		return e
 	}
+	if c.Definition.Kind == "cli" {
+		if scoped, ok := w.Accounts.(interface {
+			CheckCLIInvocation(context.Context, domain.Run, domain.ToolCall) error
+		}); ok {
+			if err := scoped.CheckCLIInvocation(execCtx, *r, c); err != nil {
+				return w.toolResult(ctx, l, r, i, domain.ToolResult{State: "failed", Text: err.Error()})
+			}
+		}
+	}
 	if isScheduledPersonalCLI(*r, c.Definition) {
 		if e := w.trackPersonalScheduleCLI(execCtx, *r, c.Definition); e != nil {
 			return e
 		}
 	}
 	in, e := w.invocation(execCtx, *r, c, true)
+	if in.CLIInput != nil {
+		defer clear(in.CLIInput.Secret)
+	}
 	if e != nil {
 		if isScheduledPersonalCLI(*r, c.Definition) {
 			if errors.Is(e, application.ErrCLIAuthRequired) {
