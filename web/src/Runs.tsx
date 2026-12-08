@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Activity, ClipboardCopy, Download, KeyRound, Plus, RefreshCw } from 'lucide-react'
-import { api, dateTime, downloadPath, errorText, listItems, params, runPath } from './api'
+import { Activity, ClipboardCopy, Download, KeyRound, Plus, RefreshCw, Square } from 'lucide-react'
+import { api, dateTime, downloadPath, errorText, listItems, params, requestRunStop, runPath } from './api'
 import type { APIKey, Call, Run } from './api'
-import { terminalStatuses } from './console'
+import { latestRun, terminalStatuses } from './console'
 import {
   Drawer,
   Empty,
@@ -20,6 +20,71 @@ import {
 export const listRuns = (tenant: string) =>
   listItems<Run>(runPath() + params({ tenant_id: tenant }))
 
+export function RunStopButton({
+  run,
+  tenant,
+  onChanged,
+  onError,
+  className = 'text-button danger-text',
+}: {
+  run: Run
+  tenant: string
+  onChanged: (run: Run) => void
+  onError: (message: string) => void
+  className?: string
+}) {
+  const [requesting, setRequesting] = useState(false)
+  const { run_id: id, status, cancel_requested: cancelRequested } = run
+  const terminal = terminalStatuses.includes(status)
+  const stopping = !terminal && cancelRequested && status !== 'needs_attention'
+
+  useEffect(() => {
+    if (!stopping) return
+    let mounted = true
+    let timer: ReturnType<typeof setTimeout>
+    async function refresh() {
+      try {
+        const updated = await api<Run>(runPath(id) + params({ tenant_id: tenant }))
+        if (!mounted) return
+        if (updated.status !== status || !updated.cancel_requested) {
+          onChanged(updated)
+        } else {
+          timer = setTimeout(() => void refresh(), 500)
+        }
+      } catch (err) {
+        if (mounted) onError(errorText(err))
+      }
+    }
+    timer = setTimeout(() => void refresh(), 300)
+    return () => {
+      mounted = false
+      clearTimeout(timer)
+    }
+  }, [id, onChanged, onError, status, stopping, tenant])
+
+  async function stop() {
+    if (status === 'needs_attention' &&
+      !window.confirm('停止任务并放行后续任务？已发出的工具调用结果仍待核对。')) return
+    setRequesting(true)
+    onError('')
+    try {
+      onChanged(await requestRunStop(tenant, id))
+    } catch (err) {
+      onError(errorText(err))
+    } finally {
+      setRequesting(false)
+    }
+  }
+
+  if (terminal) return null
+  return (
+    <button type="button" className={className} disabled={requesting || stopping} onClick={() => void stop()}>
+      <Square size={14} />
+      {requesting || stopping ? '正在停止…' : '停止任务'}
+    </button>
+  )
+}
+
 export function Runs({
   tenant,
   selected,
@@ -31,6 +96,9 @@ export function Runs({
 }) {
   const list = useResourceData(() => listRuns(tenant), [tenant])
   const [filter, setFilter] = useState('')
+  const [stopError, setStopError] = useState('')
+  const updateRun = (next: Run) =>
+    list.setData((items) => items?.map((run) => run.run_id === next.run_id ? latestRun(run, next) : run))
   const shown = list.data?.filter((item) => !filter || item.status === filter)
   return (
     <>
@@ -58,6 +126,7 @@ export function Runs({
         </label>
       </div>
       {list.error && <Notice message={list.error} />}
+      {stopError && <Notice message={stopError} />}
       {!list.data && !list.error && <Loading />}
       {shown && (
         <section className="surface">
@@ -90,9 +159,12 @@ export function Runs({
                       </td>
                       <td>{dateTime(item.created_at)}</td>
                       <td>
-                        <button className="text-button" onClick={() => onSelect(item.run_id)}>
-                          查看详情
-                        </button>
+                        <div className="row-actions">
+                          <RunStopButton run={item} tenant={tenant} onChanged={updateRun} onError={setStopError} />
+                          <button className="text-button" onClick={() => onSelect(item.run_id)}>
+                            查看详情
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -128,18 +200,12 @@ function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onCh
   if (!run) return detail.error ? <Notice message={detail.error} /> : <Loading />
   const unknown = (run.tools ?? []).filter((call) => ['unknown', 'needs_attention'].includes(call.state))
   const selectedCall = callID || unknown[0]?.id || ''
-  async function submit(action: 'cancel' | 'resolve', event?: FormEvent) {
-    event?.preventDefault()
-    if (action === 'cancel' && run?.status === 'needs_attention' &&
-      !window.confirm('取消任务并放行后续任务？已发出的工具调用结果仍待核对。')) return
+  async function resolve(event: FormEvent) {
+    event.preventDefault()
     setBusy(true)
     setError('')
     try {
-      const body =
-        action === 'cancel'
-          ? { tenant_id: tenant }
-          : { tenant_id: tenant, call_id: selectedCall, outcome, reason, result }
-      await api(runPath(id) + '/' + action, 'POST', body)
+      await api(runPath(id) + '/resolve', 'POST', { tenant_id: tenant, call_id: selectedCall, outcome, reason, result })
       setCallID('')
       setResult('')
       setReason('')
@@ -196,18 +262,19 @@ function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onCh
         </div>
       </dl>
       {run.error && <Notice message={run.error} />}
-      {!terminalStatuses.includes(run.status) && (
-        <button
-          className="secondary fit"
-          disabled={busy || (run.cancel_requested && run.status !== 'needs_attention')}
-          onClick={() => void submit('cancel')}
-        >
-          {run.cancel_requested && run.status !== 'needs_attention' ? '已请求取消' : '取消任务'}
-        </button>
-      )}
+      <RunStopButton
+        run={run}
+        tenant={tenant}
+        onChanged={(next) => {
+          detail.setData((current) => latestRun(current, next))
+          onChanged()
+        }}
+        onError={setError}
+        className="secondary fit"
+      />
       {run.status === 'needs_attention' && (
         <Panel title="人工确认工具结果" detail="核对外部执行事实后提交结论，会话队列将继续。">
-          <form className="form-stack" onSubmit={(event) => void submit('resolve', event)}>
+          <form className="form-stack" onSubmit={(event) => void resolve(event)}>
             <div className="fields">
               <Field label="待确认调用">
                 <select required value={selectedCall} onChange={(event) => setCallID(event.target.value)}>

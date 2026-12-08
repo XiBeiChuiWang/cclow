@@ -76,6 +76,10 @@ export function extractEvent(frame: string): StreamEvent | undefined {
 
 export const terminalStatuses = ['succeeded', 'failed', 'canceled']
 
+export function latestRun<T extends { version?: number }>(current: T | undefined, next: T): T {
+  return current && (current.version ?? 0) > (next.version ?? 0) ? current : next
+}
+
 export type Preview = { text: string; attempt: string; settled?: boolean }
 export type Previews = Record<string, Preview>
 

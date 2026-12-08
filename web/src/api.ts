@@ -47,6 +47,7 @@ export type Run = {
   agent_id: string
   conversation_id: string
   status: string
+  version?: number
   kind: string
   created_at: string
   started_at?: string
@@ -277,6 +278,30 @@ export const deleteResource = ({ tenant_id, kind, id, version }: Resource) =>
   api<void>('/resources', 'DELETE', { tenant_id, kind, id, version })
 export const checkResource = (resource: Resource) =>
   api<JSONRecord>('/check', 'POST', { tenant_id: resource.tenant_id, kind: resource.kind, id: resource.id })
+export type ModelProbe = {
+  ok: boolean
+  elapsed_ms: number
+  code?: string
+  message?: string
+  http_status?: number
+}
+
+export function testModelConnectivity(resource: Resource, draftKey?: string) {
+  const { tenant_id, id, version, data } = resource
+  const config = draftKey === undefined ? undefined : {
+    provider: data.provider,
+    protocol: data.protocol,
+    endpoint: data.endpoint,
+    model: data.model,
+  }
+  return api<ModelProbe>('/models/test', 'POST', {
+    tenant_id, id, version, config, api_key: draftKey?.trim() || undefined,
+  })
+}
+
+export const requestRunStop = (tenant: string, id: string) =>
+  api<Run>(runPath(id) + '/cancel', 'POST', { tenant_id: tenant })
+
 export const downloadPath = (file: string, tenant: string, conversation: string) =>
   admin +
   '/files/' +

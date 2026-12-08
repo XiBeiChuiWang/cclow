@@ -44,6 +44,7 @@ func (a *API) registerAdmin(h *server.Hertz) {
 	g.POST("/keys", admin(a.issueKey))
 	g.DELETE("/keys/:id", admin(a.revokeKey))
 	g.POST("/check", admin(a.checkResource))
+	g.POST("/models/test", admin(a.modelProbe))
 	g.POST("/skills/preview", admin(a.skillPreview))
 	g.POST("/skills/preview-github", admin(a.gitHubSkillPreview))
 	g.POST("/skills/preview-installed", admin(a.installedSkillPreview))

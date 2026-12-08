@@ -1180,6 +1180,21 @@ textarea {
   min-width: 22px;
   min-height: 22px;
 }
+.model-connectivity {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+}
+.model-connectivity small {
+  max-width: 250px;
+  white-space: normal;
+}
+.model-connectivity .success-text {
+  color: #21744a;
+}
+.model-connectivity .danger-text {
+  color: #ac303e;
+}
 .workbench-run {
   display: flex;
   align-items: center;
@@ -1205,6 +1220,13 @@ textarea {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+.stop-button {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.stop-button + .send-button {
+  margin-left: 0;
 }
 .send-button {
   width: 35px;
