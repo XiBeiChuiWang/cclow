@@ -77,8 +77,8 @@ func trimUTF8(s string, n int) string {
 func projectMessages(messages []domain.Message) []domain.Message {
 	out := append([]domain.Message(nil), messages...)
 	for i, m := range out {
-		if m.Role == "tool" && len(m.Text) > 2048 {
-			out[i].Text = trimUTF8(m.Text, 2048) + "\n[完整结果见工具执行记录 " + m.ToolID + "]"
+		if m.Role == "tool" && len(m.Text) > domain.ToolResultContextBytes {
+			out[i].Text = trimUTF8(m.Text, domain.ToolResultContextBytes) + "\n[完整结果见工具执行记录 " + m.ToolID + "]"
 		}
 	}
 	return out

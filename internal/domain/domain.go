@@ -301,6 +301,9 @@ type GitHubSkillSource struct {
 	Directory  string `json:"directory,omitempty"`
 }
 
+// ToolResultContextBytes is the text budget for projecting one result to the model.
+const ToolResultContextBytes = 2048
+
 type ToolResult struct {
 	State, Text string
 	Files       []File

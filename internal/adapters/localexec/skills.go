@@ -304,13 +304,18 @@ func skillPage(file io.ReaderAt, size, offset int64) domain.ToolResult {
 	if offset < 0 || offset > size {
 		return failed("invalid Skill file offset")
 	}
-	data, err := io.ReadAll(io.NewSectionReader(file, offset, maxToolText+1))
-	if err != nil || (!utf8.Valid(data) && len(data) <= maxToolText) {
+	limit := domain.ToolResultContextBytes
+	if size-offset > int64(limit) {
+		// The model must receive the continuation as well as the page text.
+		limit -= len(skillContinuation(size))
+	}
+	data, err := io.ReadAll(io.NewSectionReader(file, offset, int64(limit)+1))
+	if err != nil || (!utf8.Valid(data) && len(data) <= limit) {
 		return failed("Skill reference file is unreadable or is not text")
 	}
-	if len(data) > maxToolText {
-		end := maxToolText
-		for end > maxToolText-utf8.UTFMax && !utf8.RuneStart(data[end]) {
+	if len(data) > limit {
+		end := limit
+		for end > limit-utf8.UTFMax && !utf8.RuneStart(data[end]) {
 			end--
 		}
 		data = data[:end]
@@ -320,7 +325,11 @@ func skillPage(file io.ReaderAt, size, offset int64) domain.ToolResult {
 	}
 	result := string(data)
 	if next := offset + int64(len(data)); next < size {
-		result += fmt.Sprintf("\n[Read more with offset %d]", next)
+		result += skillContinuation(next)
 	}
 	return domain.ToolResult{State: "succeeded", Text: result}
+}
+
+func skillContinuation(offset int64) string {
+	return fmt.Sprintf("\n[Read more with offset %d]", offset)
 }

@@ -73,6 +73,12 @@ func (a *PersonalCLIAccounts) accountProvider(toolID string, driver PersonalCLID
 	return provider, nil
 }
 
+// PersonalAccountProvider identifies the grant a personal schedule depends on.
+func (a *PersonalCLIAccounts) PersonalAccountProvider(tool domain.ToolDefinition) (string, error) {
+	key := tool.Scope + ":" + tool.ResourceID
+	return a.accountProvider(key, a.Drivers[key])
+}
+
 type cliFailureClassifier interface {
 	FailedWithoutEffect([]string, int, []byte) bool
 }

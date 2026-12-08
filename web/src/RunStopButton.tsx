@@ -25,18 +25,26 @@ export function RunStopButton({
   useEffect(() => {
     if (!stopping) return
     let mounted = true
+    let retryDelay = 1000
     let timer: ReturnType<typeof setTimeout>
     async function refresh() {
       try {
         const updated = await api<Run>(runPath(id) + params({ tenant_id: tenant }))
         if (!mounted) return
+        if (retryDelay > 1000) {
+          retryDelay = 1000
+          onError('')
+        }
         if (updated.status !== status || !updated.cancel_requested) {
           onChanged(updated)
         } else {
           timer = setTimeout(() => void refresh(), 500)
         }
       } catch (err) {
-        if (mounted) onError(errorText(err))
+        if (!mounted) return
+        onError(errorText(err))
+        timer = setTimeout(() => void refresh(), retryDelay)
+        retryDelay = Math.min(retryDelay * 2, 8000)
       }
     }
     timer = setTimeout(() => void refresh(), 300)

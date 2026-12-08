@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 func TestInstalledSkillCanIncludeFullPrimaryDirectory(t *testing.T) {
@@ -29,12 +31,14 @@ func TestInstalledSkillCanIncludeFullPrimaryDirectory(t *testing.T) {
 }
 
 func TestInstalledSkillSupportsPagingThroughUTF8(t *testing.T) {
-	prefix := strings.Repeat("a", maxToolText-1)
-	content := prefix + "你好"
+	limit := domain.ToolResultContextBytes
+	prefix := strings.Repeat("a", limit-len(skillContinuation(int64(limit)))-1)
+	tail := "你好" + strings.Repeat("b", 64)
+	content := prefix + tail
 	first := skillPage(strings.NewReader(content), int64(len(content)), 0)
 	second := skillPage(strings.NewReader(content), int64(len(content)), int64(len(prefix)))
-	if first.State != "succeeded" || !strings.HasPrefix(first.Text, prefix+"\n[Read more with offset ") ||
-		second.State != "succeeded" || second.Text != "你好" {
+	if first.State != "succeeded" || len(first.Text) > limit || first.Text != prefix+skillContinuation(int64(len(prefix))) ||
+		second.State != "succeeded" || second.Text != tail {
 		t.Fatal("paging skipped or split characters at the page boundary")
 	}
 }

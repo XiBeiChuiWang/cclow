@@ -304,6 +304,9 @@ func (w *Worker) invocation(ctx context.Context, r domain.Run, c domain.ToolCall
 				if err != nil {
 					return in, err
 				}
+				if in.CLIArgs == nil {
+					in.CLIArgs = []string{}
+				}
 			}
 		}
 	}
