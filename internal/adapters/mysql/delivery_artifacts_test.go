@@ -56,7 +56,7 @@ func TestFinalDeliveryPersistsPublishedArtifactsThroughRestartAndRetry(t *testin
 	check(t, err)
 	var final application.Delivery
 	for _, delivery := range deliveries {
-		if delivery.Tenant == p.Tenant && delivery.Kind == "final" {
+		if delivery.Tenant == p.Tenant && delivery.Kind == "final" && delivery.MessageID == in.MessageID {
 			final = delivery
 			break
 		}

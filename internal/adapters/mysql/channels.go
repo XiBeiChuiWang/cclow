@@ -147,6 +147,8 @@ func (s *Store) failInbox(ctx context.Context, in application.Inbox, detail stri
 	return err
 }
 
+const newConversationConfirmation = "已开始新会话。"
+
 func (s *Store) ChannelConversation(ctx context.Context, in application.Inbox, agent string, forceNew bool) (domain.Conversation, error) {
 	if agent == "" {
 		return domain.Conversation{}, domain.ErrInvalid
@@ -219,7 +221,7 @@ func (s *Store) ChannelConversation(ctx context.Context, in application.Inbox, a
 		}
 		if forceNew {
 			err = putDelivery(ctx, tx, application.Delivery{Tenant: in.Tenant, BindingID: in.BindingID, MessageID: in.MessageID,
-				Kind: "command", Text: "已开始新会话。", State: "queued"}, now)
+				Kind: "final", Text: newConversationConfirmation, State: "queued", ConversationID: c.ID}, now)
 			if err != nil {
 				return domain.Conversation{}, err
 			}
