@@ -21,6 +21,8 @@ go run ./cmd/cclow --demo
 
 机器人用卡片回复原消息，卡片支持 Markdown。已发布的截图等图片会显示在卡片里，其他文件作为附件回复。发送产物需要给自建应用开通上传图片和文件的权限 `im:resource`。 [飞书消息资源接口](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1)
 
+飞书聊天中的工具结果无法核实时，默认暂停任务，等待管理员在运行记录中确认。可设置 `AGENT_FEISHU_STOP_ON_UNKNOWN_TOOL=true`，让聊天任务结束并在原消息下说明情况。运行记录会保留不确定的结果，用户可核对外部操作后再决定是否重试。
+
 后台删除配置时保留已有运行记录和历史修订。删除正在被启用配置引用的资源前，先移除对应的绑定。
 
 ## 定时任务

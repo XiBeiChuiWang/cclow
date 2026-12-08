@@ -177,15 +177,20 @@ func (w *Worker) toolResult(ctx context.Context, l domain.Lease, r *domain.Run, 
 		case "unknown":
 			n.ErrorCode = "TOOL_RESULT_UNKNOWN"
 			n.Error = trimUTF8(c.Result, 1000)
-			if n.Schedule != nil {
+			now := time.Now()
+			if n.Schedule != nil || w.StopFeishuOnUnknownTool && isFeishuChat(*n) {
+				if n.DeadlineAt != nil && !now.Before(n.DeadlineAt.Add(time.Duration(n.PausedForSeconds)*time.Second)) {
+					n.ErrorCode = "RUN_DEADLINE_EXCEEDED"
+				}
+				// End the turn without replaying the tool or claiming its side effects failed.
 				n.Status = "failed"
 				messages := []domain.Message{toolMessage(n.ID, *c)}
-				messages = append(messages, skip(n, i+1, "未执行：上一工具结果无法确认，定时任务已结束")...)
+				messages = append(messages, skip(n, i+1, "未执行：上一工具结果无法确认，任务已停止")...)
 				return messages, events, nil, nil
 			}
 			n.Status = "needs_attention"
-			t := time.Now().UTC()
-			n.PausedAt = &t
+			paused := now.UTC()
+			n.PausedAt = &paused
 			return nil, events, nil, nil
 		case "failed":
 			msg := []domain.Message{toolMessage(n.ID, *c)}
