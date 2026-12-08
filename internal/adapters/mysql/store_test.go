@@ -50,12 +50,21 @@ func fixture(t *testing.T, store *Store, ctx context.Context) domain.Principal {
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		for _, table := range []string{"delivery_attempts", "deliveries", "channel_contexts", "inbox", "resolutions", "summaries", "conversation_events", "messages", "idempotency_keys", "runs", "conversations", "app_credentials", "cli_account_credentials", "resource_revisions", "resources", "audit_log"} {
+		for _, table := range []string{"delivery_attempts", "deliveries", "schedule_firings", "schedules", "project_user_identities", "project_users",
+			"channel_contexts", "inbox", "resolutions", "summaries", "conversation_events", "messages", "idempotency_keys", "runs",
+			"conversations", "app_credentials", "cli_account_credentials", "resource_revisions", "resources", "audit_log"} {
 			if _, err := store.db.ExecContext(cleanup, "DELETE FROM "+table+" WHERE tenant_id=?", tenant); err != nil {
 				t.Error(err)
 			}
 		}
+		for _, table := range []string{"resource_revisions", "resources"} {
+			if _, err := store.db.ExecContext(cleanup, "DELETE FROM "+table+" WHERE tenant_id='' AND kind='tenant' AND id=?", tenant); err != nil {
+				t.Error(err)
+			}
+		}
 	})
+	_, err = store.PutResource(ctx, domain.Resource{Kind: "tenant", ID: tenant, Enabled: true}, 0)
+	check(t, err)
 	_, err = store.PutResource(ctx, domain.Resource{Tenant: tenant, Kind: "agent", ID: "agent", Enabled: true, Data: json.RawMessage(`{"prompt":"original"}`)}, 0)
 	check(t, err)
 	return domain.Principal{Tenant: tenant, App: "app", User: "alice"}
@@ -145,7 +154,7 @@ func TestCatalogReopenPreservesKeysAndImmutableRevisions(t *testing.T) {
 		t.Fatalf("key rotation changed the principal: %#v => %#v", who, replaced)
 	}
 
-	tenant, err := reopened.PutResource(ctx, domain.Resource{Kind: "tenant", ID: p.Tenant, Enabled: true}, 0)
+	tenant, err := reopened.GetResource(ctx, "", "tenant", p.Tenant, 0)
 	check(t, err)
 	t.Cleanup(func() {
 		_, err := store.db.ExecContext(context.Background(), "DELETE FROM resource_revisions WHERE tenant_id='' AND kind='tenant' AND id=?", p.Tenant)
@@ -318,11 +327,6 @@ func TestCancellationAndUnknownResolutionHoldQueue(t *testing.T) {
 	}
 	_, _, err = store.Claim(ctx, "worker", time.Minute)
 	expect(t, err, domain.ErrNotFound)
-	intent, err := store.Cancel(ctx, p, a.ID)
-	check(t, err)
-	if !intent.CancelRequested || intent.Status != "needs_attention" {
-		t.Fatalf("cancel bypassed unknown tool %#v", intent)
-	}
 	resolution := domain.Resolution{Outcome: "succeeded", Reason: "private provider evidence", Result: "verified result", Actor: "admin"}
 	resolved, err := store.Resolve(ctx, p.Tenant, a.ID, "call-1", resolution)
 	check(t, err)
@@ -366,6 +370,45 @@ func TestCancellationAndUnknownResolutionHoldQueue(t *testing.T) {
 		check(t, err)
 	}
 	_, _ = claim(t, store, ctx, "next", c)
+}
+
+func TestCancelPausedRunReleasesQueueWithoutResolvingTool(t *testing.T) {
+	store, ctx := openTestStore(t)
+	p := fixture(t, store, ctx)
+	conversation := create(t, store, ctx, p, "paused-cancel")
+	first := submit(t, store, ctx, p, conversation, "first", "first request")
+	second := submit(t, store, ctx, p, conversation, "second", "second request")
+	lease, paused := claim(t, store, ctx, "worker", first)
+	paused.Status = "needs_attention"
+	paused.Tools = []domain.ToolCall{
+		{ID: "unknown", Name: "external", State: "unknown", Result: "connection ended before confirmation"},
+		{ID: "next", Name: "external", State: "pending"},
+	}
+	_, err := store.Step(ctx, lease, paused, nil, nil, nil)
+	check(t, err)
+	_, _, err = store.Claim(ctx, "blocked", time.Minute)
+	expect(t, err, domain.ErrNotFound)
+	// A prior cancel request may have left the task paused. An explicit
+	// cancellation must still be able to close it and preserve the evidence.
+	_, err = store.db.ExecContext(ctx, `UPDATE runs SET cancel_requested_at=UTC_TIMESTAMP(6) WHERE tenant_id=? AND id=?`, p.Tenant, first.ID)
+	check(t, err)
+	canceled, err := store.Cancel(ctx, p, first.ID)
+	check(t, err)
+	if canceled.Status != "canceled" || canceled.EndedAt == nil || canceled.PausedAt != nil ||
+		canceled.Tools[0].State != "unknown" || canceled.Tools[0].Result != paused.Tools[0].Result || canceled.Tools[1].State != "skipped" {
+		t.Fatalf("cancel did not preserve the unknown tool and close the run: %+v", canceled)
+	}
+	duplicate, err := store.Cancel(ctx, p, first.ID)
+	check(t, err)
+	if duplicate.Version != canceled.Version {
+		t.Fatal("cancel changed a run that was already closed")
+	}
+	history, _, err := store.History(ctx, p.Tenant, conversation.ID)
+	check(t, err)
+	if len(history) != 3 || history[1].ToolID != "unknown" || !strings.Contains(history[1].Text, "未确认") || history[2].ToolID != "next" {
+		t.Fatalf("unexpected continuation history: %+v", history)
+	}
+	_, _ = claim(t, store, ctx, "unblocked", second)
 }
 
 func TestFeishuDurableInboxAndAtomicRunDelivery(t *testing.T) {

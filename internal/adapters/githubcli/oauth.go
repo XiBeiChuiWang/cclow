@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,7 +17,8 @@ import (
 )
 
 const (
-	githubSite         = "https://github.com"
+	githubHost         = "github.com"
+	githubSite         = "https://" + githubHost
 	githubAPI          = "https://api.github.com"
 	deviceGrant        = "urn:ietf:params:oauth:grant-type:device_code"
 	deviceVerification = githubSite + "/login/device"
@@ -46,6 +48,7 @@ type oauthCredential struct {
 	RefreshToken     string    `json:"refresh_token,omitempty"`
 	ExpiresAt        time.Time `json:"expires_at,omitzero"`
 	RefreshExpiresAt time.Time `json:"refresh_expires_at,omitzero"`
+	Scopes           []string  `json:"scopes,omitempty"`
 }
 
 type githubIdentity struct {
@@ -63,13 +66,14 @@ type deviceResponse struct {
 }
 
 type tokenResponse struct {
-	AccessToken      string `json:"access_token"`
-	RefreshToken     string `json:"refresh_token"`
-	ExpiresIn        int    `json:"expires_in"`
-	RefreshExpiresIn int    `json:"refresh_token_expires_in"`
-	TokenType        string `json:"token_type"`
-	Interval         int    `json:"interval"`
-	Error            string `json:"error"`
+	AccessToken      string  `json:"access_token"`
+	RefreshToken     string  `json:"refresh_token"`
+	ExpiresIn        int     `json:"expires_in"`
+	RefreshExpiresIn int     `json:"refresh_token_expires_in"`
+	TokenType        string  `json:"token_type"`
+	Interval         int     `json:"interval"`
+	Error            string  `json:"error"`
+	Scope            *string `json:"scope"`
 }
 
 func (g Personal) options() oauthOptions {
@@ -182,15 +186,9 @@ func (g Personal) AuthorizeToken(ctx context.Context, _ domain.Principal, notify
 // caller must save any nonempty replacement, even if a post-refresh identity
 // check failed temporarily. GitHub rotates both tokens before that check.
 func (g Personal) ResolveToken(ctx context.Context, _ domain.Principal, data []byte) (map[string]string, []byte, error) {
-	id, err := g.oauthClientID()
+	credential, err := g.parseCredential(data)
 	if err != nil {
 		return nil, nil, err
-	}
-	var credential oauthCredential
-	if len(data) > maxOAuthResponse || json.Unmarshal(data, &credential) != nil ||
-		credential.Version != 1 || credential.ClientID != id || credential.UserID <= 0 ||
-		!githubLogin.MatchString(credential.Login) || !safeOpaque(credential.AccessToken, 4096) {
-		return nil, nil, application.ErrCLIAuthRequired
 	}
 	o := g.options()
 	now := o.now()
@@ -229,6 +227,43 @@ func (g Personal) ResolveToken(ctx context.Context, _ domain.Principal, data []b
 		}
 	}
 	return map[string]string{"GH_TOKEN": credential.AccessToken}, replacement, nil
+}
+
+// AccountMetadata projects the GitHub identity and lifetime information already
+// saved with the encrypted grant.
+func (g Personal) AccountMetadata(_ domain.Principal, data []byte) (domain.CLIAccountMetadata, error) {
+	credential, err := g.parseCredential(data)
+	if err != nil {
+		return domain.CLIAccountMetadata{}, err
+	}
+	metadata := domain.CLIAccountMetadata{
+		ProviderAccountID: strconv.FormatInt(credential.UserID, 10),
+		Login:             credential.Login,
+		Issuer:            githubHost,
+		Scopes:            credential.Scopes,
+		RefreshAvailable:  safeOpaque(credential.RefreshToken, 4096),
+	}
+	if !credential.ExpiresAt.IsZero() {
+		metadata.ExpiresAt = &credential.ExpiresAt
+	}
+	if credential.RefreshToken != "" && !credential.RefreshExpiresAt.IsZero() {
+		metadata.RefreshExpiresAt = &credential.RefreshExpiresAt
+	}
+	return metadata, nil
+}
+
+func (g Personal) parseCredential(data []byte) (oauthCredential, error) {
+	id, err := g.oauthClientID()
+	if err != nil {
+		return oauthCredential{}, err
+	}
+	var credential oauthCredential
+	if len(data) > maxOAuthResponse || json.Unmarshal(data, &credential) != nil ||
+		credential.Version != 1 || credential.ClientID != id || credential.UserID <= 0 ||
+		!githubLogin.MatchString(credential.Login) || !safeOpaque(credential.AccessToken, 4096) {
+		return oauthCredential{}, application.ErrCLIAuthRequired
+	}
+	return credential, nil
 }
 
 func (g Personal) oauthClientID() (string, error) {
@@ -273,6 +308,9 @@ func (c *oauthCredential) setTokens(r tokenResponse, now time.Time) error {
 		return errors.New("GitHub 返回了无效的个人授权凭证")
 	}
 	c.AccessToken, c.RefreshToken = r.AccessToken, r.RefreshToken
+	if r.Scope != nil {
+		c.Scopes = strings.Fields(strings.ReplaceAll(*r.Scope, ",", " "))
+	}
 	c.ExpiresAt, c.RefreshExpiresAt = time.Time{}, time.Time{}
 	if r.ExpiresIn > 0 {
 		c.ExpiresAt = now.UTC().Add(time.Duration(r.ExpiresIn) * time.Second)

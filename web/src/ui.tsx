@@ -22,7 +22,6 @@ export const statuses: Record<string, string> = {
   succeeded: '成功',
   failed: '失败',
   canceled: '已取消',
-  cancelled: '已取消',
   needs_attention: '待人工确认',
   unknown: '结果未知',
   started: '已启动',
@@ -33,16 +32,20 @@ export const statuses: Record<string, string> = {
   disabled: '已停用',
   connected: '已连接',
   disconnected: '未连接',
-  delivered: '已送达',
-  retrying: '等待重试',
   sent: '已送达',
+  sending: '发送中',
   retry: '等待重试',
   ready: '已就绪',
+  active: '有效',
+  refreshable: '可刷新',
+  expired: '已过期',
+  revoked: '已撤销',
+  unavailable: '不可用',
 }
 export function Status({ value }: { value: string }) {
-  const tone = ['succeeded', 'enabled', 'connected', 'delivered', 'sent', 'ready'].includes(value)
+  const tone = ['succeeded', 'enabled', 'connected', 'sent', 'ready', 'active'].includes(value)
     ? 'green'
-    : ['needs_attention', 'unknown', 'retrying', 'queued'].includes(value)
+    : ['needs_attention', 'unknown', 'retry', 'queued', 'refreshable', 'expired'].includes(value)
       ? 'amber'
       : value === 'failed'
         ? 'red'
@@ -242,8 +245,8 @@ export function Drawer({
 }
 export const refKey = (resource: Resource) => (resource.tenant_id ? 'project:' : 'platform:') + resource.id
 export const keyForRef = (ref?: Ref) =>
-  ref
-    ? (ref.scope === 'platform' || (ref.scope as string) === 'public' ? 'platform:' : 'project:') + ref.id
+  ref && (ref.scope === 'platform' || ref.scope === 'project')
+    ? `${ref.scope}:${ref.id}`
     : ''
 export function parseRef(value: string): Ref {
   const [scope, ...id] = value.split(':')

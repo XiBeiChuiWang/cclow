@@ -12,14 +12,9 @@ import (
 
 func migrateProcessingReactions(ctx context.Context, conn *sql.Conn) error {
 	return applyMigration(ctx, conn, 5, func() error {
-		if err := addColumns(ctx, conn, "deliveries", "reaction_id", `ALTER TABLE deliveries
+		return addColumns(ctx, conn, "deliveries", "reaction_id", `ALTER TABLE deliveries
 			ADD COLUMN reaction_id VARCHAR(256) NULL,
-			ADD COLUMN reaction_cleared_at DATETIME(6) NULL`); err != nil {
-			return err
-		}
-		_, err := conn.ExecContext(ctx, `UPDATE deliveries SET state='skipped'
-			WHERE kind='processing' AND state='queued'`)
-		return err
+			ADD COLUMN reaction_cleared_at DATETIME(6) NULL`)
 	})
 }
 
@@ -137,6 +132,10 @@ func (s *Store) AuthorizeFinalReply(ctx context.Context, id string, attempt int)
 	return s.authorizeFeishuPost(ctx, id, attempt, "final")
 }
 
+func (s *Store) AuthorizeScheduledDelivery(ctx context.Context, id string, attempt int) error {
+	return s.authorizeFeishuPost(ctx, id, attempt, "scheduled")
+}
+
 func (s *Store) authorizeFeishuPost(ctx context.Context, id string, attempt int, kind string) error {
 	if attempt <= 0 {
 		return domain.ErrInvalid
@@ -149,7 +148,21 @@ func (s *Store) authorizeFeishuPost(ctx context.Context, id string, attempt int,
 		if d.Kind != kind {
 			return struct{}{}, domain.ErrConflict
 		}
-		if err := lockReactionSource(ctx, tx, d); err != nil {
+		if kind == "scheduled" {
+			if d.Target == nil || d.Target.BindingID != d.BindingID {
+				return struct{}{}, domain.ErrConflict
+			}
+			if err := enabledScheduleProject(ctx, tx, d.Tenant); err != nil {
+				return struct{}{}, err
+			}
+			identity, err := scheduleFeishuBinding(ctx, tx, d.Tenant, d.BindingID)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if identity.AppID != d.Target.AppID {
+				return struct{}{}, domain.ErrConflict
+			}
+		} else if err := lockReactionSource(ctx, tx, d); err != nil {
 			return struct{}{}, err
 		}
 		var available time.Time
@@ -173,7 +186,7 @@ func (s *Store) authorizeFeishuPost(ctx context.Context, id string, attempt int,
 			if final != "" {
 				return struct{}{}, domain.ErrConflict
 			}
-		} else {
+		} else if kind == "final" {
 			var absent bool
 			err := tx.QueryRowContext(ctx, `SELECT reaction_cleared_at IS NOT NULL
 				OR (reaction_id IS NULL AND state IN ('queued','failed','skipped')) FROM deliveries

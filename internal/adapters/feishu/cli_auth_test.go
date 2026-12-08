@@ -3,6 +3,7 @@ package feishu
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"gitlab.yosein.com/shawn/cclow/internal/application"
+	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
 func TestCLIAuthMessagesUsePrivateRecipientAndNeverReplyInGroup(t *testing.T) {
@@ -92,5 +94,60 @@ func TestPersonalCLIUsesUserIdentity(t *testing.T) {
 		if _, err := f.Arguments(args); err == nil {
 			t.Fatalf("accepted unauthorized args %v", args)
 		}
+	}
+}
+
+func TestBotCLICredentialUsesSavedBindingAndOnlySuppliesAppToken(t *testing.T) {
+	ctx := context.Background()
+	bot := botResource("bot", "cli_fixture")
+	account := domain.Resource{Tenant: bot.Tenant, Kind: "account", ID: "app-account", Enabled: true,
+		Data: json.RawMessage(`{"provider":"platform:lark-cli","feishu_binding_id":"bot"}`)}
+	catalog := fixtureStore{bindings: []domain.Resource{bot, account}}
+	manager := New(catalog, fixtureCredentials{}, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil ||
+			r.URL.Path != "/open-apis/auth/v3/tenant_access_token/internal" || body["app_id"] != "cli_fixture" || body["app_secret"] != "fixture" {
+			t.Error("token request did not use the robot's configured app credentials")
+		}
+		fmt.Fprint(w, `{"code":0,"tenant_access_token":"fixture-app-token","expire":7200}`)
+	}))
+	defer server.Close()
+	manager.apiBase = server.URL
+	resolver := &application.PersonalCLIAccounts{Catalog: catalog, Secrets: fixtureCredentials{},
+		Drivers: map[string]application.PersonalCLIDriver{"platform:lark-cli": PersonalCLI{Manager: manager}}}
+	tool := domain.ToolDefinition{Scope: "platform", ResourceID: "lark-cli", Mode: "service", Account: account.ID}
+	cred, err := resolver.ResolveCLIAccount(ctx, domain.Principal{Tenant: bot.Tenant}, tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cred.Env["LARKSUITE_CLI_APP_ID"] != "cli_fixture" ||
+		cred.Env["LARKSUITE_CLI_APP_SECRET"] != "" || cred.Env["LARKSUITE_CLI_USER_ACCESS_TOKEN"] != "" ||
+		cred.Env["LARKSUITE_CLI_TENANT_ACCESS_TOKEN"] != "fixture-app-token" || cred.Env["LARKSUITE_CLI_STRICT_MODE"] != "bot" {
+		t.Fatal("the bot credential should contain only the configured app ID, bot selection, and short-lived app token")
+	}
+	if cred.ReadOnlyCommand == nil {
+		t.Fatal("the app account must answer auth status without invoking the CLI")
+	}
+	status, handled := cred.ReadOnlyCommand([]string{"auth", "status"})
+	if !handled || !strings.Contains(status, `"identity":"bot"`) || !strings.Contains(status, `"authorized":true`) ||
+		strings.Contains(status, "fixture-app-token") {
+		t.Fatalf("expected managed status without credentials, got %q", status)
+	}
+	if _, handled := cred.ReadOnlyCommand([]string{"auth", "status", "--profile=other"}); handled {
+		t.Fatal("status accepted a profile override")
+	}
+	got, err := cred.Arguments([]string{"docs", "+create", "--title", "报告"})
+	if err != nil || !slices.Equal(got, []string{"docs", "+create", "--title", "报告", "--as", "bot"}) {
+		t.Fatalf("wrong bot arguments %v, %v", got, err)
+	}
+	for _, args := range [][]string{{"docs", "+create", "--as=user"}, {"docs", "+create", "--profile", "other"}, {"auth", "login"}} {
+		if _, err := cred.Arguments(args); err == nil {
+			t.Fatalf("accepted an identity or credential override: %v", args)
+		}
+	}
+	catalog.bindings[0].Enabled = false
+	if _, err := resolver.ResolveCLIAccount(ctx, domain.Principal{Tenant: bot.Tenant}, tool); !errors.Is(err, application.ErrCLIAuthRequired) {
+		t.Fatalf("disabled robot retained a usable cached credential: %v", err)
 	}
 }

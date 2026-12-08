@@ -132,8 +132,8 @@ func readPost(content string, botReferences map[string]bool) (incomingPost, erro
 		}
 	}
 	if len(post.ContentV2) != 0 {
-		// Keep the original Markdown and use the legacy rendering to locate
-		// any attachment or bot mention that only appears as a separate node.
+		// The provider's node rendering can include attachments and bot mentions
+		// missing from the Markdown rendering.
 		for _, paragraph := range post.Content {
 			for _, node := range paragraph {
 				addNodeAttachments(node)

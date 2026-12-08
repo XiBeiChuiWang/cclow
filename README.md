@@ -23,6 +23,24 @@ go run ./cmd/cclow --demo
 
 后台删除配置时保留已有运行记录和历史修订。删除正在被启用配置引用的资源前，先移除对应的绑定。
 
+## 定时任务
+
+在项目的「定时任务」页选择 Agent，填写指令、时间和时区。支持预览接下来三次触发、启停及试跑。正式触发和试跑的结果均可在后台查看，配置了飞书收件人时也会发送结果卡片。工具结果无法确认时，当前定时运行直接失败，保留调用记录，跳过余下的工具。开启失败通知时会发送失败卡片。机器人须有目标会话的发消息权限。 [飞书主动发消息](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message/create?lang=en-US)
+
+管理员可删除定时任务。删除后停止后续触发，已经生成的运行、触发记录和投递记录仍可追溯。
+
+在 Agent 的 CLI 绑定里可选填「后台定时任务账号」。后台创建的计划和试运行使用该项目服务账号，留空就沿用 CLI 的「执行身份」。飞书会话及从飞书创建的计划继续使用原有身份规则。已配置的飞书机器人自动提供同名的 `lark-cli` 应用账号。运行时用机器人已有的 App Secret 获取应用令牌，只把短期令牌交给 CLI。停用机器人也会停用该账号。
+
+能和机器人正常对话的人也可以直接说「每天上午 9 点在这里发一条早间提醒」，结果会发回当前私聊或群。私聊中新建的计划绑定发起人，CLI 配置为个人账号时使用发起人的授权，配置为服务账号时使用项目账号。群聊和后台创建的计划以项目服务身份执行。发起人可以在原会话暂停或恢复自己的计划。
+
+服务恢复时跳过错过的触发点。已入队的任务和已登记的消息投递继续恢复。同一计划的每次触发都独立入队，已有运行仍在执行或待确认时，后续触发照常入队。后台可以分别查看任务和投递状态，重试已确认失败的投递。
+
+## 项目用户和 CLI 个人授权
+
+来自飞书渠道的已验证身份和业务应用传入的用户标识会登记到对应项目。项目的「用户」页可查看用户、授权的飞书或 GitHub 账号、权限范围和到期时间，也可以停用用户或撤销授权。个人凭证加密存储在 MySQL 中。
+
+个人凭证到期时，执行器会尝试刷新。需要重新授权时，私聊计划会暂停并通过原私聊告知发起人。后台撤销授权会删除该连接的凭证，并暂停依赖它的私聊计划。发起人在原私聊重新授权后，可以说「恢复计划」并附上计划 ID。飞书计划必须保存可信创建人，个人凭证必须关联当前项目用户。
+
 ## 部署到另一台机器
 
 ### Docker 部署
@@ -97,7 +115,7 @@ Agent 的模型选择页同时配置上下文、输出、主模型调用、工�
 
 CLI 程序位于 `AGENT_CLI_ROOT/<软件>/<版本>/bin/<程序>`，本机默认根目录为 `.local/cli`。从 Docker 镜像读取内置程序，二进制部署时由部署人员准备。登记时检查实际程序报告的版本，默认参数 `--version`。配套 Skill 可在公共 Skill 页上传或从 GitHub 导入，也可以从 `AGENT_CLI_ROOT/skills/<目录标识>/SKILL.md` 加载，目录中可附带参考文件。发布后从 CLI 资源关联。Agent 只需选择 CLI，并为这项绑定指定执行身份。
 
-`agent-browser` 使用官方 CLI。登记入口为 `agent-browser/<版本>/bin/agent-browser`，账号模式选「不需要账号」。用官方 `agent-browser install` 准备 Chrome for Testing，再用 `AGENT_BROWSER_EXECUTABLE_PATH` 指定其可执行文件，或在该 CLI 的版本目录放名为 `chrome` 的可执行文件链接。通过 `AGENT_BROWSER_ALLOWED_DOMAINS` 配置可访问域名，逗号分隔，默认 `example.com,example.org`。每个租户会话单独使用一个浏览器会话，截图可以通过现有文件工具发布。 [官方安装说明](https://agent-browser.dev/installation)
+`agent-browser` 使用官方 CLI。登记入口为 `agent-browser/<版本>/bin/agent-browser`，账号模式选「不需要账号」。用官方 `agent-browser install` 准备 Chrome for Testing，再用 `AGENT_BROWSER_EXECUTABLE_PATH` 指定其可执行文件，或在该 CLI 的版本目录放名为 `chrome` 的可执行文件链接。通过 `AGENT_BROWSER_ALLOWED_DOMAINS` 配置可访问域名，逗号分隔，默认 `example.com,example.org`。将它设为 `*` 可打开任意 HTTP 或 HTTPS 域名。每个租户会话单独使用一个浏览器会话，修改域名配置后会切换到采用新配置的浏览器会话。截图可以通过现有文件工具发布。 [官方安装说明](https://agent-browser.dev/installation)
 
 绑定平台公共 `lark-cli` 或 `gh` 并选择「个人账号」后，首次使用会在飞书收到授权链接。私聊直接回复原消息，群聊则私发给请求人。完成授权后可重新发送原请求。飞书沿用机器人应用的凭证，核对授权账号与消息发起人。默认请求文档创建、文档读取和离线续期权限，可以用 `AGENT_FEISHU_CLI_SCOPES` 配置业务需要的用户权限。GitHub 使用 GitHub App 的设备授权，启用 Device Flow 后，把公开的 Client ID 设置为 `AGENT_GITHUB_CLI_CLIENT_ID`。
 

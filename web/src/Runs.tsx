@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Activity, ClipboardCopy, Download, KeyRound, Plus, RefreshCw } from 'lucide-react'
-import { api, dateTime, downloadPath, errorText, params, rows, runPath } from './api'
+import { api, dateTime, downloadPath, errorText, listItems, params, runPath } from './api'
 import type { APIKey, Call, Run } from './api'
 import { terminalStatuses } from './console'
 import {
@@ -18,7 +18,7 @@ import {
 } from './ui'
 
 export const listRuns = (tenant: string) =>
-  api<Run[] | { items: Run[] }>(runPath() + params({ tenant_id: tenant })).then(rows)
+  listItems<Run>(runPath() + params({ tenant_id: tenant }))
 
 export function Runs({
   tenant,
@@ -130,6 +130,8 @@ function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onCh
   const selectedCall = callID || unknown[0]?.id || ''
   async function submit(action: 'cancel' | 'resolve', event?: FormEvent) {
     event?.preventDefault()
+    if (action === 'cancel' && run?.status === 'needs_attention' &&
+      !window.confirm('取消任务并放行后续任务？已发出的工具调用结果仍待核对。')) return
     setBusy(true)
     setError('')
     try {
@@ -193,20 +195,14 @@ function RunDetail({ tenant, id, onChanged }: { tenant: string; id: string; onCh
           <dd>{run.compactions ?? 0}</dd>
         </div>
       </dl>
-      {run.error && (
-        <Notice
-          message={
-            typeof run.error === 'string' ? run.error : run.error.message || run.error.code || '运行失败'
-          }
-        />
-      )}
-      {!terminalStatuses.includes(run.status) && run.status !== 'needs_attention' && (
+      {run.error && <Notice message={run.error} />}
+      {!terminalStatuses.includes(run.status) && (
         <button
           className="secondary fit"
-          disabled={busy || run.cancel_requested}
+          disabled={busy || (run.cancel_requested && run.status !== 'needs_attention')}
           onClick={() => void submit('cancel')}
         >
-          {run.cancel_requested ? '已请求取消' : '取消任务'}
+          {run.cancel_requested && run.status !== 'needs_attention' ? '已请求取消' : '取消任务'}
         </button>
       )}
       {run.status === 'needs_attention' && (
@@ -314,12 +310,7 @@ function ToolDetail({ call }: { call: Call }) {
 
 export function Keys({ tenant }: { tenant: string }) {
   const list = useResourceData(
-    () =>
-      api<(APIKey | string)[] | { items: (APIKey | string)[] }>(
-        '/keys' + params({ tenant_id: tenant }),
-      ).then((response) =>
-        rows(response).map((item) => (typeof item === 'string' ? { id: item, application_id: '' } : item)),
-      ),
+    () => listItems<APIKey>('/keys' + params({ tenant_id: tenant })),
     [tenant],
   )
   const [show, setShow] = useState(false)
@@ -354,12 +345,11 @@ export function Keys({ tenant }: { tenant: string }) {
     }
   }
   async function remove() {
+    if (!revoke) return
     setBusy(true)
     setError('')
     try {
-      const id = revoke?.id ?? revoke?.key_id
-      if (!id) throw new Error('未获取到凭证标识')
-      await api('/keys/' + encodeURIComponent(id) + params({ tenant_id: tenant }), 'DELETE')
+      await api('/keys/' + encodeURIComponent(revoke.id) + params({ tenant_id: tenant }), 'DELETE')
       setRevoke(undefined)
       list.reload()
     } catch (err) {
@@ -406,35 +396,31 @@ export function Keys({ tenant }: { tenant: string }) {
                 </thead>
                 <tbody>
                   {list.data.map((item) => (
-                    <tr key={item.id ?? item.key_id}>
+                    <tr key={item.id}>
                       <td>
-                        <strong>{item.application_id || '—'}</strong>
+                        <strong>{item.application_id}</strong>
                       </td>
                       <td>
-                        <code>{item.id ?? item.key_id}</code>
+                        <code>{item.id}</code>
                       </td>
                       <td>
-                        <Status value={item.enabled === false ? 'disabled' : 'enabled'} />
+                        <Status value="enabled" />
                       </td>
                       <td>{dateTime(item.created_at)}</td>
                       <td>
                         <div className="row-actions">
-                          {item.application_id && (
-                            <button className="text-button" onClick={() => open(item.application_id)}>
-                              签发新 Key
-                            </button>
-                          )}
-                          {item.enabled !== false && (
-                            <button
-                              className="text-button danger-text"
-                              onClick={() => {
-                                setError('')
-                                setRevoke(item)
-                              }}
-                            >
-                              撤销
-                            </button>
-                          )}
+                          <button className="text-button" onClick={() => open(item.application_id)}>
+                            签发新 Key
+                          </button>
+                          <button
+                            className="text-button danger-text"
+                            onClick={() => {
+                              setError('')
+                              setRevoke(item)
+                            }}
+                          >
+                            撤销
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -492,7 +478,7 @@ export function Keys({ tenant }: { tenant: string }) {
         <Drawer title="撤销应用凭证" onClose={() => setRevoke(undefined)}>
           <div className="form-stack">
             <p>撤销后，使用此 Key 的请求将失去访问权限。</p>
-            <code>{revoke.id ?? revoke.key_id}</code>
+            <code>{revoke.id}</code>
             {error && <Notice message={error} />}
             <button className="danger fit" onClick={remove} disabled={busy}>
               确认撤销

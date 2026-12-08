@@ -165,5 +165,5 @@ func (a *API) principal(ctx context.Context, c *app.RequestContext) (domain.Prin
 	if bad {
 		return domain.Principal{}, domain.ErrInvalid
 	}
-	return p, nil
+	return a.Users.Observe(ctx, p, "api", p.App, "")
 }

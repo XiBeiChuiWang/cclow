@@ -61,6 +61,11 @@ func (s *Store) PublishCLIProfile(ctx context.Context, resource domain.Resource,
 				return struct{}{}, err
 			}
 		}
+		if account.ProjectUserID != "" {
+			if err := activeProjectUser(ctx, tx, resource.Tenant, account.ProjectUserID); err != nil {
+				return struct{}{}, err
+			}
+		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO cli_account_credentials
 			(tenant_id,account_id,profile_id,ciphertext,updated_at) VALUES (?,?,?,?,UTC_TIMESTAMP(6))
 			AS next ON DUPLICATE KEY UPDATE profile_id=next.profile_id,ciphertext=next.ciphertext,updated_at=next.updated_at`,
@@ -68,6 +73,19 @@ func (s *Store) PublishCLIProfile(ctx context.Context, resource domain.Resource,
 		return struct{}{}, err
 	})
 	return err
+}
+
+// CLIProfileCiphertext reads one committed generation for account display.
+func (s *Store) CLIProfileCiphertext(ctx context.Context, tenant, account, profile string) ([]byte, error) {
+	var result []byte
+	err := s.db.QueryRowContext(ctx, `SELECT ciphertext FROM cli_account_credentials
+		WHERE tenant_id=? AND account_id=? AND profile_id=?`, tenant, account, profile).Scan(&result)
+	return result, mapMissing(err)
+}
+
+func (s *Store) ListCLIAccountRevisions(ctx context.Context, tenant string) ([]domain.Resource, error) {
+	return readResources(ctx, s.db, currentResourceFields+
+		` WHERE rsrc.tenant_id=? AND rsrc.kind='account' AND `+currentProject+` ORDER BY rsrc.id`, tenant)
 }
 
 // Fresh authorization can restore only the exact tombstone it observed.

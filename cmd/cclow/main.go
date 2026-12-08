@@ -153,8 +153,11 @@ func run() error {
 		return fmt.Errorf("AGENT_WORKERS must be between 1 and 64")
 	}
 	fs := feishu.New(store, secrets, localexec)
+	schedules := &application.ScheduleService{Repository: store}
+	users := &application.UserService{Repository: store}
+	fs.SetUserService(users)
 	accounts := &application.PersonalCLIAccounts{
-		Catalog: store, Secrets: secrets,
+		Catalog: store, Secrets: secrets, Users: users,
 		Credentials: application.EncryptedCLICredentials{Repository: store, Secrets: secrets},
 		Drivers: map[string]application.PersonalCLIDriver{
 			"platform:lark-cli": feishu.PersonalCLI{Manager: fs, Scopes: os.Getenv("AGENT_FEISHU_CLI_SCOPES")},
@@ -163,18 +166,24 @@ func run() error {
 	}
 	worker := &runtime.Worker{
 		Store: store, Model: provider, Local: localexec, MCP: mcpExec,
-		Secrets: secrets, Accounts: accounts,
+		Secrets: secrets, Accounts: accounts, ScheduleTools: fs.ScheduleTools(schedules), Users: users,
 		CLIAuthRequired: func(run domain.Run, tool domain.ToolDefinition) string {
 			return fs.CLIAuthRequired(ctx, accounts, run, tool)
 		},
 		Files: localexec, Bus: bus, Workers: concurrency,
 	}
 	workers := worker.Start(ctx)
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		application.RunScheduler(ctx, store, func(err error) { slog.Warn("schedule dispatch", "error", err) })
+	}()
 	fs.Start(ctx)
 	address := env("AGENT_LISTEN", "127.0.0.1:18080")
 	hlog.SetLevel(hlog.LevelWarn)
 	h := server.New(server.WithHostPorts(address), server.WithSenseClientDisconnection(true), server.WithMaxRequestBodySize(12<<20), server.WithExitWaitTime(5*time.Second))
-	api := &httpapi.API{Store: store, Files: localexec, Secrets: secrets, Model: provider, MCP: mcpExec, Feishu: fs, Bus: bus, Ready: store.PingContext, WebRoot: paths.web}
+	api := &httpapi.API{Store: store, Files: localexec, Secrets: secrets, Model: provider, MCP: mcpExec, Feishu: fs, Schedules: schedules,
+		Bus: bus, Ready: store.PingContext, WebRoot: paths.web, Users: users, CLIAccounts: accounts}
 	api.Register(h, user, pw, env("AGENT_SECURE_COOKIE", "false") == "true")
 	errc := make(chan error, 1)
 	go func() { errc <- h.Run() }()
@@ -191,6 +200,10 @@ func run() error {
 	defer stopDrain()
 	select {
 	case <-workers:
+	case <-drain.Done():
+	}
+	select {
+	case <-schedulerDone:
 	case <-drain.Done():
 	}
 	select {

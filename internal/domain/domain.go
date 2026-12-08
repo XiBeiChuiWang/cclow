@@ -21,6 +21,9 @@ type Principal struct {
 	Tenant string `json:"tenant_id"`
 	App    string `json:"application_id"`
 	User   string `json:"user_id,omitempty"`
+
+	ProjectUserID string `json:"-"`
+	UserIssuer    string `json:"-"`
 }
 
 func (p Principal) Subject() string {
@@ -54,10 +57,11 @@ type Policy struct {
 	MaxCompactions   int `json:"max_compactions"`
 }
 type Binding struct {
-	Ref     Ref      `json:"ref"`
-	Mode    string   `json:"mode,omitempty"`
-	Account string   `json:"account,omitempty"`
-	Tools   []string `json:"tools,omitempty"`
+	Ref               Ref      `json:"ref"`
+	Mode              string   `json:"mode,omitempty"`
+	Account           string   `json:"account,omitempty"`
+	BackgroundAccount string   `json:"background_account,omitempty"`
+	Tools             []string `json:"tools,omitempty"`
 }
 type Agent struct {
 	Prompt       string    `json:"prompt"`
@@ -199,6 +203,10 @@ type Run struct {
 	Compactions      int        `json:"compactions,omitempty"`
 	Files            []File     `json:"files,omitempty"`
 	Origin           *Origin    `json:"origin,omitempty"`
+
+	Schedule      *ScheduledRun `json:"schedule,omitempty"`
+	ProjectUserID string        `json:"-"`
+	UserIssuer    string        `json:"-"`
 }
 
 func Terminal(status string) bool {
@@ -263,12 +271,18 @@ type MCPConfig struct {
 	Tools    []ToolDefinition  `json:"tools,omitempty"`
 }
 type Account struct {
-	Provider  string            `json:"provider"`
-	Owner     string            `json:"owner"`
-	SecretEnv map[string]string `json:"secret_env"`
-	Profile   string            `json:"profile,omitempty"`
-	Managed   bool              `json:"managed,omitempty"`
-	ExpiresAt *time.Time        `json:"expires_at,omitempty"`
+	Provider        string            `json:"provider"`
+	Owner           string            `json:"owner"`
+	SecretEnv       map[string]string `json:"secret_env"`
+	Profile         string            `json:"profile,omitempty"`
+	Managed         bool              `json:"managed,omitempty"`
+	ExpiresAt       *time.Time        `json:"expires_at,omitempty"`
+	FeishuBindingID string            `json:"feishu_binding_id,omitempty"`
+
+	ProjectUserID string              `json:"project_user_id,omitempty"`
+	UserIssuer    string              `json:"user_issuer,omitempty"`
+	Metadata      *CLIAccountMetadata `json:"authorization_metadata,omitempty"`
+	AuthorizedAt  *time.Time          `json:"authorized_at,omitempty"`
 }
 type SkillConfig struct {
 	Text        string             `json:"text"`
@@ -297,9 +311,9 @@ type Invocation struct {
 	Resource               Resource
 	Credential             string
 	Env                    map[string]string
-	Profile                string
-	CLIFailedBeforeRequest func([]string, int, []byte) bool `json:"-"`
+	CLIFailedWithoutEffect func([]string, int, []byte) bool `json:"-"`
 	CLIArgs                []string
+	CLIResult              *ToolResult `json:"-"`
 	InputFiles             []File
 }
 type Executor interface {

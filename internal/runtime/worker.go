@@ -25,6 +25,8 @@ type Worker struct {
 	Model           domain.Model
 	Local           domain.Executor
 	MCP             domain.Executor
+	ScheduleTools   domain.Executor
+	Users           *application.UserService
 	Secrets         domain.CredentialResolver
 	Accounts        application.CLIAccountResolver
 	CLIAuthRequired func(domain.Run, domain.ToolDefinition) string
@@ -88,7 +90,7 @@ func (w *Worker) ProcessNext(ctx context.Context, owner string) error {
 	defer close(stop)
 	go w.watch(work, stop, cancel, lease)
 	// Reconcile effects before checking budgets or cancellation.
-	if e = w.recover(ctx, lease, &r); e != nil || r.Status == "needs_attention" {
+	if e = w.recover(ctx, lease, &r); e != nil || r.Status != "running" {
 		return e
 	}
 	for ctx.Err() == nil {
@@ -101,10 +103,17 @@ func (w *Worker) ProcessNext(ctx context.Context, owner string) error {
 		if r.Status != "running" {
 			return nil
 		}
+		if err := w.validateRunIdentity(ctx, r); err != nil {
+			return w.finishIdentityError(ctx, lease, &r, err)
+		}
 		// A manual compaction may already have committed its summary before
 		// the worker lost its lease or stopped before marking it complete.
 		if r.Kind == "compaction" && r.Compactions > 0 {
 			return w.finish(ctx, lease, &r, "succeeded", "", nil)
+		}
+		if reply := completedScheduleReply(r); reply != "" {
+			msg := domain.Message{ID: NewID("msg"), RunID: r.ID, Role: "assistant", Text: reply}
+			return w.finish(ctx, lease, &r, "succeeded", "", &msg)
 		}
 		current, e := w.settings(ctx, r)
 		if e != nil {
@@ -131,7 +140,7 @@ func (w *Worker) ProcessNext(ctx context.Context, owner string) error {
 			if e != nil {
 				return e
 			}
-			if r.Status == "needs_attention" {
+			if r.Status != "running" {
 				return nil
 			}
 			continue
@@ -500,9 +509,6 @@ func (w *Worker) settings(ctx context.Context, r domain.Run) (resolvedAgent, err
 
 func (w *Worker) projectEnabled(ctx context.Context, tenant string) error {
 	project, err := w.Store.GetResource(ctx, "", "tenant", tenant, 0)
-	if errors.Is(err, domain.ErrNotFound) {
-		return nil
-	}
 	if err != nil {
 		return err
 	}

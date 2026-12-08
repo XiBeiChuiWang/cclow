@@ -16,11 +16,12 @@ import (
 )
 
 const agentBrowser = "agent-browser"
+const allBrowserDomains = "*"
 
 // runAgentBrowser keeps connection and storage settings under the executor's
 // control. Tool calls only describe actions within the selected browser.
 func (e *Executor) runAgentBrowser(ctx context.Context, in domain.Invocation, workspace, entry string, cfg domain.CLIConfig, args []string) domain.ToolResult {
-	if in.Profile != "" || len(in.Env) != 0 {
+	if len(in.Env) != 0 {
 		return failed("agent-browser 使用独立的会话浏览器，请将 CLI 账号模式设为「不需要账号」")
 	}
 	domains := strings.TrimSpace(os.Getenv("AGENT_BROWSER_ALLOWED_DOMAINS"))
@@ -39,7 +40,7 @@ func (e *Executor) runAgentBrowser(ctx context.Context, in domain.Invocation, wo
 	case "skills", "snapshot", "get", "screenshot", "close":
 		// These commands do not send mutating browser actions. A normal
 		// exit with an error can be reported to the Agent directly.
-		in.CLIFailedBeforeRequest = func([]string, int, []byte) bool { return true }
+		in.CLIFailedWithoutEffect = func([]string, int, []byte) bool { return true }
 	}
 	return e.run(ctx, in, workspace, entry, argv, settings)
 }
@@ -47,7 +48,8 @@ func (e *Executor) runAgentBrowser(ctx context.Context, in domain.Invocation, wo
 func (e *Executor) agentBrowserSettings(run domain.Run, cfg domain.CLIConfig, domains string) (map[string]string, error) {
 	deployment := sha256.Sum256([]byte(e.root))
 	directory := filepath.Join(os.TempDir(), "cclow-ab-"+hex.EncodeToString(deployment[:8]))
-	identity := sha256.Sum256([]byte(run.Tenant + "\x00" + run.ConversationID))
+	// The browser daemon retains the network policy it was launched with.
+	identity := sha256.Sum256([]byte(run.Tenant + "\x00" + run.ConversationID + "\x00" + domains))
 	session := hex.EncodeToString(identity[:10])
 	if len(filepath.Join(directory, session+".sock")) > 103 {
 		// Some hosts use a long TMPDIR. The directory is private to the
@@ -79,9 +81,11 @@ func (e *Executor) agentBrowserSettings(run domain.Run, cfg domain.CLIConfig, do
 		"AGENT_BROWSER_CONFIG":             filepath.Join(directory, "config.json"),
 		"AGENT_BROWSER_SESSION":            session,
 		"AGENT_BROWSER_SOCKET_DIR":         directory,
-		"AGENT_BROWSER_ALLOWED_DOMAINS":    domains,
 		"AGENT_BROWSER_CONTENT_BOUNDARIES": "1",
 		"AGENT_BROWSER_MAX_OUTPUT":         "16000",
+	}
+	if domains != allBrowserDomains {
+		settings["AGENT_BROWSER_ALLOWED_DOMAINS"] = domains
 	}
 	chrome := os.Getenv("AGENT_BROWSER_EXECUTABLE_PATH")
 	explicitChrome := chrome != ""
@@ -183,6 +187,9 @@ func browserOperand(value string) bool {
 }
 
 func allowedBrowserHost(host, domains string) bool {
+	if domains == allBrowserDomains {
+		return true
+	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	for _, raw := range strings.Split(domains, ",") {
 		domain := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")

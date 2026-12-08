@@ -39,10 +39,14 @@ func toolMessage(runID string, c domain.ToolCall) domain.Message {
 	return domain.Message{ID: NewID("msg"), RunID: runID, Role: "tool", ToolID: c.ID, Text: c.Result}
 }
 func (w *Worker) executor(kind string) domain.Executor {
-	if kind == "mcp" {
+	switch kind {
+	case "mcp":
 		return w.MCP
+	case scheduleToolKind:
+		return w.ScheduleTools
+	default:
+		return w.Local
 	}
-	return w.Local
 }
 
 func (w *Worker) recover(ctx context.Context, l domain.Lease, r *domain.Run) error {
@@ -68,7 +72,7 @@ func (w *Worker) recover(ctx context.Context, l domain.Lease, r *domain.Run) err
 		if e := w.toolResult(ctx, l, r, i, outcome); e != nil {
 			return e
 		}
-		if r.Status == "needs_attention" {
+		if r.Status != "running" {
 			return nil
 		}
 	}
@@ -100,14 +104,30 @@ func (w *Worker) runTool(ctx, execCtx context.Context, l domain.Lease, r *domain
 	if e != nil {
 		return e
 	}
+	if isScheduledPersonalCLI(*r, c.Definition) {
+		if e := w.trackPersonalScheduleCLI(execCtx, *r, c.Definition); e != nil {
+			return e
+		}
+	}
 	in, e := w.invocation(execCtx, *r, c, true)
 	if e != nil {
+		if isScheduledPersonalCLI(*r, c.Definition) {
+			if errors.Is(e, application.ErrCLIAuthRequired) {
+				return w.pauseForPersonalAuthorization(ctx, l, r, c.Definition)
+			}
+			if errors.Is(e, domain.ErrUserDisabled) {
+				return w.finishIdentityError(ctx, l, r, e)
+			}
+		}
 		if errors.Is(e, application.ErrCLIAuthRequired) && w.CLIAuthRequired != nil {
 			if hint := w.CLIAuthRequired(*r, c.Definition); hint != "" {
 				return w.toolResult(ctx, l, r, i, domain.ToolResult{State: "failed", Text: "CLI_AUTH_REQUIRED: " + hint})
 			}
 		}
 		return w.toolResult(ctx, l, r, i, domain.ToolResult{State: "failed", Text: e.Error()})
+	}
+	if in.CLIResult != nil {
+		return w.toolResult(ctx, l, r, i, *in.CLIResult)
 	}
 	ex := w.executor(c.Definition.Kind)
 	if ex == nil {
@@ -155,11 +175,17 @@ func (w *Worker) toolResult(ctx context.Context, l domain.Lease, r *domain.Run, 
 		events := []domain.Event{toolEvent(n.ID, *c)}
 		switch c.State {
 		case "unknown":
+			n.ErrorCode = "TOOL_RESULT_UNKNOWN"
+			n.Error = trimUTF8(c.Result, 1000)
+			if n.Schedule != nil {
+				n.Status = "failed"
+				messages := []domain.Message{toolMessage(n.ID, *c)}
+				messages = append(messages, skip(n, i+1, "未执行：上一工具结果无法确认，定时任务已结束")...)
+				return messages, events, nil, nil
+			}
 			n.Status = "needs_attention"
 			t := time.Now().UTC()
 			n.PausedAt = &t
-			n.ErrorCode = "TOOL_RESULT_UNKNOWN"
-			n.Error = trimUTF8(c.Result, 1000)
 			return nil, events, nil, nil
 		case "failed":
 			msg := []domain.Message{toolMessage(n.ID, *c)}

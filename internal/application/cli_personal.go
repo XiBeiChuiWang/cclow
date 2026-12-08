@@ -23,7 +23,7 @@ type PersonalCLIDriver interface {
 }
 
 type cliFailureClassifier interface {
-	FailedBeforeRequest([]string, int, []byte) bool
+	FailedWithoutEffect([]string, int, []byte) bool
 }
 
 type CLIAuthNotice struct {
@@ -45,6 +45,7 @@ type PersonalCLIAccounts struct {
 	Secrets     domain.CredentialResolver
 	Drivers     map[string]PersonalCLIDriver
 	Credentials ManagedCLICredentials
+	Users       *UserService
 	mu          sync.Mutex
 	pending     map[string]*pendingCLIAuth
 }
@@ -53,12 +54,16 @@ func (a *PersonalCLIAccounts) ResolveCLIAccount(ctx context.Context, p domain.Pr
 	base := CatalogCLIAccounts{Catalog: a.Catalog, Secrets: a.Secrets}
 	provider := tool.Scope + ":" + tool.ResourceID
 	driver := a.Drivers[provider]
+	base.serviceDriver, _ = driver.(cliServiceDriver)
 	if !personalCLI(tool) || driver == nil {
 		credential, err := base.ResolveCLIAccount(ctx, p, tool)
 		if classifier, ok := driver.(cliFailureClassifier); ok {
-			credential.FailedBeforeRequest = classifier.FailedBeforeRequest
+			credential.FailedWithoutEffect = classifier.FailedWithoutEffect
 		}
 		return credential, err
+	}
+	if err := a.Users.RequireEnabled(ctx, p.Tenant, p.ProjectUserID); err != nil {
+		return CLICredentials{}, err
 	}
 	resource, account, err := base.personalResource(ctx, p, provider)
 	if err != nil {
@@ -81,6 +86,9 @@ func (a *PersonalCLIAccounts) ResolveCLIAccount(ctx context.Context, p domain.Pr
 	defer cancel()
 	env, updated, resolveErr := driver.ResolveToken(probe, p, data)
 	if saveErr := finish(updated); saveErr != nil {
+		if errors.Is(saveErr, domain.ErrConflict) || errors.Is(saveErr, domain.ErrNotFound) {
+			return CLICredentials{}, ErrCLIAuthRequired
+		}
 		slog.Warn("save or close CLI credential checkout", "error", saveErr)
 		return CLICredentials{}, errors.New("暂时无法保存个人 CLI 凭证")
 	}
@@ -89,23 +97,26 @@ func (a *PersonalCLIAccounts) ResolveCLIAccount(ctx context.Context, p domain.Pr
 	}
 	credential := CLICredentials{Env: env, Arguments: driver.Arguments}
 	if classifier, ok := driver.(cliFailureClassifier); ok {
-		credential.FailedBeforeRequest = classifier.FailedBeforeRequest
+		credential.FailedWithoutEffect = classifier.FailedWithoutEffect
 	}
 	return credential, nil
 }
 
 func personalCLI(tool domain.ToolDefinition) bool {
-	return tool.Mode == "personal" || tool.Mode == "user"
+	return tool.Mode == "personal"
 }
 
 // Begin starts a short-lived provider session without holding the Run lease.
 func (a *PersonalCLIAccounts) Begin(ctx context.Context, p domain.Principal, tool domain.ToolDefinition, requestID string, notify func(context.Context, CLIAuthNotice) error) bool {
 	provider := tool.Scope + ":" + tool.ResourceID
 	driver := a.Drivers[provider]
-	if a.Credentials == nil || driver == nil || !personalCLI(tool) || p.User == "" || p.Tenant == "" || p.App == "" || ctx.Err() != nil {
+	if a.Credentials == nil || driver == nil || !personalCLI(tool) || p.ProjectUserID == "" || p.UserIssuer == "" || p.User == "" || p.Tenant == "" || p.App == "" || ctx.Err() != nil {
 		return false
 	}
-	sum := sha256.Sum256([]byte(p.Tenant + "\x00" + p.App + "\x00" + p.User + "\x00" + provider))
+	if err := a.Users.RequireEnabled(ctx, p.Tenant, p.ProjectUserID); err != nil {
+		return false
+	}
+	sum := sha256.Sum256([]byte(p.Tenant + "\x00" + p.ProjectUserID + "\x00" + provider))
 	id := "cli-" + hex.EncodeToString(sum[:16])
 	a.mu.Lock()
 	if a.pending == nil {
@@ -162,7 +173,7 @@ func (a *PersonalCLIAccounts) Begin(ctx context.Context, p domain.Principal, too
 			}
 			return
 		}
-		if err := a.save(work, account, p.App+"/"+p.User, provider, data); err != nil {
+		if err := a.save(work, account, p, provider, driver, data); err != nil {
 			slog.Warn("publish personal CLI authorization", "provider", provider, "error", err)
 			_ = send(CLIAuthNotice{Text: "无法保存个人授权。请重新发送原请求。"})
 			return
@@ -191,7 +202,7 @@ func (a *PersonalCLIAccounts) accountForConsent(ctx context.Context, principal d
 	r := domain.Resource{Tenant: principal.Tenant, Kind: "account", ID: id, Name: "个人授权 · " + provider, Enabled: true}
 	for _, row := range rows {
 		var acc domain.Account
-		if json.Unmarshal(row.Data, &acc) != nil || acc.Provider != provider || acc.Owner != owner {
+		if json.Unmarshal(row.Data, &acc) != nil || acc.Provider != provider || acc.Owner != owner || !acc.Managed || !personalAccountMatches(acc, principal) {
 			continue
 		}
 		if r.Version != 0 || !row.Enabled {
@@ -212,13 +223,29 @@ func (a *PersonalCLIAccounts) accountForConsent(ctx context.Context, principal d
 	return r, err
 }
 
-func (a *PersonalCLIAccounts) save(ctx context.Context, r domain.Resource, owner, provider string, data []byte) error {
+func (a *PersonalCLIAccounts) save(ctx context.Context, r domain.Resource, principal domain.Principal, provider string, driver PersonalCLIDriver, data []byte) error {
 	r.Enabled = true
 	profileID := "cli-" + rand.Text()
+	now := time.Now().UTC()
+	account := domain.Account{Provider: provider, Owner: principal.App + "/" + principal.User, Profile: profileID, Managed: true,
+		ProjectUserID: principal.ProjectUserID, UserIssuer: principal.UserIssuer, AuthorizedAt: &now}
+	if parser, ok := driver.(cliMetadataReader); ok {
+		metadata, err := parser.AccountMetadata(principal, data)
+		if err != nil {
+			return err
+		}
+		account.Metadata = &metadata
+	}
 	var err error
-	r.Data, err = json.Marshal(domain.Account{Provider: provider, Owner: owner, Profile: profileID, Managed: true})
+	r.Data, err = json.Marshal(account)
 	if err != nil {
 		return err
 	}
-	return a.Credentials.Publish(ctx, r, profileID, data)
+	if err := a.Credentials.Publish(ctx, r, profileID, data); err != nil {
+		return err
+	}
+	if a.Users != nil && provider == "platform:lark-cli" && account.Metadata != nil && account.Metadata.DisplayName != "" && principal.UserIssuer != "" {
+		_, _ = a.Users.Observe(ctx, principal, "feishu", principal.UserIssuer, account.Metadata.DisplayName)
+	}
+	return nil
 }

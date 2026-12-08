@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"gitlab.yosein.com/shawn/cclow/internal/adapters/localexec"
 	"gitlab.yosein.com/shawn/cclow/internal/application"
 	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
@@ -33,6 +36,77 @@ func TestGroupCommandUsesTrustedMentionActorAndThread(t *testing.T) {
 	if _, _, err = decodeInbox(raw, resource, cfg, "ou_bot"); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("accepted a different app %v", err)
 	}
+}
+
+func TestStandaloneAttachmentUsesCanonicalInboxMetadata(t *testing.T) {
+	for _, tc := range []struct{ kind, content, key, name, mime string }{
+		{"image", `{"image_key":"img_fixture"}`, "img_fixture", "diagram.png", "image/png"},
+		{"file", `{"file_key":"file_fixture","file_name":"report.pdf"}`, "file_fixture", "report.pdf", "application/pdf"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			bot := botResource("bot", "cli_bot")
+			in, accepted, err := decodeInbox(eventWithContent(t, tc.kind, tc.content), bot, bindingConfig{AppID: "cli_bot", GroupMode: "mention"}, "ou_bot")
+			if err != nil || !accepted {
+				t.Fatalf("expected attachment receipt: %v", err)
+			}
+			var metadata inboxMetadata
+			want := []inboxAttachment{{Kind: tc.kind, Key: tc.key}}
+			if tc.kind == "file" {
+				want[0].Name = tc.name
+			}
+			if json.Unmarshal([]byte(in.Payload), &metadata) != nil || !slices.Equal(metadata.Attachments, want) {
+				t.Fatalf("receipt contains unexpected attachment metadata: %s", in.Payload)
+			}
+			store := &postFixture{fixtureStore: fixtureStore{bindings: []domain.Resource{bot}}}
+			files := localexec.New(t.TempDir(), t.TempDir())
+			manager := New(store, fixtureCredentials{}, files)
+			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/open-apis/auth/v3/tenant_access_token/internal":
+					io.WriteString(w, `{"code":0,"tenant_access_token":"fixture-token","expire":3600}`)
+				case "/open-apis/im/v1/messages/om_original/resources/" + tc.key:
+					if r.URL.Query().Get("type") != tc.kind {
+						t.Errorf("wrong resource type: %s", r.URL)
+					}
+					w.Header().Set("Content-Type", tc.mime)
+					w.Header().Set("Content-Disposition", `attachment; filename="diagram.png"`)
+					io.WriteString(w, "attachment content")
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer provider.Close()
+			manager.apiBase = provider.URL
+			if err := manager.processInbox(t.Context(), in); err != nil {
+				t.Fatal(err)
+			}
+			if len(store.input.Attachments) != 1 || store.input.Text != "已上传附件："+tc.name {
+				t.Fatalf("unexpected attachment submission: %+v", store.input)
+			}
+		})
+	}
+}
+
+func TestOldStandaloneAttachmentReceiptIsClosed(t *testing.T) {
+	bot := botResource("bot", "cli_bot")
+	store := &closedInboxFixture{postFixture: postFixture{fixtureStore: fixtureStore{bindings: []domain.Resource{bot}}}}
+	manager := New(store, fixtureCredentials{}, nil)
+	old := application.Inbox{Tenant: bot.Tenant, BindingID: bot.ID, MessageID: "om_old", Kind: "file",
+		Payload: `{"app_id":"cli_bot","binding_version":2,"file_key":"file_old","file_name":"old.pdf"}`}
+	if err := manager.processInbox(t.Context(), old); err != nil || store.closed != "om_old" {
+		t.Fatalf("expected old receipt to be closed, got %q, %v", store.closed, err)
+	}
+}
+
+type closedInboxFixture struct {
+	postFixture
+	closed string
+}
+
+func (f *closedInboxFixture) CloseInbox(_ context.Context, in application.Inbox) error {
+	f.closed = in.MessageID
+	return nil
 }
 
 func TestReplyUsesStableTokenAndOriginalMessage(t *testing.T) {
@@ -120,9 +194,18 @@ func TestOutboxDoesNotPostUsingReplacementFeishuApp(t *testing.T) {
 	}))
 	defer s.Close()
 	m.apiBase = s.URL
-	state, _, _ := m.deliver(context.Background(), store, application.Delivery{Tenant: "project", BindingID: "first", MessageID: "om_old"}, 1)
+	state, _, _ := m.deliver(context.Background(), store, application.Delivery{Tenant: "project", BindingID: "first", MessageID: "om_old", Kind: "final"}, 1)
 	if state != "failed" {
 		t.Fatalf("rotated app delivery marked %q", state)
+	}
+}
+
+func TestOutboxRejectsUnsupportedDeliveryKind(t *testing.T) {
+	store := fixtureStore{bindings: []domain.Resource{botResource("first", "cli_original")}}
+	m := New(store, nil, nil)
+	state, detail, _ := m.deliver(t.Context(), store, application.Delivery{Tenant: "project", BindingID: "first", MessageID: "om_old", Kind: "processing"}, 1)
+	if state != "failed" || detail == "" {
+		t.Fatalf("unsupported delivery was marked %q with detail %q", state, detail)
 	}
 }
 

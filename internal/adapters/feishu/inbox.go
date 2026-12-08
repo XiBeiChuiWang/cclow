@@ -22,8 +22,6 @@ type inboxMetadata struct {
 	BindingVersion int64             `json:"binding_version"`
 	Command        string            `json:"command,omitempty"`
 	Authorized     bool              `json:"authorized,omitempty"`
-	FileKey        string            `json:"file_key,omitempty"`
-	FileName       string            `json:"file_name,omitempty"`
 	Attachments    []inboxAttachment `json:"attachments,omitempty"`
 	SkippedFiles   int               `json:"skipped_files,omitempty"`
 }
@@ -124,6 +122,7 @@ func decodeInbox(raw []byte, resource domain.Resource, cfg bindingConfig, bot st
 		if json.Unmarshal([]byte(msg.Content), &content) != nil {
 			return application.Inbox{}, false, domain.ErrInvalid
 		}
+		attachment := inboxAttachment{Kind: msg.Type}
 		switch msg.Type {
 		case "text":
 			text = content.Text
@@ -146,12 +145,15 @@ func decodeInbox(raw []byte, resource domain.Resource, cfg bindingConfig, bot st
 				text = strings.TrimSpace(strings.TrimPrefix(text, command))
 			}
 		case "image":
-			meta.FileKey = content.Image
+			attachment.Key = content.Image
 		case "file":
-			meta.FileKey, meta.FileName = content.File, content.Filename
+			attachment.Key, attachment.Name = content.File, content.Filename
 		}
-		if msg.Type != "text" && !validOpaque(meta.FileKey, 256) {
-			return application.Inbox{}, false, domain.ErrInvalid
+		if msg.Type != "text" {
+			if !validOpaque(attachment.Key, 256) {
+				return application.Inbox{}, false, domain.ErrInvalid
+			}
+			meta.Attachments = []inboxAttachment{attachment}
 		}
 	}
 	if msg.ChatType == "group" && cfg.GroupMode != "all" && !mentioned {
@@ -223,6 +225,17 @@ func (m *Manager) processInbox(ctx context.Context, in application.Inbox) error 
 	if json.Unmarshal([]byte(in.Payload), &meta) != nil || meta.AppID != cfg.AppID {
 		return m.store.CloseInbox(ctx, in)
 	}
+	if (in.Kind == "image" || in.Kind == "file") && len(meta.Attachments) == 0 {
+		return m.store.CloseInbox(ctx, in)
+	}
+	principal, err := m.users.Observe(ctx, domain.Principal{Tenant: in.Tenant, App: "feishu:" + in.BindingID, User: in.Sender},
+		"feishu", meta.AppID, "")
+	if errors.Is(err, domain.ErrUserDisabled) {
+		return m.rejectInbox(ctx, in, "你在当前项目中的用户账号已停用。")
+	}
+	if err != nil {
+		return err
+	}
 	if meta.Command != "" && (!meta.Authorized || !commandEnabled(cfg, meta.Command) || strings.HasPrefix(in.ChatID, "group:") && !slices.Contains(cfg.GroupOperators, in.Sender)) {
 		return m.rejectInbox(ctx, in, "当前会话未授权执行该指令。")
 	}
@@ -243,12 +256,7 @@ func (m *Manager) processInbox(ctx context.Context, in application.Inbox) error 
 	if meta.Command == "/compact" {
 		kind = "compaction"
 	}
-	attachments := meta.Attachments
-	if meta.FileKey != "" {
-		// Receipts created before post support used the top-level file fields.
-		attachments = append(attachments, inboxAttachment{Kind: in.Kind, Key: meta.FileKey, Name: meta.FileName})
-	}
-	if len(attachments) > 0 {
+	if len(meta.Attachments) > 0 {
 		if m.files == nil {
 			return m.rejectInbox(ctx, in, "当前服务未启用附件存储。")
 		}
@@ -257,10 +265,8 @@ func (m *Manager) processInbox(ctx context.Context, in application.Inbox) error 
 			return err
 		}
 		var names []string
-		for _, attachment := range attachments {
-			source := in
-			source.Kind = attachment.Kind
-			file, err := m.download(ctx, cfg, secret, source, inboxMetadata{FileKey: attachment.Key, FileName: attachment.Name}, conversation.ID)
+		for _, attachment := range meta.Attachments {
+			file, err := m.download(ctx, cfg, secret, in, attachment, conversation.ID)
 			if errors.Is(err, domain.ErrInvalid) {
 				meta.SkippedFiles++
 				continue
@@ -281,7 +287,6 @@ func (m *Manager) processInbox(ctx context.Context, in application.Inbox) error 
 		}
 		input.Text += fmt.Sprintf("\n[%d 个附件无法读取。]", meta.SkippedFiles)
 	}
-	principal := domain.Principal{Tenant: in.Tenant, App: "feishu:" + in.BindingID, User: in.Sender}
 	origin := &domain.Origin{BindingID: in.BindingID, MessageID: in.MessageID, ChatID: in.ChatID}
 	digest := sha256.Sum256([]byte(in.MessageID))
 	if _, err = m.store.Submit(ctx, principal, conversation.ID, input, kind, "feishu-"+hex.EncodeToString(digest[:]), origin); err != nil {

@@ -21,6 +21,7 @@ import {
   params,
   previewGitHubSkill,
   resources,
+  retryDelivery,
   saveResource,
 } from './api'
 import type { FeishuStatus, GitHubSkillSource, Kind, Ref, Resource, ResourceCredentials } from './api'
@@ -56,7 +57,7 @@ const array = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]
 const json = (value: unknown) => JSON.stringify(value, null, 2)
 
 type Catalog = Partial<Record<Kind, Resource[]>>
-type Binding = { ref: Ref; mode?: string; account?: string; tools?: string[] }
+type Binding = { ref: Ref; mode?: string; account?: string; background_account?: string; tools?: string[] }
 const getRef = (value: unknown) => value as Ref | undefined
 
 const supportedKinds: Record<string, Kind[]> = {
@@ -249,25 +250,29 @@ export function ResourceArea({
                       </td>
                       <td>v{item.version}</td>
                       <td>
-                        <div className="row-actions">
-                          {area === 'projects' && (
-                            <LinkButton onClick={() => onProject(item.id)}>打开项目</LinkButton>
-                          )}
-                          <button
-                            className="text-button"
-                            onClick={() => (kind === 'agent' ? onAgent(item.id) : setEditing(item))}
-                          >
-                            <Pencil size={14} />
-                            编辑
-                          </button>
-                          {kind === 'agent' && item.enabled && (
-                            <LinkButton onClick={() => onTry(item.id)}>试跑</LinkButton>
-                          )}
-                          <button className="text-button danger-text" onClick={() => setDeleting(item)}>
-                            <Trash2 size={14} />
-                            删除
-                          </button>
-                        </div>
+                        {kind === 'account' && !!item.data.feishu_binding_id ? (
+                          <small>随飞书机器人配置</small>
+                        ) : (
+                          <div className="row-actions">
+                            {area === 'projects' && (
+                              <LinkButton onClick={() => onProject(item.id)}>打开项目</LinkButton>
+                            )}
+                            <button
+                              className="text-button"
+                              onClick={() => (kind === 'agent' ? onAgent(item.id) : setEditing(item))}
+                            >
+                              <Pencil size={14} />
+                              编辑
+                            </button>
+                            {kind === 'agent' && item.enabled && (
+                              <LinkButton onClick={() => onTry(item.id)}>试跑</LinkButton>
+                            )}
+                            <button className="text-button danger-text" onClick={() => setDeleting(item)}>
+                              <Trash2 size={14} />
+                              删除
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -641,7 +646,6 @@ function ResourceForm({
     setCheck(undefined)
     try {
       const result = await checkResource(resource)
-      if (result.ok === false) throw new Error(String(result.message ?? result.error ?? '检查失败'))
       setCheck(result)
       setSuccess('检查通过')
     } catch (err) {
@@ -936,7 +940,6 @@ function ResourceForm({
             </select>
           </Field>
           {field('账号归属', 'owner', { hint: '个人账号填应用 ID/用户 ID。服务账号留空。' })}
-          {field('Profile 路径', 'profile')}
           <Field label="过期时间">
             <input
               type="datetime-local"
@@ -951,6 +954,7 @@ function ResourceForm({
         <div className="fields configuration">
           {field('飞书 App ID', 'app_id', { required: true })}
           {credentialInput('直接填写 App Secret', true)}
+          <small className="wide">机器人配置同时提供一个同名的飞书 CLI 应用账号，可在 Agent 中选择。</small>
           {deselectable('绑定 Agent', 'agent_id', catalog?.agent ?? [])}
           {choice('群聊触发方式', 'group_mode', [
             ['mention', '仅 @ 机器人'],
@@ -1164,8 +1168,7 @@ function AgentEditor({
     setError('')
     setCheck('')
     try {
-      const result = await checkResource(resource)
-      if (result.ok === false) throw new Error(String(result.message ?? result.error ?? '检查失败'))
+      await checkResource(resource)
       setCheck('已保存配置检查通过')
     } catch (err) {
       setError(errorText(err))
@@ -1308,6 +1311,7 @@ function AgentEditor({
                 catalog?.account?.filter(
                   (item) =>
                     !item.data.owner &&
+                    !item.data.managed &&
                     item.data.provider === (source?.tenant_id ? 'project:' : 'platform:') + binding.ref.id,
                 ) ?? []
               return (
@@ -1356,6 +1360,26 @@ function AgentEditor({
                               {accounts.map((account) => (
                                 <option key={account.id} value={account.id}>
                                   {account.name}
+                                </option>
+                              ))}
+                            </select>
+                          </Field>
+                        )}
+                        {binding.ref.id && (
+                          <Field label="后台定时任务账号" hint="用于后台创建的计划及其试运行。">
+                            <select
+                              value={binding.background_account || ''}
+                              onChange={(event) =>
+                                setBindings(kind, index, { ...binding, background_account: event.target.value || undefined })
+                              }
+                            >
+                              <option value="">沿用执行身份</option>
+                              {binding.background_account && !accounts.some((account) => account.id === binding.background_account) && (
+                                <option value={binding.background_account} disabled>{binding.background_account}（不可用）</option>
+                              )}
+                              {accounts.map((account) => (
+                                <option key={account.id} value={account.id} disabled={!account.enabled}>
+                                  {account.name}{account.enabled ? '' : '（已停用）'}
                                 </option>
                               ))}
                             </select>
@@ -1443,7 +1467,7 @@ function Deliveries({ tenant }: { tenant: string }) {
     setRetrying(id)
     setError('')
     try {
-      await api('/deliveries/' + encodeURIComponent(id) + '/retry', 'POST', { tenant_id: tenant })
+      await retryDelivery(tenant, id)
       list.reload()
     } catch (err) {
       setError(errorText(err))
@@ -1483,7 +1507,7 @@ function Deliveries({ tenant }: { tenant: string }) {
                     <td>
                       <code>{item.MessageID}</code>
                     </td>
-                    <td>{['reaction', 'ack', 'processing_reaction'].includes(item.Kind) ? '处理中回执' : '消息回复'}</td>
+                    <td>{item.Kind === 'processing_reaction' ? '处理中回执' : '消息回复'}</td>
                     <td>
                       <Status value={item.State} />
                       {item.LastError && <small className="muted">{item.LastError}</small>}

@@ -14,6 +14,31 @@ import (
 	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
+func TestResponsesRejectsLegacyProtocolName(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("requested provider with unsupported protocol")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer s.Close()
+	_, err := New().Generate(context.Background(), domain.ModelRequest{
+		Config: domain.ModelConfig{Protocol: "openai_responses", Endpoint: s.URL, Model: "test"},
+	}, nil)
+	var providerErr *Error
+	if !errors.As(err, &providerErr) || providerErr.Code != "unsupported_protocol" {
+		t.Fatalf("error = %v, want unsupported protocol", err)
+	}
+}
+
+func TestSeedUsesCanonicalProviderDefault(t *testing.T) {
+	endpoint, err := responseURL("", "seed")
+	if err != nil || endpoint.String() != "https://ark.cn-beijing.volces.com/api/v3/responses" {
+		t.Fatalf("Seed endpoint = %v, %v", endpoint, err)
+	}
+	if endpoint, err := responseURL("", "volcengine_ark"); err == nil {
+		t.Fatalf("old provider name selected default endpoint %s", endpoint)
+	}
+}
+
 func TestResponsesStreamsBeforeCompleting(t *testing.T) {
 	delta := make(chan string, 1)
 	observed := make(chan string, 1)

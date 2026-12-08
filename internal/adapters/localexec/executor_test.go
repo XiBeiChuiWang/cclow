@@ -180,7 +180,7 @@ func TestPublishedFileIsDiscoverableAndIndependentOfWorkspace(t *testing.T) {
 	}
 }
 
-func TestNamedCLIProfilesAreTenantScoped(t *testing.T) {
+func TestCLIHomeIsScopedToTenantAndConversation(t *testing.T) {
 	ctx := context.Background()
 	cliRoot := t.TempDir()
 	path := filepath.Join(cliRoot, "echo", "1", "bin", "echo")
@@ -193,17 +193,20 @@ func TestNamedCLIProfilesAreTenantScoped(t *testing.T) {
 	ex := New(t.TempDir(), cliRoot)
 	in := invocation("cli", `{"args":[]}`, "call")
 	in.Resource.Data, _ = json.Marshal(domain.CLIConfig{Entry: "echo/1/bin/echo", Version: "1"})
-	in.Profile = "account-profile"
 	if got := ex.Execute(ctx, in); got.State != "succeeded" || got.Text != "fresh" {
-		t.Fatalf("first profile %+v", got)
+		t.Fatalf("first invocation %+v", got)
 	}
-	in.Call.ID = "same-tenant"
+	in.Call.ID = "same-conversation"
 	if got := ex.Execute(ctx, in); got.State != "succeeded" || got.Text != "tenant-data" {
-		t.Fatalf("existing profile %+v", got)
+		t.Fatalf("same conversation %+v", got)
+	}
+	in.Run.ConversationID = "conversation2"
+	if got := ex.Execute(ctx, in); got.State != "succeeded" || got.Text != "fresh" {
+		t.Fatalf("different conversation %+v", got)
 	}
 	in.Run.Tenant = "tenant2"
 	if got := ex.Execute(ctx, in); got.State != "succeeded" || got.Text != "fresh" {
-		t.Fatalf("cross-tenant profile %+v", got)
+		t.Fatalf("different tenant %+v", got)
 	}
 }
 
@@ -331,14 +334,14 @@ exit 2
 	ex := New(t.TempDir(), cliRoot)
 	in := invocation("cli", `{"args":["docs","+create"]}`, "call")
 	in.Resource.Data, _ = json.Marshal(domain.CLIConfig{Entry: "fixture/1/bin/fixture", Version: "1"})
-	in.CLIFailedBeforeRequest = func(args []string, code int, stderr []byte) bool {
+	in.CLIFailedWithoutEffect = func(args []string, code int, stderr []byte) bool {
 		return len(args) == 2 && args[1] == "+create" && code == 2 && string(stderr) == "fixture validation"
 	}
 	if got := ex.Execute(context.Background(), in); got.State != "failed" {
 		t.Fatalf("validation failure should leave the conversation runnable: %+v", got)
 	}
 	in.Call.ID = "unknown"
-	in.CLIFailedBeforeRequest = nil
+	in.CLIFailedWithoutEffect = nil
 	if got := ex.Execute(context.Background(), in); got.State != "unknown" {
 		t.Fatalf("the same exit code alone does not prove no external effect: %+v", got)
 	}

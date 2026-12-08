@@ -21,9 +21,10 @@ import {
   debugPath,
   downloadPath,
   errorText,
+  listItems,
+  makeKey,
   params,
   resources,
-  rows,
   runPath,
   streamEvents,
 } from './api'
@@ -35,9 +36,6 @@ import { Empty, Field, Loading, Notice, PageHeading, Status, useResourceData } f
 type HistoryPage = { items: Message[]; next_cursor?: string; has_more?: boolean }
 type PendingFile = FileInfo & { mode: string }
 const initialMessages = { items: [] as Message[] }
-const makeKey = () =>
-  globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + '-' + Math.random().toString(36).slice(2)
-
 export function Workbench({
   tenant,
   preset,
@@ -52,10 +50,7 @@ export function Workbench({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const histories = useResourceData(
-    () =>
-      api<Conversation[] | { items: Conversation[] }>(debugPath() + params({ tenant_id: tenant })).then(
-        rows,
-      ),
+    () => listItems<Conversation>(debugPath() + params({ tenant_id: tenant })),
     [tenant],
   )
   const agents = useResourceData(() => resources(tenant, 'agent'), [tenant])
@@ -383,6 +378,8 @@ function Thread({
   }
 
   async function cancel(run: Run) {
+    if (run.status === 'needs_attention' &&
+      !window.confirm('取消任务并放行后续任务？已发出的工具调用结果仍待核对。')) return
     setError('')
     try {
       const next = await api<Run>(runPath(run.run_id) + '/cancel', 'POST', { tenant_id: tenant })
@@ -508,14 +505,14 @@ function Thread({
           <small>
             {liveRuns.length > 1
               ? `${liveRuns.length} 个未结任务`
-              : currentRun.cancel_requested
+              : currentRun.cancel_requested && currentRun.status !== 'needs_attention'
                 ? '已请求取消'
                 : ''}
           </small>
           <button className="text-button" onClick={() => onRuns(currentRun.run_id)}>
             查看运行
           </button>
-          {currentRun.status !== 'needs_attention' && !currentRun.cancel_requested && (
+          {(!currentRun.cancel_requested || currentRun.status === 'needs_attention') && (
             <button className="text-button" onClick={() => void cancel(currentRun)}>
               <Square size={14} />
               取消任务

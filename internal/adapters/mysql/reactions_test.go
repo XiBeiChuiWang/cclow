@@ -61,14 +61,19 @@ func TestFinalQueuedBeforeReactionSkipsAddAndLegacyText(t *testing.T) {
 	check(t, store.AuthorizeFinalReply(ctx, final.ID, finalAttempt))
 	check(t, store.CompleteDelivery(ctx, final.ID, finalAttempt, "sent", ""))
 
-	legacy := application.Delivery{ID: newID("delivery"), Tenant: p.Tenant, BindingID: "bot", MessageID: "legacy", Kind: "processing", Text: "已收到，正在处理。"}
-	check(t, store.PutDelivery(ctx, legacy))
-	_, err = store.BeginDelivery(ctx, legacy.ID)
-	expect(t, err, domain.ErrConflict)
-	d, err = store.LookupDelivery(ctx, p.Tenant, legacy.ID)
+	legacy := application.Delivery{ID: newID("delivery"), Tenant: p.Tenant, BindingID: "bot", MessageID: "legacy", Kind: "processing"}
+	_, err = store.db.ExecContext(ctx, `INSERT INTO deliveries
+		(id,tenant_id,binding_id,message_id,kind,content_text,state,next_attempt_at,created_at)
+		VALUES (?,?,?,?,?,'','queued',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6))`, legacy.ID, legacy.Tenant, legacy.BindingID, legacy.MessageID, legacy.Kind)
 	check(t, err)
-	if d.State != "skipped" || d.Attempts != 0 {
-		t.Fatalf("legacy text was given a send claim: %+v", d)
+	_, err = store.BeginDelivery(ctx, legacy.ID)
+	expect(t, err, domain.ErrInvalid)
+	due, err := store.Deliveries(ctx, 100)
+	check(t, err)
+	for _, item := range due {
+		if item.ID == legacy.ID {
+			t.Fatal("unsupported delivery kind was queued")
+		}
 	}
 }
 

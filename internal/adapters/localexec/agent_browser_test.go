@@ -83,3 +83,39 @@ printf '%s\n%s\n%s\n' "$AGENT_BROWSER_SESSION" "$AGENT_BROWSER_SOCKET_DIR" "$@"
 		}
 	}
 }
+
+func TestAgentBrowserAllDomainsAcceptsWebURLsAndUsesSeparateSession(t *testing.T) {
+	t.Setenv("AGENT_BROWSER_EXECUTABLE_PATH", "")
+	workspace := t.TempDir()
+	for _, address := range []string{"https://example.net/a", "http://www.iana.org/"} {
+		if _, err := agentBrowserArgs(workspace, "call", "*", []string{"open", address}); err != nil {
+			t.Errorf("all-domains mode rejects a web URL %q: %v", address, err)
+		}
+	}
+	for _, address := range []string{"file:///tmp/private", "data:text/html,test", "https://user:password@example.net/"} {
+		if _, err := agentBrowserArgs(workspace, "call", "*", []string{"open", address}); err == nil {
+			t.Errorf("all-domains mode accepted an unsupported URL %q", address)
+		}
+	}
+	executor := New(t.TempDir(), t.TempDir())
+	run := domain.Run{Tenant: "project", ConversationID: "conversation"}
+	cfg := domain.CLIConfig{Version: "1.0.0"}
+	restricted, err := executor.agentBrowserSettings(run, cfg, "example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = os.Remove(filepath.Join(restricted["AGENT_BROWSER_SOCKET_DIR"], "config.json"))
+		_ = os.Remove(restricted["AGENT_BROWSER_SOCKET_DIR"])
+	})
+	all, err := executor.agentBrowserSettings(run, cfg, "*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := all["AGENT_BROWSER_ALLOWED_DOMAINS"]; sent {
+		t.Error("all-domains mode must omit the upstream allowlist")
+	}
+	if restricted["AGENT_BROWSER_SESSION"] == all["AGENT_BROWSER_SESSION"] {
+		t.Error("changing the allowlist must open a browser session with the new policy")
+	}
+}

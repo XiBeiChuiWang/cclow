@@ -102,3 +102,21 @@ func (v EncryptedCLICredentials) Open(ctx context.Context, account domain.Resour
 	}
 	return plain, finish, nil
 }
+
+func (v EncryptedCLICredentials) ReadCLIProfile(ctx context.Context, account domain.Resource, profile string) ([]byte, error) {
+	repo, ok := v.Repository.(interface {
+		CLIProfileCiphertext(context.Context, string, string, string) ([]byte, error)
+	})
+	if !ok {
+		return nil, domain.ErrNotFound
+	}
+	aad, err := cliProfileAAD(account, profile)
+	if err != nil {
+		return nil, err
+	}
+	data, err := repo.CLIProfileCiphertext(ctx, account.Tenant, account.ID, profile)
+	if err != nil {
+		return nil, err
+	}
+	return v.Secrets.openBytes(account.Tenant, aad, data)
+}

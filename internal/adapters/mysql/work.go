@@ -257,6 +257,7 @@ func step(ctx context.Context, tx *sql.Tx, lease domain.Lease, proposed domain.R
 	run := proposed
 	run.ID, run.Tenant, run.ConversationID, run.App, run.User = current.ID, current.Tenant, current.ConversationID, current.App, current.User
 	run.AgentID, run.Kind, run.Input, run.Origin = current.AgentID, current.Kind, current.Input, current.Origin
+	run.ProjectUserID, run.UserIssuer, run.Schedule = current.ProjectUserID, current.UserIssuer, current.Schedule
 	run.QueueSeq, run.CreatedAt, run.StartedAt, run.UserMessageID = current.QueueSeq, current.CreatedAt, current.StartedAt, current.UserMessageID
 	run.DeadlineAt = current.DeadlineAt
 	run.PausedAt, run.PausedForSeconds, run.EndedAt = current.PausedAt, current.PausedForSeconds, current.EndedAt
@@ -437,7 +438,7 @@ func (s *Store) Resolve(ctx context.Context, tenant, id, callID string, resoluti
 		}
 		run.Tools[index].State = resolution.Outcome
 		run.Tools[index].Result = publicResult
-		if err := commitResolutionMessage(ctx, tx, &c, run, run.Tools[index], now); err != nil {
+		if err := commitToolMessage(ctx, tx, &c, run, run.Tools[index], now); err != nil {
 			return domain.Run{}, err
 		}
 		if resolution.Outcome == "failed" {
@@ -446,7 +447,7 @@ func (s *Store) Resolve(ctx context.Context, tenant, id, callID string, resoluti
 					continue
 				}
 				run.Tools[i].State, run.Tools[i].Result = "skipped", "前一条工具调用已确认失败。"
-				if err := commitResolutionMessage(ctx, tx, &c, run, run.Tools[i], now); err != nil {
+				if err := commitToolMessage(ctx, tx, &c, run, run.Tools[i], now); err != nil {
 					return domain.Run{}, err
 				}
 			}
@@ -489,7 +490,7 @@ func readResolution(ctx context.Context, q queryer, tenant, run, call string) (d
 	return resolution, response, mapMissing(err)
 }
 
-func commitResolutionMessage(ctx context.Context, tx *sql.Tx, c *conversationRow, run domain.Run, call domain.ToolCall, now time.Time) error {
+func commitToolMessage(ctx context.Context, tx *sql.Tx, c *conversationRow, run domain.Run, call domain.ToolCall, now time.Time) error {
 	if _, err := appendMessage(ctx, tx, c, run, domain.Message{Role: "tool", ToolID: call.ID, Text: call.Result}, now); err != nil {
 		return err
 	}

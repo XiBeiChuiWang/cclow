@@ -250,8 +250,9 @@ func TestHertzSessionIsolationFilesAndSSEReconnection(t *testing.T) {
 	if len(cookies) != 1 || !cookies[0].HttpOnly || session.CSRF == "" {
 		t.Fatal("admin login did not create a protected session")
 	}
+	adminTestProject := newID("test_project")
 	save := func(token string) *http.Response {
-		body := fmt.Sprintf(`{"id":%q,"kind":"tenant","enabled":true,"data":{}}`, p.Tenant)
+		body := fmt.Sprintf(`{"id":%q,"kind":"tenant","enabled":true,"data":{}}`, adminTestProject)
 		req, e := http.NewRequestWithContext(ctx, "POST", base+"/admin/v1/resources", strings.NewReader(body))
 		check(t, e)
 		req.Header.Set("Content-Type", "application/json")
@@ -267,9 +268,9 @@ func TestHertzSessionIsolationFilesAndSSEReconnection(t *testing.T) {
 	t.Cleanup(func() {
 		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
 		defer done()
-		_, err := store.db.ExecContext(cleanup, "DELETE FROM resource_revisions WHERE tenant_id='' AND kind='tenant' AND id=?", p.Tenant)
+		_, err := store.db.ExecContext(cleanup, "DELETE FROM resource_revisions WHERE tenant_id='' AND kind='tenant' AND id=?", adminTestProject)
 		check(t, err)
-		_, err = store.db.ExecContext(cleanup, "DELETE FROM resources WHERE tenant_id='' AND kind='tenant' AND id=?", p.Tenant)
+		_, err = store.db.ExecContext(cleanup, "DELETE FROM resources WHERE tenant_id='' AND kind='tenant' AND id=?", adminTestProject)
 		check(t, err)
 	})
 	jsonBody(save(session.CSRF), 201, nil)
@@ -515,43 +516,50 @@ func TestCLIAccountModeIsIndependentOfChannelAndExpiredPersonalNeverFallsBack(t 
 	p := fixture(t, store, ctx)
 	missing := fixture(t, store, ctx)
 	past := time.Now().Add(-time.Minute)
+	secrets, err := application.NewSecrets(store, strings.Repeat("1", 64))
+	check(t, err)
 	cases := []struct {
 		id    string
 		value domain.Account
 	}{
-		{"service", domain.Account{Provider: "platform:lark", Profile: "service-profile"}},
-		{"alice", domain.Account{Provider: "platform:lark", Owner: "app/alice", Profile: "app-alice"}},
-		{"feishu", domain.Account{Provider: "platform:lark", Owner: "feishu:bot/alice", Profile: "feishu-alice"}},
-		{"expired", domain.Account{Provider: "platform:lark", Owner: "app/bob", Profile: "expired-user", ExpiresAt: &past}},
+		{"service", domain.Account{Provider: "platform:lark", SecretEnv: map[string]string{"TOKEN": "service"}}},
+		{"alice", domain.Account{Provider: "platform:lark", Owner: "app/alice", SecretEnv: map[string]string{"TOKEN": "alice"}}},
+		{"feishu", domain.Account{Provider: "platform:lark", Owner: "feishu:bot/alice", SecretEnv: map[string]string{"TOKEN": "feishu"}}},
+		{"expired", domain.Account{Provider: "platform:lark", Owner: "app/bob", SecretEnv: map[string]string{"TOKEN": "expired"}, ExpiresAt: &past}},
 	}
 	for _, account := range cases {
-		_, err := store.PutResource(ctx, domain.Resource{Tenant: p.Tenant, Kind: "account", ID: account.id, Enabled: true, Data: storeJSON(t, account.value)}, 0)
+		sealed, err := secrets.Seal(p.Tenant, account.id, account.id)
+		check(t, err)
+		_, err = store.PutResource(ctx, domain.Resource{Tenant: p.Tenant, Kind: "secret", ID: account.id, Enabled: true,
+			Data: storeJSON(t, map[string]string{"ciphertext": sealed})}, 0)
+		check(t, err)
+		_, err = store.PutResource(ctx, domain.Resource{Tenant: p.Tenant, Kind: "account", ID: account.id, Enabled: true, Data: storeJSON(t, account.value)}, 0)
 		check(t, err)
 	}
-	resolver := application.CatalogCLIAccounts{Catalog: store}
+	resolver := application.CatalogCLIAccounts{Catalog: store, Secrets: secrets}
 	binding := domain.ToolDefinition{Scope: "platform", ResourceID: "lark", Account: "service", Mode: "service"}
 	for _, principal := range []domain.Principal{p, {Tenant: p.Tenant, App: "feishu:bot", User: "alice"}, {Tenant: p.Tenant, App: "debug:admin"}} {
 		credentials, err := resolver.ResolveCLIAccount(ctx, principal, binding)
 		check(t, err)
-		if credentials.Profile != "service-profile" {
+		if credentials.Env["TOKEN"] != "service" {
 			t.Fatalf("wrong credentials for %s: %+v", principal.App, credentials)
 		}
 	}
 
 	binding.Mode = "personal"
 	for _, want := range []struct {
-		app     string
-		profile string
-	}{{"app", "app-alice"}, {"feishu:bot", "feishu-alice"}} {
+		app   string
+		token string
+	}{{"app", "alice"}, {"feishu:bot", "feishu"}} {
 		credentials, err := resolver.ResolveCLIAccount(ctx, domain.Principal{Tenant: p.Tenant, App: want.app, User: "alice"}, binding)
 		check(t, err)
-		if credentials.Profile != want.profile {
+		if credentials.Env["TOKEN"] != want.token {
 			t.Fatalf("wrong app-scoped account for %s: %+v", want.app, credentials)
 		}
 	}
 	for _, principal := range []domain.Principal{missing, {Tenant: p.Tenant, App: "app", User: "bob"}, {Tenant: p.Tenant, App: "debug:admin"}} {
 		credentials, err := resolver.ResolveCLIAccount(ctx, principal, binding)
-		if err == nil || credentials.Profile != "" || !strings.Contains(err.Error(), "CLI_AUTH_REQUIRED") {
+		if err == nil || len(credentials.Env) != 0 || !strings.Contains(err.Error(), "CLI_AUTH_REQUIRED") {
 			t.Fatalf("invalid personal account fell back: %+v, %v", credentials, err)
 		}
 	}

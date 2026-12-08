@@ -123,11 +123,27 @@ func (m *Manager) request(ctx context.Context, method, path, token string, body 
 }
 
 func (m *Manager) reply(ctx context.Context, cfg bindingConfig, secret string, d application.Delivery, thread bool, authorize func() error) (string, string) {
+	route := messageRoute{path: "/open-apis/im/v1/messages/" + url.PathEscape(d.MessageID) + "/reply", thread: thread}
+	return m.sendDelivery(ctx, cfg, secret, d, route, authorize)
+}
+
+func (m *Manager) sendScheduled(ctx context.Context, cfg bindingConfig, secret string, d application.Delivery, authorize func() error) (string, string) {
+	params := url.Values{"receive_id_type": {d.Target.RecipientType}}
+	route := messageRoute{path: "/open-apis/im/v1/messages?" + params.Encode(), receiver: d.Target.RecipientID}
+	return m.sendDelivery(ctx, cfg, secret, d, route, authorize)
+}
+
+type messageRoute struct {
+	path, receiver string
+	thread         bool
+}
+
+func (m *Manager) sendDelivery(ctx context.Context, cfg bindingConfig, secret string, d application.Delivery, route messageRoute, authorize func() error) (string, string) {
 	token, err := m.tenantToken(ctx, cfg, secret)
 	if err != nil {
 		return "retry", err.Error()
 	}
-	if !validOpaque(d.MessageID, 256) {
+	if route.receiver == "" && !validOpaque(d.MessageID, 256) {
 		return "failed", "飞书原始消息标识无效"
 	}
 	text := strings.ToValidUTF8(d.Text, "�")
@@ -144,15 +160,21 @@ func (m *Manager) reply(ctx context.Context, cfg bindingConfig, secret string, d
 	parts := append(cardReplies(text, images), files...)
 	if authorize != nil {
 		if err := authorize(); err != nil {
+			if route.receiver != "" {
+				return "retry", "无法登记飞书定时通知请求"
+			}
 			return "retry", "无法登记飞书最终回复请求"
 		}
 	}
 	for index, part := range parts {
-		state, detail := m.sendReplyPart(ctx, cfg, secret, token, d, thread, index, part)
+		state, detail := m.sendDeliveryPart(ctx, cfg, secret, token, d.ID, route, index, part)
 		if state != "sent" {
 			if index > 0 {
 				// Feishu only deduplicates a UUID for a limited time. Keep a
-				// partially delivered reply from automatically replaying.
+				// partially delivered message from automatically replaying.
+				if route.receiver != "" {
+					return "unknown", "部分定时通知已送达。" + detail
+				}
 				return "unknown", "部分回复已送达。" + detail
 			}
 			return state, detail
@@ -164,12 +186,21 @@ func (m *Manager) reply(ctx context.Context, cfg bindingConfig, secret string, d
 	return "sent", ""
 }
 
-func (m *Manager) sendReplyPart(ctx context.Context, cfg bindingConfig, secret, token string, d application.Delivery, thread bool, index int, part replyPart) (string, string) {
-	digest := sha256.Sum256([]byte(d.ID + "\x00" + strconv.Itoa(index)))
-	payload, _ := json.Marshal(map[string]any{"msg_type": part.kind, "content": part.content, "uuid": hex.EncodeToString(digest[:16]), "reply_in_thread": thread})
-	response, err := m.request(ctx, http.MethodPost, "/open-apis/im/v1/messages/"+url.PathEscape(d.MessageID)+"/reply", token, payload)
+func (m *Manager) sendDeliveryPart(ctx context.Context, cfg bindingConfig, secret, token, id string, route messageRoute, index int, part replyPart) (string, string) {
+	digest := sha256.Sum256([]byte(id + "\x00" + strconv.Itoa(index)))
+	fields := map[string]any{"msg_type": part.kind, "content": part.content, "uuid": hex.EncodeToString(digest[:16])}
+	proactive := route.receiver != ""
+	operation := "回复"
+	if proactive {
+		fields["receive_id"] = route.receiver
+		operation = "定时通知"
+	} else {
+		fields["reply_in_thread"] = route.thread
+	}
+	payload, _ := json.Marshal(fields)
+	response, err := m.request(ctx, http.MethodPost, route.path, token, payload)
 	if err != nil {
-		return "unknown", "飞书回复结果未知"
+		return "unknown", "飞书" + operation + "结果未知"
 	}
 	var body struct {
 		Code *int `json:"code"`
@@ -179,47 +210,54 @@ func (m *Manager) sendReplyPart(ctx context.Context, cfg bindingConfig, secret, 
 	}
 	err = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&body)
 	response.Body.Close()
-	if response.StatusCode == http.StatusTooManyRequests {
-		return "retry", "飞书回复触发限流"
+	status := response.StatusCode
+	if status == http.StatusTooManyRequests {
+		return "retry", "飞书" + operation + "触发限流"
 	}
-	if response.StatusCode >= 500 {
-		return "unknown", fmt.Sprintf("飞书回复结果未知，HTTP %d", response.StatusCode)
+	if status >= 500 || proactive && status == http.StatusRequestTimeout {
+		return "unknown", fmt.Sprintf("飞书%s结果未知，HTTP %d", operation, status)
 	}
-	if response.StatusCode == http.StatusUnauthorized {
+	if status == http.StatusUnauthorized {
 		m.discardToken(cfg, secret, token)
 		return "retry", "飞书应用令牌失效"
 	}
-	if response.StatusCode >= 400 {
-		return "failed", fmt.Sprintf("飞书拒绝回复，HTTP %d", response.StatusCode)
-	}
-	if err != nil || response.StatusCode != http.StatusOK || body.Code == nil {
-		return "unknown", "飞书返回的回复结果无法核实"
-	}
-	switch *body.Code {
-	case 0:
-		if !validOpaque(body.Data.MessageID, 256) {
-			return "unknown", "飞书回复缺少消息凭证"
+	if err == nil && body.Code != nil && (status == http.StatusOK || proactive && status >= 400) {
+		switch *body.Code {
+		case 230020, 99991400:
+			return "retry", "飞书" + operation + "触发限流"
+		case 99991663, 99991664, 99991668:
+			m.discardToken(cfg, secret, token)
+			return "retry", "飞书应用令牌失效"
+		case 230049:
+			if proactive {
+				return "unknown", "飞书仍在发送定时通知"
+			}
 		}
-	case 230020, 99991400:
-		return "retry", "飞书回复触发限流"
-	case 99991663, 99991664, 99991668:
-		m.discardToken(cfg, secret, token)
-		return "retry", "飞书应用令牌失效"
-	default:
-		return "failed", fmt.Sprintf("飞书拒绝回复，错误码 %d", *body.Code)
+	}
+	if status >= 400 {
+		return "failed", fmt.Sprintf("飞书拒绝%s，HTTP %d", operation, status)
+	}
+	if err != nil || status != http.StatusOK || body.Code == nil {
+		return "unknown", "飞书返回的" + operation + "结果无法核实"
+	}
+	if *body.Code != 0 {
+		return "failed", fmt.Sprintf("飞书拒绝%s，错误码 %d", operation, *body.Code)
+	}
+	if !validOpaque(body.Data.MessageID, 256) {
+		return "unknown", "飞书" + operation + "缺少消息凭证"
 	}
 	return "sent", ""
 }
 
-func (m *Manager) download(ctx context.Context, cfg bindingConfig, secret string, in application.Inbox, meta inboxMetadata, conversation string) (domain.File, error) {
-	if !validOpaque(in.MessageID, 256) || !validOpaque(meta.FileKey, 256) || (in.Kind != "file" && in.Kind != "image") {
+func (m *Manager) download(ctx context.Context, cfg bindingConfig, secret string, in application.Inbox, attachment inboxAttachment, conversation string) (domain.File, error) {
+	if !validOpaque(in.MessageID, 256) || !validOpaque(attachment.Key, 256) || (attachment.Kind != "file" && attachment.Kind != "image") {
 		return domain.File{}, domain.ErrInvalid
 	}
 	token, err := m.tenantToken(ctx, cfg, secret)
 	if err != nil {
 		return domain.File{}, err
 	}
-	response, err := m.request(ctx, http.MethodGet, "/open-apis/im/v1/messages/"+url.PathEscape(in.MessageID)+"/resources/"+url.PathEscape(meta.FileKey)+"?type="+in.Kind, token, nil)
+	response, err := m.request(ctx, http.MethodGet, "/open-apis/im/v1/messages/"+url.PathEscape(in.MessageID)+"/resources/"+url.PathEscape(attachment.Key)+"?type="+attachment.Kind, token, nil)
 	if err != nil {
 		return domain.File{}, errors.New("飞书附件下载失败")
 	}
@@ -240,7 +278,7 @@ func (m *Manager) download(ctx context.Context, cfg bindingConfig, secret string
 	if media == "" || media == "application/octet-stream" {
 		media = http.DetectContentType(sample)
 	}
-	name := meta.FileName
+	name := attachment.Name
 	if name == "" {
 		_, params, _ := mime.ParseMediaType(response.Header.Get("Content-Disposition"))
 		name = params["filename"]

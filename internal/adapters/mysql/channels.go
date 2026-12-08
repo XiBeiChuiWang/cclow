@@ -240,11 +240,24 @@ func acceptInboxRun(ctx context.Context, tx *sql.Tx, run domain.Run, now time.Ti
 }
 
 func queueRunDelivery(ctx context.Context, tx *sql.Tx, run domain.Run, now time.Time) error {
-	if run.Origin == nil {
+	target := (*domain.DeliveryTarget)(nil)
+	if run.Schedule != nil {
+		target = run.Schedule.Delivery
+	}
+	if run.Origin == nil && target == nil {
 		return nil
 	}
-	d := application.Delivery{Tenant: run.Tenant, BindingID: run.Origin.BindingID, MessageID: run.Origin.MessageID,
-		Kind: "final", State: "queued", ConversationID: run.ConversationID}
+	d := application.Delivery{Tenant: run.Tenant, Kind: "final", State: "queued", ConversationID: run.ConversationID}
+	authNotice := run.Schedule != nil && run.Schedule.Personal != nil && run.ErrorCode == "PERSONAL_SCHEDULE_AUTH_REQUIRED"
+	if target != nil {
+		if run.Status != "succeeded" && !(run.Status == "failed" && (target.NotifyOnFailure || authNotice)) {
+			return nil
+		}
+		d.ID, d.Kind = scheduledDeliveryPrefix+run.ID, "scheduled"
+		d.BindingID, d.MessageID, d.Target = target.BindingID, run.ID, target
+	} else {
+		d.BindingID, d.MessageID = run.Origin.BindingID, run.Origin.MessageID
+	}
 	switch run.Status {
 	case "needs_attention":
 		d.Kind, d.Text = "attention", "工具结果需要人工确认，当前会话已暂停。"
@@ -266,6 +279,11 @@ func queueRunDelivery(ctx context.Context, tx *sql.Tx, run domain.Run, now time.
 		}
 	case "failed":
 		d.Text = "任务执行失败。"
+		if authNotice {
+			d.Text = run.Error
+		} else if target != nil && run.ErrorCode == "TOOL_RESULT_UNKNOWN" {
+			d.Text = "定时任务执行失败。工具结果无法确认，请在后台查看运行记录。"
+		}
 	case "canceled":
 		d.Text = "任务已取消。"
 	default:
@@ -288,7 +306,7 @@ func putDelivery(ctx context.Context, q executor, d application.Delivery, now ti
 	if d.Tenant == "" || d.BindingID == "" || d.MessageID == "" || d.Kind == "" || d.State != "queued" {
 		return domain.ErrInvalid
 	}
-	var artifacts []byte
+	var artifacts, target []byte
 	if len(d.Artifacts) > 0 {
 		var err error
 		artifacts, err = json.Marshal(d.Artifacts)
@@ -296,10 +314,17 @@ func putDelivery(ctx context.Context, q executor, d application.Delivery, now ti
 			return err
 		}
 	}
+	if d.Target != nil {
+		var err error
+		target, err = json.Marshal(d.Target)
+		if err != nil {
+			return err
+		}
+	}
 	_, err := q.ExecContext(ctx, `INSERT INTO deliveries
-		(id,tenant_id,binding_id,message_id,kind,content_text,state,next_attempt_at,created_at,conversation_id,artifacts)
-		VALUES (?,?,?,?,?,?,?,?,?,NULLIF(?,''),?) ON DUPLICATE KEY UPDATE id=id`,
-		d.ID, d.Tenant, d.BindingID, d.MessageID, d.Kind, d.Text, d.State, now, now, d.ConversationID, artifacts)
+		(id,tenant_id,binding_id,message_id,kind,content_text,state,next_attempt_at,created_at,conversation_id,artifacts,target)
+		VALUES (?,?,?,?,?,?,?,?,?,NULLIF(?,''),?,?) ON DUPLICATE KEY UPDATE id=id`,
+		d.ID, d.Tenant, d.BindingID, d.MessageID, d.Kind, d.Text, d.State, now, now, d.ConversationID, artifacts, target)
 	return err
 }
 
@@ -313,10 +338,15 @@ func (s *Store) PutDelivery(ctx context.Context, d application.Delivery) error {
 
 func scanDelivery(row scanner) (application.Delivery, error) {
 	var d application.Delivery
-	var artifacts []byte
+	var artifacts, target []byte
 	if err := row.Scan(&d.ID, &d.Tenant, &d.BindingID, &d.MessageID, &d.Text, &d.Kind, &d.State, &d.Attempts, &d.LastError,
-		&d.ConversationID, &artifacts); err != nil {
+		&d.ConversationID, &artifacts, &target); err != nil {
 		return application.Delivery{}, mapMissing(err)
+	}
+	if len(target) != 0 {
+		if err := json.Unmarshal(target, &d.Target); err != nil {
+			return application.Delivery{}, err
+		}
 	}
 	if len(artifacts) > 0 {
 		if err := json.Unmarshal(artifacts, &d.Artifacts); err != nil {
@@ -327,11 +357,11 @@ func scanDelivery(row scanner) (application.Delivery, error) {
 }
 
 const deliveryFields = `id,tenant_id,binding_id,message_id,content_text,kind,state,attempts,COALESCE(last_error,''),
-	COALESCE(conversation_id,''),artifacts`
+	COALESCE(conversation_id,''),artifacts,target`
 
 func (s *Store) Deliveries(ctx context.Context, limit int) ([]application.Delivery, error) {
 	limit = pageSize(limit)
-	interrupted, err := s.listDeliveries(ctx, `WHERE state='sending' AND next_attempt_at<=UTC_TIMESTAMP(6) ORDER BY next_attempt_at,id LIMIT ?`, limit)
+	interrupted, err := s.listDeliveries(ctx, `WHERE kind IN ('final','processing_reaction','scheduled') AND state='sending' AND next_attempt_at<=UTC_TIMESTAMP(6) ORDER BY next_attempt_at,id LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -341,7 +371,7 @@ func (s *Store) Deliveries(ctx context.Context, limit int) ([]application.Delive
 			return nil, err
 		}
 	}
-	return s.listDeliveries(ctx, `WHERE state='queued' AND next_attempt_at<=UTC_TIMESTAMP(6) ORDER BY next_attempt_at,created_at,id LIMIT ?`, limit)
+	return s.listDeliveries(ctx, `WHERE kind IN ('final','processing_reaction','scheduled') AND state='queued' AND next_attempt_at<=UTC_TIMESTAMP(6) ORDER BY next_attempt_at,created_at,id LIMIT ?`, limit)
 }
 
 func (s *Store) listDeliveries(ctx context.Context, filter string, args ...any) ([]application.Delivery, error) {
@@ -388,7 +418,10 @@ func (s *Store) BeginDelivery(ctx context.Context, id string) (int, error) {
 		if d.State != "queued" || available.After(now) {
 			return 0, domain.ErrConflict
 		}
-		skip := d.Kind == "processing"
+		if !requiresSendAuthorization(d.Kind) {
+			return 0, domain.ErrInvalid
+		}
+		skip := false
 		if d.Kind == "processing_reaction" {
 			final, err := reactionDeliveryState(ctx, tx, d, "final")
 			if err != nil {
@@ -411,7 +444,7 @@ func (s *Store) BeginDelivery(ctx context.Context, id string) (int, error) {
 		}
 		attempt := d.Attempts + 1
 		stage := "sending"
-		if d.Kind == "final" || d.Kind == "processing_reaction" {
+		if requiresSendAuthorization(d.Kind) {
 			stage = "preparing"
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO delivery_attempts (tenant_id,delivery_id,attempt_no,state,error_text,created_at)
@@ -457,7 +490,7 @@ func (s *Store) finishDelivery(ctx context.Context, id string, attempt int, stat
 		if attempt > 0 && (d.State != "sending" || d.Attempts != attempt) {
 			return struct{}{}, domain.ErrConflict
 		}
-		if (d.Kind == "final" || d.Kind == "processing_reaction") && attempt > 0 && (state == "unknown" || state == "sent") {
+		if requiresSendAuthorization(d.Kind) && attempt > 0 && (state == "unknown" || state == "sent") {
 			var stage string
 			err := tx.QueryRowContext(ctx, `SELECT state FROM delivery_attempts
 				WHERE tenant_id=? AND delivery_id=? AND attempt_no=?`, d.Tenant, d.ID, attempt).Scan(&stage)
@@ -502,6 +535,10 @@ func (s *Store) finishDelivery(ctx context.Context, id string, attempt int, stat
 	return err
 }
 
+func requiresSendAuthorization(kind string) bool {
+	return kind == "final" || kind == "processing_reaction" || kind == "scheduled"
+}
+
 // DeliverySource retrieves the verified chat and provider metadata saved on ingest.
 func (s *Store) DeliverySource(ctx context.Context, tenant, binding, messageID string) (chatID, payload string, err error) {
 	err = s.db.QueryRowContext(ctx, `SELECT chat_id,raw_payload FROM inbox WHERE tenant_id=? AND binding_id=? AND message_id=?`,
@@ -516,7 +553,7 @@ func (s *Store) LookupDelivery(ctx context.Context, tenant, id string) (applicat
 
 // ListDeliveries includes terminal delivery records for project diagnostics.
 func (s *Store) ListDeliveries(ctx context.Context, tenant string, limit int) ([]application.Delivery, error) {
-	return s.listDeliveries(ctx, "WHERE tenant_id=? ORDER BY created_at DESC,id DESC LIMIT ?", tenant, pageSize(limit))
+	return s.listDeliveries(ctx, "WHERE tenant_id=? AND kind IN ('final','processing_reaction','scheduled') ORDER BY created_at DESC,id DESC LIMIT ?", tenant, pageSize(limit))
 }
 
 // RetryDelivery requeues a confirmed failure with its original delivery ID.

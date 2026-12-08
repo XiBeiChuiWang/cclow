@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Bot,
   Box,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -20,33 +21,38 @@ import {
   Radio,
   Settings,
   Terminal,
+  UsersRound,
   X,
 } from 'lucide-react'
 import { APIError, api, dateTime, errorText, resources, setCSRF } from './api'
 import type { Resource } from './api'
 import { ResourceArea } from './Resources'
 import { Keys, Runs, listRuns } from './Runs'
+import { Schedules } from './Schedules'
 import { Empty, Field, Loading, Notice, PageHeading, Status, useResourceData } from './ui'
+import { Users } from './Users'
 import { Workbench } from './Workbench'
 
 const navigation = [
+  { id: 'projects', label: '管理项目', icon: Folder, group: 'platform' },
+  { id: 'platform', label: '公共资源', icon: Layers3, group: 'platform' },
   { id: 'overview', label: '项目概览', icon: Gauge, group: 'project' },
   { id: 'agents', label: 'Agent', icon: Bot, group: 'project' },
   { id: 'project', label: '项目资源', icon: Box, group: 'project' },
+  { id: 'users', label: '项目用户', icon: UsersRound, group: 'project' },
   { id: 'workbench', label: '调试工作台', icon: Terminal, group: 'execution' },
   { id: 'runs', label: '运行记录', icon: Activity, group: 'execution' },
+  { id: 'schedules', label: '定时任务', icon: CalendarClock, group: 'execution' },
   { id: 'access', label: '飞书机器人', icon: Radio, group: 'access' },
   { id: 'keys', label: '应用凭证', icon: KeyRound, group: 'access' },
   { id: 'settings', label: '项目设置', icon: Settings, group: 'access' },
-  { id: 'projects', label: '管理项目', icon: Folder, group: 'platform' },
-  { id: 'platform', label: '公共资源', icon: Layers3, group: 'platform' },
 ] as const
 type Page = (typeof navigation)[number]['id']
 const groupNames = {
+  platform: '平台管理',
   project: '项目管理',
   execution: '调试与运行',
   access: '接入与设置',
-  platform: '平台管理',
 }
 const groupIDs = Object.keys(groupNames) as (keyof typeof groupNames)[]
 
@@ -287,6 +293,18 @@ function Console({ logout, error }: { logout: () => void; error: string }) {
     body = (
       <Runs key={selected} tenant={selected} selected={entity} onSelect={(id) => navigate('runs', id)} />
     )
+  } else if (page === 'schedules') {
+    body = (
+      <Schedules
+        key={selected}
+        tenant={selected}
+        selected={entity}
+        onSelect={(id) => navigate('schedules', id)}
+        onRun={(id) => navigate('runs', id)}
+      />
+    )
+  } else if (page === 'users') {
+    body = <Users key={selected} tenant={selected} selected={entity} onSelect={(id) => navigate('users', id)} />
   } else if (page === 'keys') {
     body = <Keys key={selected} tenant={selected} />
   } else {
@@ -313,30 +331,28 @@ function Console({ logout, error }: { logout: () => void; error: string }) {
             <X size={19} />
           </button>
         </div>
-        <div className="project-select">
-          <span className="project-avatar">
-            {current ? (current.name || current.id).slice(0, 1).toUpperCase() : <Folder size={16} />}
-          </span>
-          <div className="project-select-field">
-            <label htmlFor="project-select">当前项目</label>
-            <select
-              id="project-select"
-              value={selected}
-              onChange={(event) => selectProject(event.target.value)}
-            >
-              {!selected && <option value="">选择项目</option>}
-              {projects.data?.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name || item.id}
-                </option>
-              ))}
-            </select>
-          </div>
-          <ChevronDown size={14} className="project-chevron" />
-        </div>
         <nav className="sidebar-nav" aria-label="控制台导航">
           {groupIDs.map((group) => (
             <section className="nav-group" key={group}>
+              {group === 'project' && (
+                <div className="project-select">
+                  <span className="project-avatar">
+                    {current ? (current.name || current.id).slice(0, 1).toUpperCase() : <Folder size={16} />}
+                  </span>
+                  <div className="project-select-field">
+                    <label htmlFor="project-select">当前项目</label>
+                    <select id="project-select" value={selected} onChange={(event) => selectProject(event.target.value)}>
+                      {!selected && <option value="">选择项目</option>}
+                      {projects.data?.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name || item.id}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <ChevronDown size={14} className="project-chevron" />
+                </div>
+              )}
               <p>{groupNames[group]}</p>
               {navigation
                 .filter((item) => item.group === group)

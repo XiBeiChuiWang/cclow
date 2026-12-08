@@ -39,17 +39,20 @@ type Feishu interface {
 	Status(context.Context, string, string) map[string]any
 }
 type API struct {
-	Store      application.Store
-	Files      Files
-	Secrets    *application.Secrets
-	Model      domain.Model
-	MCP        MCP
-	Feishu     Feishu
-	Bus        *runtime.Bus
-	Ready      func(context.Context) error
-	WebRoot    string
-	auth       *sessions
-	resourceMu sync.Mutex
+	Store       application.Store
+	Files       Files
+	Secrets     *application.Secrets
+	Model       domain.Model
+	MCP         MCP
+	Feishu      Feishu
+	Schedules   *application.ScheduleService
+	Users       *application.UserService
+	CLIAccounts *application.PersonalCLIAccounts
+	Bus         *runtime.Bus
+	Ready       func(context.Context) error
+	WebRoot     string
+	auth        *sessions
+	resourceMu  sync.Mutex
 }
 
 func (a *API) Register(h *server.Hertz, username, password string, secure bool) {
@@ -105,6 +108,8 @@ func sendError(c *app.RequestContext, status int, code, msg string) {
 }
 func fail(c *app.RequestContext, e error) {
 	switch {
+	case errors.Is(e, domain.ErrUserDisabled):
+		sendError(c, 403, "USER_DISABLED", "此项目用户已停用")
 	case errors.Is(e, domain.ErrUnauthorized):
 		c.Response.Header.Set("WWW-Authenticate", "Bearer")
 		sendError(c, 401, "UNAUTHORIZED", "Invalid application credential")

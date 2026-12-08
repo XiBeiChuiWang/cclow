@@ -20,7 +20,7 @@ func knownKind(k string) bool {
 }
 func invalid(s string) error { return fmt.Errorf("%w: %s", domain.ErrInvalid, s) }
 func targetTenant(t string, ref domain.Ref) string {
-	if ref.Scope == "platform" || ref.Scope == "public" {
+	if ref.Scope == "platform" {
 		return ""
 	}
 	return t
@@ -37,7 +37,7 @@ func sameRef(tenant string, a, b domain.Ref) bool {
 }
 func (a *API) findRef(ctx context.Context, t, kind string, ref domain.Ref) (domain.Resource, error) {
 	var r domain.Resource
-	if !resourceID.MatchString(ref.ID) || (ref.Scope != "" && ref.Scope != "project" && ref.Scope != "platform" && ref.Scope != "public") {
+	if !resourceID.MatchString(ref.ID) || (ref.Scope != "" && ref.Scope != "project" && ref.Scope != "platform") {
 		return r, invalid("invalid " + kind + " reference")
 	}
 	r, e := a.Store.GetResource(ctx, targetTenant(t, ref), kind, ref.ID, 0)
@@ -46,6 +46,19 @@ func (a *API) findRef(ctx context.Context, t, kind string, ref domain.Ref) (doma
 	}
 	return r, nil
 }
+
+func (a *API) validateCLIServiceAccount(ctx context.Context, tenant string, cli domain.Resource, id string) error {
+	resource, err := a.findRef(ctx, tenant, "account", domain.Ref{ID: id})
+	if err != nil {
+		return err
+	}
+	var account domain.Account
+	if json.Unmarshal(resource.Data, &account) != nil || account.Owner != "" || account.Managed || account.Profile != "" || account.Provider != refFrom(cli).Scope+":"+cli.ID {
+		return invalid("service account does not match the CLI")
+	}
+	return nil
+}
+
 func (a *API) validateResource(ctx context.Context, r *domain.Resource) error {
 	switch r.Kind {
 	case "tenant":
@@ -66,7 +79,7 @@ func (a *API) validateResource(ctx context.Context, r *domain.Resource) error {
 		if json.Unmarshal(r.Data, &v) != nil || v.Model == "" || (v.Provider != "demo" && !validEndpoint(v.Endpoint)) {
 			return invalid("model ID and valid endpoint are required")
 		}
-		if v.Protocol != "" && v.Protocol != "responses" && v.Protocol != "openai_responses" && v.Protocol != "demo" {
+		if v.Protocol != "" && v.Protocol != "responses" && v.Protocol != "demo" {
 			return invalid("unsupported model protocol")
 		}
 		if v.ContextWindow < 0 {
@@ -120,15 +133,34 @@ func (a *API) validateResource(ctx context.Context, r *domain.Resource) error {
 		}
 	case "account":
 		var acc domain.Account
-		if r.Tenant == "" || json.Unmarshal(r.Data, &acc) != nil || !strings.Contains(acc.Provider, ":") {
+		if r.Tenant == "" || json.Unmarshal(r.Data, &acc) != nil || !strings.HasPrefix(acc.Provider, "project:") && !strings.HasPrefix(acc.Provider, "platform:") {
 			return invalid("account must belong to a project and have an associated CLI")
+		}
+		if acc.Profile != "" {
+			return invalid("CLI 账号凭证必须通过数据库配置")
+		}
+		if acc.FeishuBindingID != "" {
+			return invalid("飞书应用账号由机器人配置管理")
+		}
+		if acc.Managed || acc.ProjectUserID != "" || acc.UserIssuer != "" || acc.Metadata != nil || acc.AuthorizedAt != nil {
+			return invalid("个人授权信息由 CLI 授权流程生成")
+		}
+		if r.Version > 0 {
+			old, err := a.Store.GetResource(ctx, r.Tenant, r.Kind, r.ID, 0)
+			if err != nil {
+				return err
+			}
+			var prior domain.Account
+			if json.Unmarshal(old.Data, &prior) == nil && prior.Managed {
+				return invalid("请在项目用户页面管理个人授权")
+			}
 		}
 	case "mcp":
 		var m domain.MCPConfig
 		if r.Tenant == "" || json.Unmarshal(r.Data, &m) != nil {
 			return invalid("MCP must belong to a project")
 		}
-		if m.Mode == "http" || m.Mode == "streamable-http" || m.Mode == "streamable_http" {
+		if m.Mode == "http" {
 			if !validEndpoint(m.Endpoint) {
 				return invalid("invalid MCP endpoint")
 			}
@@ -296,17 +328,17 @@ func (a *API) validateAgent(ctx context.Context, t string, v domain.Agent) error
 		if cli.Skill != nil {
 			skills = append(skills, *cli.Skill)
 		}
-		if b.Mode == "service" || b.Mode == "app" {
-			ra, e := a.findRef(ctx, t, "account", domain.Ref{ID: b.Account})
-			if e != nil {
-				return e
+		if b.Mode == "service" {
+			if err := a.validateCLIServiceAccount(ctx, t, rc, b.Account); err != nil {
+				return err
 			}
-			var account domain.Account
-			if json.Unmarshal(ra.Data, &account) != nil || account.Owner != "" || account.Provider != refFrom(rc).Scope+":"+rc.ID {
-				return invalid("service account does not match the CLI")
-			}
-		} else if b.Mode != "" && b.Mode != "none" && b.Mode != "personal" && b.Mode != "user" {
+		} else if b.Mode != "" && b.Mode != "none" && b.Mode != "personal" {
 			return invalid("unrecognized CLI account mode")
+		}
+		if b.BackgroundAccount != "" {
+			if err := a.validateCLIServiceAccount(ctx, t, rc, b.BackgroundAccount); err != nil {
+				return fmt.Errorf("后台定时任务账号 %q: %w", b.BackgroundAccount, err)
+			}
 		}
 	}
 	for _, b := range v.MCP {
@@ -327,8 +359,6 @@ func (a *API) validateAgent(ctx context.Context, t string, v domain.Agent) error
 		for _, x := range cfg.Tools {
 			if x.RemoteName != "" {
 				existing[x.RemoteName] = true
-			} else {
-				existing[x.Name] = true
 			}
 		}
 		for _, n := range b.Tools {

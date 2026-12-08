@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -14,6 +13,9 @@ import (
 func (s *Store) RetireResource(ctx context.Context, tenant, kind, id string, expected int64, actor string) error {
 	if kind == "" || id == "" || expected <= 0 || actor == "" || (kind == "tenant" && tenant != "") {
 		return domain.ErrInvalid
+	}
+	if isFeishuCLIAccountID(tenant, kind, id) {
+		return fmt.Errorf("%w: 飞书应用账号由机器人配置管理", domain.ErrConflict)
 	}
 	_, err := transaction(ctx, s.db, func(tx *sql.Tx) (struct{}, error) {
 		// Catalog writes take the epoch before inspecting references. Tool
@@ -31,6 +33,13 @@ func (s *Store) RetireResource(ctx context.Context, tenant, kind, id string, exp
 		if err := checkResourceDependencies(ctx, tx, target); err != nil {
 			return struct{}{}, err
 		}
+		if kind == "feishu" {
+			if account, ok := feishuCLIAccount(target); ok {
+				if err := checkResourceDependencies(ctx, tx, account); err != nil {
+					return struct{}{}, err
+				}
+			}
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE resources SET version=version+1,retired_at=UTC_TIMESTAMP(6)
 			WHERE tenant_id=? AND kind=? AND id=? AND version=? AND retired_at IS NULL`, tenant, kind, id, expected)
 		if err != nil {
@@ -45,6 +54,9 @@ func (s *Store) RetireResource(ctx context.Context, tenant, kind, id string, exp
 		}
 		if kind == "account" {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM cli_account_credentials WHERE tenant_id=? AND account_id=?", tenant, id); err != nil {
+				return struct{}{}, err
+			}
+			if err := pauseRevokedAccountSchedules(ctx, tx, target); err != nil {
 				return struct{}{}, err
 			}
 		}
@@ -72,11 +84,7 @@ func projectRetired(ctx context.Context, q queryer, tenant string, lock bool) (b
 		query += " FOR SHARE"
 	}
 	err := q.QueryRowContext(ctx, query, tenant).Scan(&retired)
-	if errors.Is(err, sql.ErrNoRows) {
-		// Older installs and test fixtures may omit a project resource.
-		return false, nil
-	}
-	return retired, err
+	return retired, mapMissing(err)
 }
 
 func ensureProjectNotRetired(ctx context.Context, q queryer, tenant string, lock bool) error {
@@ -133,7 +141,7 @@ func checkResourceDependencies(ctx context.Context, tx *sql.Tx, target domain.Re
 }
 
 func matchesReference(tenant string, ref domain.Ref, target domain.Resource) bool {
-	if ref.Scope == "public" || ref.Scope == "platform" {
+	if ref.Scope == "platform" {
 		tenant = ""
 	}
 	return tenant == target.Tenant && ref.ID == target.ID
@@ -164,7 +172,8 @@ func resourceReferences(source, target domain.Resource) (bool, error) {
 			}
 		case "account":
 			for _, binding := range agent.CLI {
-				if (binding.Mode == "service" || binding.Mode == "app") && binding.Account == target.ID && source.Tenant == target.Tenant {
+				usesDefault := binding.Mode == "service" && binding.Account == target.ID
+				if source.Tenant == target.Tenant && (usesDefault || binding.BackgroundAccount == target.ID) {
 					return true, nil
 				}
 			}

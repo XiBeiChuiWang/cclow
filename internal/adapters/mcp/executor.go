@@ -151,7 +151,7 @@ func (e *Executor) execute(ctx context.Context, in domain.Invocation) domain.Too
 
 func advertised(tools []domain.ToolDefinition, name string) bool {
 	for _, tool := range tools {
-		if tool.RemoteName == name || tool.RemoteName == "" && tool.Name == name {
+		if tool.RemoteName == name {
 			return true
 		}
 	}
@@ -271,8 +271,8 @@ func (e *Executor) Close() error {
 
 func connect(ctx context.Context, cfg domain.MCPConfig, credential string, env map[string]string, dir string) (*sdk.ClientSession, error) {
 	var transport sdk.Transport
-	switch strings.TrimSpace(strings.ToLower(cfg.Mode)) {
-	case "", "http", "streamable", "streamable_http", "streamable-http":
+	switch cfg.Mode {
+	case "http":
 		u, err := url.Parse(cfg.Endpoint)
 		if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
 			return nil, fmt.Errorf("%w: invalid MCP HTTP endpoint", domain.ErrInvalid)

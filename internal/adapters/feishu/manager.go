@@ -57,10 +57,15 @@ type durableDeliveries interface {
 	DeliverySource(context.Context, string, string, string) (string, string, error)
 }
 
+type scheduledDeliveries interface {
+	AuthorizeScheduledDelivery(context.Context, string, int) error
+}
+
 type Manager struct {
 	store     application.Store
 	secrets   domain.CredentialResolver
 	files     fileStore
+	users     *application.UserService
 	http      *http.Client
 	apiBase   string
 	startOnce sync.Once
@@ -70,6 +75,10 @@ type Manager struct {
 	status  map[string]connectionStatus
 	tokenMu sync.Mutex
 	tokens  map[[32]byte]tokenState
+}
+
+func (m *Manager) SetUserService(users *application.UserService) {
+	m.users = users
 }
 
 type connectionStatus struct {
@@ -442,19 +451,30 @@ func (m *Manager) deliveryBatch(ctx context.Context) {
 }
 
 func (m *Manager) deliver(ctx context.Context, outbox durableDeliveries, d application.Delivery, attempt int) (state, detail, reactionID string) {
-	if d.Kind == "processing" {
-		return "skipped", "", ""
-	}
-	chat, payload, err := outbox.DeliverySource(ctx, d.Tenant, d.BindingID, d.MessageID)
-	if errors.Is(err, domain.ErrNotFound) {
-		return "failed", "飞书原始消息记录不可用", ""
-	}
-	if err != nil {
-		return "retry", "读取飞书原始消息记录失败", ""
-	}
-	var meta inboxMetadata
-	if json.Unmarshal([]byte(payload), &meta) != nil || meta.AppID == "" {
-		return "failed", "飞书原始应用身份不可用", ""
+	var chat, appID string
+	switch d.Kind {
+	case "scheduled":
+		target := d.Target
+		if target == nil || target.AppID == "" || target.BindingID == "" || target.BindingID != d.BindingID ||
+			!validScheduledRecipient(target.RecipientType, target.RecipientID) {
+			return "failed", "飞书定时通知接收方无效", ""
+		}
+		appID = target.AppID
+	case "final", "processing_reaction":
+		source, payload, err := outbox.DeliverySource(ctx, d.Tenant, d.BindingID, d.MessageID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return "failed", "飞书原始消息记录不可用", ""
+		}
+		if err != nil {
+			return "retry", "读取飞书原始消息记录失败", ""
+		}
+		var meta inboxMetadata
+		if json.Unmarshal([]byte(payload), &meta) != nil || meta.AppID == "" {
+			return "failed", "飞书原始应用身份不可用", ""
+		}
+		chat, appID = source, meta.AppID
+	default:
+		return "failed", "飞书投递类型无效", ""
 	}
 	project, err := m.store.GetResource(ctx, "", "tenant", d.Tenant, 0)
 	if errors.Is(err, domain.ErrNotFound) || err == nil && !project.Enabled {
@@ -471,7 +491,7 @@ func (m *Manager) deliver(ctx context.Context, outbox durableDeliveries, d appli
 		return "retry", "读取飞书绑定配置失败", ""
 	}
 	cfg, err := decodeConfig(resource)
-	if err != nil || cfg.AppID != meta.AppID {
+	if err != nil || cfg.AppID != appID {
 		return "failed", "飞书原始应用身份已变更或不可用", ""
 	}
 	secret, err := m.secret(ctx, d.Tenant, cfg.Secret)
@@ -480,6 +500,15 @@ func (m *Manager) deliver(ctx context.Context, outbox durableDeliveries, d appli
 	}
 	var authorizeReply func() error
 	switch d.Kind {
+	case "scheduled":
+		authorizer, ok := outbox.(scheduledDeliveries)
+		if !ok {
+			return "retry", "无法登记飞书定时通知请求", ""
+		}
+		state, detail = m.sendScheduled(ctx, cfg, secret, d, func() error {
+			return authorizer.AuthorizeScheduledDelivery(ctx, d.ID, attempt)
+		})
+		return state, detail, ""
 	case "processing_reaction":
 		reactions, ok := m.store.(processingReactions)
 		if !ok {
@@ -500,6 +529,13 @@ func (m *Manager) deliver(ctx context.Context, outbox durableDeliveries, d appli
 	}
 	state, detail = m.reply(ctx, cfg, secret, d, strings.Contains(chat, ":thread:"), authorizeReply)
 	return state, detail, ""
+}
+
+func validScheduledRecipient(kind, id string) bool {
+	if len(id) <= 3 || !validOpaque(id, 193) || strings.Contains(id, ".") {
+		return false
+	}
+	return kind == "chat_id" && strings.HasPrefix(id, "oc_") || kind == "open_id" && strings.HasPrefix(id, "ou_")
 }
 
 type quietLogger struct{}

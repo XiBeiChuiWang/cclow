@@ -41,10 +41,10 @@ func (d *personalTestDriver) Arguments(args []string) ([]string, error) { return
 func TestManagedPersonalCLIUsesOwnerProfileAndRequestsReauthorization(t *testing.T) {
 	driver := &personalTestDriver{}
 	catalog := &personalTestCatalog{account: domain.Resource{ID: "account", Enabled: true,
-		Data: json.RawMessage(`{"provider":"platform:gh","owner":"feishu:bot/alice","profile":"managed-profile","managed":true}`)}}
+		Data: json.RawMessage(`{"provider":"platform:gh","owner":"feishu:bot/alice","profile":"managed-profile","managed":true,"project_user_id":"user_alice","user_issuer":"cli_fixture"}`)}}
 	profiles := &personalTestCredentials{}
 	accounts := &PersonalCLIAccounts{Catalog: catalog, Credentials: profiles, Drivers: map[string]PersonalCLIDriver{"platform:gh": driver}}
-	user := domain.Principal{Tenant: "tenant", App: "feishu:bot", User: "alice"}
+	user := domain.Principal{Tenant: "tenant", App: "feishu:bot", User: "alice", ProjectUserID: "user_alice", UserIssuer: "cli_fixture"}
 	tool := domain.ToolDefinition{ResourceID: "gh", Scope: "platform", Mode: "personal"}
 	credential, err := accounts.ResolveCLIAccount(context.Background(), user, tool)
 	if err != nil || driver.got != "resolved" || credential.Env["TOKEN"] != "fixture" {
@@ -111,7 +111,7 @@ func TestPersonalCLIOnlyPublishesAfterConsentAndDeduplicatesPendingRequests(t *t
 	allow := make(chan struct{})
 	notify := make(chan string, 3)
 	accounts := &PersonalCLIAccounts{Catalog: &personalTestCatalog{}, Credentials: &personalTestCredentials{saved: saved}, Drivers: map[string]PersonalCLIDriver{"platform:gh": &authorizingDriver{allow: allow}}}
-	p := domain.Principal{Tenant: "tenant", App: "feishu:bot", User: "alice"}
+	p := domain.Principal{Tenant: "tenant", App: "feishu:bot", User: "alice", ProjectUserID: "user_alice", UserIssuer: "cli_fixture"}
 	tool := domain.ToolDefinition{ResourceID: "gh", Scope: "platform", Mode: "personal"}
 	send := func(ctx context.Context, notice CLIAuthNotice) error {
 		select {
@@ -170,7 +170,7 @@ func TestPendingPersonalAuthorizationReturnsLinkToNewRequest(t *testing.T) {
 		Credentials: &personalTestCredentials{saved: make(chan domain.Resource, 1)},
 		Drivers:     map[string]PersonalCLIDriver{"platform:gh": &authorizingDriver{allow: allow}},
 	}
-	p := domain.Principal{Tenant: "tenant", App: "feishu:bot", User: "alice"}
+	p := domain.Principal{Tenant: "tenant", App: "feishu:bot", User: "alice", ProjectUserID: "user_alice", UserIssuer: "cli_fixture"}
 	tool := domain.ToolDefinition{ResourceID: "gh", Scope: "platform", Mode: "personal"}
 	first, second := make(chan string, 2), make(chan string, 2)
 	for i, inbox := range []chan string{first, second} {

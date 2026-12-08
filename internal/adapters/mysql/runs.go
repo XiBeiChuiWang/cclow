@@ -27,13 +27,21 @@ type runPayload struct {
 	Compactions                              int
 	Files                                    []domain.File
 	Origin                                   *domain.Origin
+	Schedule                                 *domain.ScheduledRun
+	Personal                                 *domain.PersonalScheduleIdentity
+	ProjectUserID, UserIssuer                string
 }
 
 func encodeRun(r domain.Run) ([]byte, error) {
+	var personal *domain.PersonalScheduleIdentity
+	if r.Schedule != nil {
+		personal = r.Schedule.Personal
+	}
 	return json.Marshal(runPayload{
 		Input: r.Input, StartedAt: r.StartedAt, EndedAt: r.EndedAt, PausedAt: r.PausedAt, DeadlineAt: r.DeadlineAt,
 		PausedForSeconds: r.PausedForSeconds, UserMessageID: r.UserMessageID, Result: r.Result,
-		Error: r.Error, ErrorCode: r.ErrorCode, Attempts: r.Attempts, Tools: r.Tools, Compactions: r.Compactions, Files: r.Files, Origin: r.Origin,
+		Error: r.Error, ErrorCode: r.ErrorCode, Attempts: r.Attempts, Tools: r.Tools, Compactions: r.Compactions, Files: r.Files, Origin: r.Origin, Schedule: r.Schedule,
+		Personal: personal, ProjectUserID: r.ProjectUserID, UserIssuer: r.UserIssuer,
 	})
 }
 
@@ -53,6 +61,11 @@ func scanRun(row scanner) (domain.Run, error) {
 	r.PausedForSeconds, r.UserMessageID, r.Result = data.PausedForSeconds, data.UserMessageID, data.Result
 	r.Error, r.ErrorCode, r.Attempts, r.Tools = data.Error, data.ErrorCode, data.Attempts, data.Tools
 	r.Compactions, r.Files, r.Origin = data.Compactions, data.Files, data.Origin
+	r.Schedule = data.Schedule
+	if r.Schedule != nil {
+		r.Schedule.Personal = data.Personal
+	}
+	r.ProjectUserID, r.UserIssuer = data.ProjectUserID, data.UserIssuer
 	return r, nil
 }
 
@@ -137,6 +150,11 @@ func (s *Store) Submit(ctx context.Context, p domain.Principal, conversationID s
 		if err := ensureProjectNotRetired(ctx, tx, p.Tenant, true); err != nil {
 			return domain.Run{}, err
 		}
+		if p.ProjectUserID != "" {
+			if err := activeProjectUser(ctx, tx, p.Tenant, p.ProjectUserID); err != nil {
+				return domain.Run{}, err
+			}
+		}
 		c, err := readConversation(ctx, tx, p.Tenant, conversationID, true)
 		if err != nil {
 			return domain.Run{}, err
@@ -189,23 +207,13 @@ func (s *Store) Submit(ctx context.Context, p domain.Principal, conversationID s
 		if err != nil {
 			return domain.Run{}, err
 		}
-		c.lastRunSeq++
 		run := domain.Run{ID: newID("run"), Tenant: c.Tenant, ConversationID: c.ID, App: c.App, User: p.User, AgentID: c.AgentID,
-			Kind: kind, Input: input, Status: "queued", Version: 1, QueueSeq: c.lastRunSeq, CreatedAt: now, Origin: origin}
-		if err := insertRun(ctx, tx, run); err != nil {
-			return domain.Run{}, err
-		}
-		c.QueueDepth++
-		if c.HeadRunID == "" {
-			c.HeadRunID = run.ID
-		}
-		if err := appendStatus(ctx, tx, &c, run, now); err != nil {
+			Kind: kind, Input: input, Status: "queued", Version: 1, CreatedAt: now, Origin: origin,
+			ProjectUserID: p.ProjectUserID, UserIssuer: p.UserIssuer}
+		if err := enqueueRun(ctx, tx, &c, &run, now); err != nil {
 			return domain.Run{}, err
 		}
 		if err := idem.record(ctx, tx, run.ID, true); err != nil {
-			return domain.Run{}, err
-		}
-		if err := writeConversation(ctx, tx, c); err != nil {
 			return domain.Run{}, err
 		}
 		if origin != nil {
@@ -215,6 +223,22 @@ func (s *Store) Submit(ctx context.Context, p domain.Principal, conversationID s
 		}
 		return run, nil
 	})
+}
+
+func enqueueRun(ctx context.Context, tx *sql.Tx, c *conversationRow, run *domain.Run, now time.Time) error {
+	c.lastRunSeq++
+	run.QueueSeq = c.lastRunSeq
+	if err := insertRun(ctx, tx, *run); err != nil {
+		return err
+	}
+	c.QueueDepth++
+	if c.HeadRunID == "" {
+		c.HeadRunID = run.ID
+	}
+	if err := appendStatus(ctx, tx, c, *run, now); err != nil {
+		return err
+	}
+	return writeConversation(ctx, tx, *c)
 }
 
 func lockRunConversation(ctx context.Context, tx *sql.Tx, tenant, id string) (conversationRow, domain.Run, error) {
@@ -241,7 +265,8 @@ func (s *Store) Cancel(ctx context.Context, p domain.Principal, id string) (doma
 		if err := checkOwner(c, p); err != nil {
 			return domain.Run{}, err
 		}
-		if domain.Terminal(run.Status) || run.CancelRequested {
+		paused := run.Status == "needs_attention"
+		if domain.Terminal(run.Status) || (run.CancelRequested && !paused) {
 			return run, nil
 		}
 		now, err := dbTime(ctx, tx)
@@ -250,7 +275,12 @@ func (s *Store) Cancel(ctx context.Context, p domain.Principal, id string) (doma
 		}
 		run.Version++
 		run.CancelRequested = true
-		if run.Status == "queued" {
+		if paused {
+			if err := cancelPausedTools(ctx, tx, &c, &run, now); err != nil {
+				return domain.Run{}, err
+			}
+		}
+		if run.Status == "queued" || paused {
 			run.Status = "canceled"
 			run.EndedAt = &now
 		}
@@ -270,6 +300,30 @@ func (s *Store) Cancel(ctx context.Context, p domain.Principal, id string) (doma
 		}
 		return run, writeConversation(ctx, tx, c)
 	})
+}
+
+func cancelPausedTools(ctx context.Context, tx *sql.Tx, conversation *conversationRow, run *domain.Run, now time.Time) error {
+	if run.PausedAt != nil && now.After(*run.PausedAt) {
+		run.PausedForSeconds += int64(now.Sub(*run.PausedAt) / time.Second)
+	}
+	run.PausedAt = nil
+	for i, call := range run.Tools {
+		switch call.State {
+		case "unknown":
+			// Complete the transcript pair while keeping the original evidence
+			// and unknown outcome in the run's tool record.
+			call.Result = "任务已取消，工具结果未确认。"
+		case "pending":
+			call.State, call.Result = "skipped", "未执行：任务已取消。"
+			run.Tools[i] = call
+		default:
+			continue
+		}
+		if err := commitToolMessage(ctx, tx, conversation, *run, call, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type messageProperties struct {

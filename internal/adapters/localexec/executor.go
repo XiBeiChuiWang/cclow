@@ -161,21 +161,9 @@ func (e *Executor) cliEntry(cfg domain.CLIConfig) (string, error) {
 func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, executable string, args []string, settings map[string]string) domain.ToolResult {
 	environment := filepath.Join(e.root, "execution-env", in.Run.Tenant, in.Run.ConversationID)
 	homeDir := filepath.Join(environment, "home")
-	isCLI := in.Call.Definition.Kind == "cli"
-	if isCLI && in.Profile != "" {
-		var err error
-		homeDir, err = e.profileDir(in.Run.Tenant, in.Profile)
-		if err != nil {
-			return failed("CLI account profile is unavailable")
-		}
-	}
 	cache := filepath.Join(environment, "cache")
 	temp := filepath.Join(environment, "tmp")
 	configuration := filepath.Join(environment, "config")
-	if isCLI && in.Profile != "" {
-		cache = filepath.Join(homeDir, ".cache")
-		configuration = filepath.Join(homeDir, ".config")
-	}
 	for _, dir := range []string{homeDir, cache, temp, configuration} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return failed("could not prepare local process environment")
@@ -233,7 +221,7 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 	}
 	output := &limitedOutput{remaining: maxToolText + (32 << 10)}
 	stderr := output
-	if in.CLIFailedBeforeRequest != nil {
+	if in.CLIFailedWithoutEffect != nil {
 		stderr = &limitedOutput{remaining: maxToolText + (32 << 10)}
 	}
 	command.Stdout = output
@@ -273,30 +261,13 @@ func (e *Executor) run(ctx context.Context, in domain.Invocation, workspace, exe
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() >= 0 {
 		text = strings.TrimSpace(fmt.Sprintf("exit code %d\n%s", exit.ExitCode(), text))
-		if in.CLIFailedBeforeRequest != nil && !stderr.truncated &&
-			in.CLIFailedBeforeRequest(args, exit.ExitCode(), stderr.Bytes()) {
+		if in.CLIFailedWithoutEffect != nil && !stderr.truncated &&
+			in.CLIFailedWithoutEffect(args, exit.ExitCode(), stderr.Bytes()) {
 			return failed(text)
 		}
 		return unknown(text + "\n程序已启动，退出码无法证明外部操作是否已生效。")
 	}
 	return unknown("local command exited without a verifiable result")
-}
-
-func (e *Executor) profileDir(tenant, profile string) (string, error) {
-	// Absolute paths are administrator-configured. Relative IDs are managed
-	// profiles rooted under the server's persistent data directory.
-	if filepath.IsAbs(profile) {
-		path := filepath.Clean(profile)
-		info, err := os.Stat(path)
-		if err != nil || !info.IsDir() {
-			return "", domain.ErrInvalid
-		}
-		return path, nil
-	}
-	if !validID(profile) {
-		return "", domain.ErrInvalid
-	}
-	return filepath.Join(e.root, "profiles", tenant, profile), nil
 }
 
 type limitedOutput struct {

@@ -117,7 +117,7 @@ func TestResourceRetirementChecksEnabledDependencyKinds(t *testing.T) {
 func TestProjectRetirementRevokesAuthorityWithoutDeletingHistory(t *testing.T) {
 	store, ctx := openTestStore(t)
 	p := fixture(t, store, ctx)
-	project, err := store.PutResource(ctx, domain.Resource{Kind: "tenant", ID: p.Tenant, Enabled: true}, 0)
+	project, err := store.GetResource(ctx, "", "tenant", p.Tenant, 0)
 	check(t, err)
 	t.Cleanup(func() {
 		for _, table := range []string{"resource_revisions", "resources"} {
@@ -145,11 +145,8 @@ func TestProjectRetirementRevokesAuthorityWithoutDeletingHistory(t *testing.T) {
 	expect(t, err, domain.ErrNotFound)
 	_, err = store.Submit(ctx, p, conversation.ID, domain.Input{Text: "must not enqueue"}, "chat", "late", nil)
 	expect(t, err, domain.ErrNotFound)
-	current, err := store.GetResource(ctx, "", "tenant", p.Tenant, 0)
-	check(t, err)
-	if current.Enabled {
-		t.Fatalf("retired project appeared enabled")
-	}
+	_, err = store.GetResource(ctx, "", "tenant", p.Tenant, 0)
+	expect(t, err, domain.ErrNotFound)
 	projects, err := store.ListResources(ctx, "", "tenant")
 	check(t, err)
 	for _, listed := range projects {
@@ -192,7 +189,10 @@ func TestPlatformRetirementRespectsReferenceScope(t *testing.T) {
 	other := fixture(t, store, ctx)
 	global, err := store.PutResource(ctx, domain.Resource{Kind: "model", ID: newID("model"), Enabled: true}, 0)
 	check(t, err)
-	project, err := store.PutResource(ctx, domain.Resource{Kind: "tenant", ID: p.Tenant, Enabled: false}, 0)
+	project, err := store.GetResource(ctx, "", "tenant", p.Tenant, 0)
+	check(t, err)
+	project.Enabled = false
+	project, err = store.PutResource(ctx, project, project.Version)
 	check(t, err)
 	t.Cleanup(func() {
 		for _, resource := range []domain.Resource{global, project} {
@@ -205,7 +205,7 @@ func TestPlatformRetirementRespectsReferenceScope(t *testing.T) {
 
 	for _, paired := range []struct {
 		Tenant, Scope string
-	}{{p.Tenant, "public"}, {other.Tenant, "project"}} {
+	}{{p.Tenant, "platform"}, {other.Tenant, "project"}} {
 		local := global
 		local.Tenant = paired.Tenant
 		_, err := store.PutResource(ctx, local, 0)

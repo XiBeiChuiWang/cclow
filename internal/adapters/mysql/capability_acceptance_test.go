@@ -26,7 +26,6 @@ import (
 func TestPlatformSkillPublishRejectsMissingDependencyAndKeepsRevision(t *testing.T) {
 	store, ctx := openTestStore(t)
 	p := fixture(t, store, ctx)
-	enableCapabilityProject(t, store, ctx, p)
 	files := localexec.New(t.TempDir(), t.TempDir())
 	admin := capabilityAdmin(t, store, files)
 	skillID := p.Tenant + "_skill"
@@ -103,7 +102,6 @@ func TestPlatformSkillPublishRejectsMissingDependencyAndKeepsRevision(t *testing
 func TestLegacySkillShellFlagDoesNotControlAgentTools(t *testing.T) {
 	store, ctx := openTestStore(t)
 	p := fixture(t, store, ctx)
-	enableCapabilityProject(t, store, ctx, p)
 	files := localexec.New(t.TempDir(), t.TempDir())
 	admin := capabilityAdmin(t, store, files)
 	skill := domain.Resource{
@@ -140,7 +138,6 @@ func TestLegacySkillShellFlagDoesNotControlAgentTools(t *testing.T) {
 func TestCLIRecordedVersionExecutesWithAccountAndDoesNotLeakToShell(t *testing.T) {
 	store, ctx := openTestStore(t)
 	p := fixture(t, store, ctx)
-	enableCapabilityProject(t, store, ctx, p)
 	cliRoot := t.TempDir()
 	files := localexec.New(t.TempDir(), cliRoot)
 	admin := capabilityAdmin(t, store, files)
@@ -213,7 +210,6 @@ func TestCLIRecordedVersionExecutesWithAccountAndDoesNotLeakToShell(t *testing.T
 func TestMissingPersonalCLIAccountRequestsConsentBeforeStarting(t *testing.T) {
 	store, ctx := openTestStore(t)
 	p := fixture(t, store, ctx)
-	enableCapabilityProject(t, store, ctx, p)
 	cliID := p.Tenant + "_cli"
 	cleanCapabilityPlatformResource(t, store, "cli", cliID)
 	_, err := store.PutResource(ctx, domain.Resource{Kind: "cli", ID: cliID, Enabled: true,
@@ -254,13 +250,6 @@ func TestMissingPersonalCLIAccountRequestsConsentBeforeStarting(t *testing.T) {
 	if requested != 1 || len(run.Tools) != 1 || run.Tools[0].State != "failed" || !strings.Contains(run.Tools[0].Result, "请查看这条消息的授权入口") {
 		t.Fatalf("authorization was not handled before execution: %d, %+v", requested, run.Tools)
 	}
-}
-
-func enableCapabilityProject(t *testing.T, store *Store, ctx context.Context, p domain.Principal) {
-	t.Helper()
-	cleanCapabilityPlatformResource(t, store, "tenant", p.Tenant)
-	_, err := store.PutResource(ctx, domain.Resource{ID: p.Tenant, Kind: "tenant", Enabled: true, Data: json.RawMessage(`{}`)}, 0)
-	check(t, err)
 }
 
 func cleanCapabilityPlatformResource(t *testing.T, store *Store, kind, id string) {

@@ -32,7 +32,7 @@ func (e *Executor) PutFile(ctx context.Context, tenant, conversation, name, medi
 	if err != nil {
 		return domain.File{}, err
 	}
-	if kind != "input" && kind != "artifact" && kind != "attachment" && kind != "output" {
+	if kind != "input" && kind != "artifact" {
 		return domain.File{}, fmt.Errorf("%w: invalid file kind", domain.ErrInvalid)
 	}
 	name = strings.TrimSpace(name)
@@ -157,15 +157,6 @@ func (e *Executor) OpenFile(ctx context.Context, tenant, conversation, id string
 	if err != nil || !info.Mode().IsRegular() || info.Size() != meta.Size {
 		content.Close()
 		return domain.File{}, nil, errors.New("stored file content is incomplete")
-	}
-	if genericMediaType(meta.MIME) {
-		var sample [512]byte
-		n, readErr := content.ReadAt(sample[:], 0)
-		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			content.Close()
-			return domain.File{}, nil, readErr
-		}
-		meta.MIME = detectMediaType(meta.Name, sample[:n])
 	}
 	return meta, content, nil
 }

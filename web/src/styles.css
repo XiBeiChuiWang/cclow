@@ -155,7 +155,8 @@ dd {
 .text-button:hover:not(:disabled) {
   background: #eef1ff;
 }
-.text-button.danger-text {
+.text-button.danger-text,
+.secondary.danger-text {
   color: #ad273d;
 }
 .icon-btn {
@@ -231,7 +232,7 @@ dd {
   display: flex;
   align-items: center;
   gap: 9px;
-  margin: 1px 13px 18px;
+  margin: 0 0 14px;
   padding: 8px;
   background: #222c44;
   border: 1px solid #33415f;
@@ -584,6 +585,9 @@ dd {
 }
 .table-wrap {
   overflow-x: auto;
+}
+.authorization-table {
+  min-width: 680px;
 }
 table {
   width: 100%;

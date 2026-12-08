@@ -32,10 +32,10 @@ func TestGenericUploadTypesAreDetectedFromBytes(t *testing.T) {
 	}
 }
 
-func TestLegacyGenericAttachmentIsDetectedWithoutConsumingContent(t *testing.T) {
+func TestOpenFileUsesStoredMediaType(t *testing.T) {
 	ctx := context.Background()
 	storage := New(t.TempDir(), "")
-	data := []byte("%PDF-1.4\nlegacy document")
+	data := []byte("%PDF-1.4\ncontent")
 	file, err := storage.PutFile(ctx, "tenant", "conversation", "document.pdf", "application/pdf", "input", bytes.NewReader(data))
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestLegacyGenericAttachmentIsDetectedWithoutConsumingContent(t *testing.T) 
 	}
 	defer reader.Close()
 	content, err := io.ReadAll(reader)
-	if err != nil || got.MIME != "application/pdf" || !bytes.Equal(content, data) {
-		t.Fatalf("legacy attachment MIME = %q, content = %q, err = %v", got.MIME, content, err)
+	if err != nil || got.MIME != "application/octet-stream" || !bytes.Equal(content, data) {
+		t.Fatalf("stored attachment MIME = %q, content = %q, err = %v", got.MIME, content, err)
 	}
 }

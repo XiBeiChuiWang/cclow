@@ -21,23 +21,32 @@ type PersonalCLI struct {
 	oauthBase string
 }
 
+var errFeishuCLIIdentityMismatch = errors.New("完成授权的飞书账号和消息发送人不一致")
+
+type feishuCLIIdentity struct {
+	OpenID string `json:"open_id,omitempty"`
+	Name   string `json:"name,omitempty"`
+}
+
 type feishuCLIToken struct {
+	feishuCLIIdentity
 	AppID     string    `json:"app_id"`
 	Access    string    `json:"access_token"`
 	Refresh   string    `json:"refresh_token,omitempty"`
 	ExpiresAt time.Time `json:"expires_at"`
 	RefreshAt time.Time `json:"refresh_expires_at,omitempty"`
+	Scopes    []string  `json:"scopes,omitempty"`
 }
 
 type feishuOAuthResponse struct {
-	Code      int    `json:"code"`
-	Error     string `json:"error"`
-	Access    string `json:"access_token"`
-	Refresh   string `json:"refresh_token"`
-	ExpiresIn int64  `json:"expires_in"`
-	RefreshIn int64  `json:"refresh_token_expires_in"`
-	TokenType string `json:"token_type"`
-	Scope     string `json:"scope"`
+	Code      int     `json:"code"`
+	Error     string  `json:"error"`
+	Access    string  `json:"access_token"`
+	Refresh   string  `json:"refresh_token"`
+	ExpiresIn int64   `json:"expires_in"`
+	RefreshIn int64   `json:"refresh_token_expires_in"`
+	TokenType string  `json:"token_type"`
+	Scope     *string `json:"scope"`
 }
 
 func (p PersonalCLI) AuthorizeToken(ctx context.Context, principal domain.Principal, prompt func(application.CLIAuthNotice) error) ([]byte, string, error) {
@@ -114,14 +123,14 @@ func (p PersonalCLI) AuthorizeToken(ctx context.Context, principal domain.Princi
 		if err != nil {
 			return nil, "", err
 		}
-		if err := p.verifyUser(work, token.Access, principal.User); err != nil {
+		token.feishuCLIIdentity, err = p.verifyUser(work, token.Access, principal.User)
+		if err != nil {
 			return nil, "", err
 		}
 		var notes []string
-		granted := strings.Fields(result.Scope)
 		var missing []string
 		for _, scope := range scopes {
-			if scope != "offline_access" && !slices.Contains(granted, scope) {
+			if scope != "offline_access" && !slices.Contains(token.Scopes, scope) {
 				missing = append(missing, scope)
 			}
 		}
@@ -141,14 +150,15 @@ func (p PersonalCLI) ResolveToken(ctx context.Context, principal domain.Principa
 	if err != nil {
 		return nil, nil, err
 	}
-	var token feishuCLIToken
-	if json.Unmarshal(data, &token) != nil || token.AppID != cfg.AppID || token.Access == "" || token.ExpiresAt.IsZero() {
-		return nil, nil, application.ErrCLIAuthRequired
+	token, err := parseFeishuCLIToken(principal, data)
+	if err != nil {
+		return nil, nil, err
 	}
-	var updated []byte
+	var identity feishuCLIIdentity
+	refreshed := false
 	verifyErr := application.ErrCLIAuthRequired
 	if time.Now().Before(token.ExpiresAt) {
-		verifyErr = p.verifyUser(ctx, token.Access, principal.User)
+		identity, verifyErr = p.verifyUser(ctx, token.Access, principal.User)
 	}
 	if errors.Is(verifyErr, application.ErrCLIAuthRequired) {
 		if token.Refresh == "" || !time.Now().Before(token.RefreshAt) {
@@ -166,15 +176,31 @@ func (p PersonalCLI) ResolveToken(ctx context.Context, principal domain.Principa
 		if result.Error == "invalid_grant" || result.Error == "expired_token" || result.Code == 20037 || result.Code == 20073 {
 			return nil, nil, application.ErrCLIAuthRequired
 		}
-		token, err = result.token(cfg.AppID, status)
+		next, err := result.token(cfg.AppID, status)
 		if err != nil {
 			return nil, nil, err
 		}
+		if result.Scope == nil {
+			next.Scopes = token.Scopes
+		}
+		next.feishuCLIIdentity = token.feishuCLIIdentity
+		token = next
+		refreshed = true
+		identity, verifyErr = p.verifyUser(ctx, token.Access, principal.User)
+	}
+	if errors.Is(verifyErr, errFeishuCLIIdentityMismatch) {
+		return nil, nil, verifyErr
+	}
+	identityChanged := verifyErr == nil && token.feishuCLIIdentity != identity
+	if verifyErr == nil {
+		token.feishuCLIIdentity = identity
+	}
+	var updated []byte
+	if refreshed || identityChanged {
 		updated, err = json.Marshal(token)
 		if err != nil {
 			return nil, nil, err
 		}
-		verifyErr = p.verifyUser(ctx, token.Access, principal.User)
 	}
 	if verifyErr != nil {
 		// Keep the rotated grant if verification encountered a transient error.
@@ -189,6 +215,36 @@ func (p PersonalCLI) ResolveToken(ctx context.Context, principal domain.Principa
 	}, updated, nil
 }
 
+// AccountMetadata projects verified identity and lifetime information from the
+// decrypted grant.
+func (p PersonalCLI) AccountMetadata(principal domain.Principal, data []byte) (domain.CLIAccountMetadata, error) {
+	token, err := parseFeishuCLIToken(principal, data)
+	if err != nil {
+		return domain.CLIAccountMetadata{}, err
+	}
+	metadata := domain.CLIAccountMetadata{
+		ProviderAccountID: token.OpenID,
+		DisplayName:       token.Name,
+		Issuer:            token.AppID,
+		Scopes:            token.Scopes,
+		ExpiresAt:         &token.ExpiresAt,
+	}
+	if token.Refresh != "" && !token.RefreshAt.IsZero() {
+		metadata.RefreshExpiresAt = &token.RefreshAt
+		metadata.RefreshAvailable = true
+	}
+	return metadata, nil
+}
+
+func parseFeishuCLIToken(principal domain.Principal, data []byte) (feishuCLIToken, error) {
+	var token feishuCLIToken
+	if json.Unmarshal(data, &token) != nil || token.AppID == "" || token.AppID != principal.UserIssuer ||
+		token.Access == "" || token.ExpiresAt.IsZero() || token.OpenID == "" || token.OpenID != principal.User {
+		return feishuCLIToken{}, application.ErrCLIAuthRequired
+	}
+	return token, nil
+}
+
 func (r feishuOAuthResponse) token(appID string, status int) (feishuCLIToken, error) {
 	if status != http.StatusOK || r.Code != 0 || r.Error != "" || r.Access == "" || r.ExpiresIn < 1 ||
 		len(r.Access) > 16384 || len(r.Refresh) > 16384 || !strings.EqualFold(r.TokenType, "Bearer") {
@@ -196,6 +252,9 @@ func (r feishuOAuthResponse) token(appID string, status int) (feishuCLIToken, er
 	}
 	now := time.Now()
 	token := feishuCLIToken{AppID: appID, Access: r.Access, ExpiresAt: now.Add(time.Duration(min(r.ExpiresIn, 86400)) * time.Second)}
+	if r.Scope != nil {
+		token.Scopes = strings.Fields(*r.Scope)
+	}
 	if r.Refresh != "" && r.RefreshIn > 0 {
 		token.Refresh = r.Refresh
 		token.RefreshAt = now.Add(time.Duration(min(r.RefreshIn, 366*86400)) * time.Second)
@@ -203,35 +262,33 @@ func (r feishuOAuthResponse) token(appID string, status int) (feishuCLIToken, er
 	return token, nil
 }
 
-func (p PersonalCLI) verifyUser(ctx context.Context, access, expected string) error {
+func (p PersonalCLI) verifyUser(ctx context.Context, access, expected string) (feishuCLIIdentity, error) {
 	resp, err := p.Manager.request(ctx, http.MethodGet, "/open-apis/authen/v1/user_info", access, nil)
 	if err != nil {
-		return errors.New("飞书个人身份检查暂时不可用")
+		return feishuCLIIdentity{}, errors.New("飞书个人身份检查暂时不可用")
 	}
 	defer resp.Body.Close()
 	var result struct {
-		Code *int `json:"code"`
-		Data struct {
-			OpenID string `json:"open_id"`
-		} `json:"data"`
+		Code *int              `json:"code"`
+		Data feishuCLIIdentity `json:"data"`
 	}
 	if resp.StatusCode == http.StatusUnauthorized {
-		return application.ErrCLIAuthRequired
+		return feishuCLIIdentity{}, application.ErrCLIAuthRequired
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result) != nil || result.Code == nil {
-		return errors.New("飞书个人身份检查暂时不可用")
+		return feishuCLIIdentity{}, errors.New("飞书个人身份检查暂时不可用")
 	}
 	switch *result.Code {
 	case 99991663, 99991668:
-		return application.ErrCLIAuthRequired
+		return feishuCLIIdentity{}, application.ErrCLIAuthRequired
 	}
 	if resp.StatusCode != http.StatusOK || *result.Code != 0 || result.Data.OpenID == "" {
-		return errors.New("飞书个人身份检查暂时不可用")
+		return feishuCLIIdentity{}, errors.New("飞书个人身份检查暂时不可用")
 	}
 	if result.Data.OpenID != expected {
-		return errors.New("完成授权的飞书账号和消息发送人不一致")
+		return feishuCLIIdentity{}, errFeishuCLIIdentityMismatch
 	}
-	return nil
+	return result.Data, nil
 }
 
 func (p PersonalCLI) requestedScopes() []string {

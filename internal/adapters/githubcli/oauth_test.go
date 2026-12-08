@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestDeviceFlowFollowsPollingIntervalsAndVerifiesGitHubIdentity(t *testing.T
 			case 2:
 				writeJSON(w, `{"error":"slow_down","interval":12}`)
 			case 3:
-				writeJSON(w, `{"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_in":28800,"refresh_token_expires_in":15897600,"token_type":"bearer"}`)
+				writeJSON(w, `{"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_in":28800,"refresh_token_expires_in":15897600,"token_type":"bearer","scope":"repo, read:org"}`)
 			default:
 				t.Error("device flow kept polling after authorization")
 			}
@@ -65,6 +66,13 @@ func TestDeviceFlowFollowsPollingIntervalsAndVerifiesGitHubIdentity(t *testing.T
 		!saved.ExpiresAt.Equal(now.Add(8*time.Hour)) || !saved.RefreshExpiresAt.After(saved.ExpiresAt) {
 		t.Fatal("device flow did not return verified identity and both expiry bounds")
 	}
+	metadata, err := githubAccountMetadata(t, g, data)
+	if err != nil || metadata.ProviderAccountID != "251" || metadata.Login != "octocat" || metadata.Issuer != "github.com" ||
+		!slices.Equal(metadata.Scopes, []string{"repo", "read:org"}) ||
+		metadata.ExpiresAt == nil || !metadata.ExpiresAt.Equal(now.Add(8*time.Hour)) ||
+		metadata.RefreshExpiresAt == nil || !metadata.RefreshExpiresAt.Equal(now.Add(184*24*time.Hour)) {
+		t.Fatalf("unexpected verified metadata: %+v; %v", metadata, err)
+	}
 }
 
 func TestRefreshRotationIsReturnedEvenIfIdentityProbeTemporarilyFails(t *testing.T) {
@@ -92,7 +100,7 @@ func TestRefreshRotationIsReturnedEvenIfIdentityProbeTemporarilyFails(t *testing
 	}))
 	defer stub.Close()
 	g := newTestOAuth(stub, now)
-	old := tokenFixture(t, now, now.Add(time.Minute))
+	old := []byte(`{"version":1,"client_id":"registered-app","github_user_id":251,"github_login":"octocat","access_token":"previous-access","refresh_token":"previous-refresh","expires_at":"2026-12-01T00:01:00Z","refresh_expires_at":"2026-12-01T01:00:00Z","scopes":["repo"]}`)
 	env, rotated, err := g.ResolveToken(t.Context(), domain.Principal{Tenant: "project", User: "user"}, old)
 	if err == nil || errors.Is(err, application.ErrCLIAuthRequired) || len(env) != 0 || len(rotated) == 0 {
 		t.Fatal("a transient identity check must withhold GH_TOKEN but preserve an already-rotated credential")
@@ -105,6 +113,51 @@ func TestRefreshRotationIsReturnedEvenIfIdentityProbeTemporarilyFails(t *testing
 	if json.Unmarshal(next, &saved) != nil || saved.UserID != 251 || saved.Login != "new-octocat" || saved.RefreshToken != "rotated-refresh" {
 		t.Fatal("the refreshed credential did not preserve the GitHub account and rotate the refresh token")
 	}
+	metadata, err := githubAccountMetadata(t, g, next)
+	if err != nil || metadata.ProviderAccountID != "251" || metadata.Login != "new-octocat" ||
+		!slices.Equal(metadata.Scopes, []string{"repo"}) {
+		t.Fatalf("refresh omitted known scopes or verified login: %+v; %v", metadata, err)
+	}
+}
+
+func TestGitHubPersonalCLIMetadataAllowsOptionalOAuthFieldsToBeAbsent(t *testing.T) {
+	g := Personal{ClientID: "registered-app"}
+	data := []byte(`{"version":1,"client_id":"registered-app","github_user_id":251,"github_login":"octocat","access_token":"previous-access"}`)
+	metadata, err := githubAccountMetadata(t, g, data)
+	if err != nil || metadata.ProviderAccountID != "251" || metadata.Login != "octocat" || metadata.Issuer != "github.com" ||
+		metadata.DisplayName != "" || len(metadata.Scopes) != 0 || metadata.ExpiresAt != nil || metadata.RefreshExpiresAt != nil {
+		t.Fatalf("unexpected metadata: %+v; %v", metadata, err)
+	}
+	g.ClientID = "different-app"
+	if _, err := githubAccountMetadata(t, g, data); err == nil {
+		t.Fatal("metadata accepted a credential issued to a different GitHub app")
+	}
+}
+
+func TestGitHubPersonalCLIExpiredGrantWithoutRefreshRequiresConsent(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s for an expired credential without refresh", r.URL.Path)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer stub.Close()
+	g := newTestOAuth(stub, now)
+	data := []byte(`{"version":1,"client_id":"registered-app","github_user_id":251,"github_login":"octocat","access_token":"previous-access","expires_at":"2026-11-30T23:59:59Z"}`)
+	env, updated, err := g.ResolveToken(t.Context(), domain.Principal{Tenant: "project"}, data)
+	if !errors.Is(err, application.ErrCLIAuthRequired) || len(env) != 0 || len(updated) != 0 {
+		t.Fatalf("expected a new consent prompt without credentials, got %v", err)
+	}
+}
+
+func githubAccountMetadata(t *testing.T, driver Personal, data []byte) (domain.CLIAccountMetadata, error) {
+	t.Helper()
+	reader, ok := any(driver).(interface {
+		AccountMetadata(domain.Principal, []byte) (domain.CLIAccountMetadata, error)
+	})
+	if !ok {
+		t.Fatal("GitHub CLI driver does not expose account metadata")
+	}
+	return reader.AccountMetadata(domain.Principal{Tenant: "project", User: "user"}, data)
 }
 
 func TestGitHubCredentialFailuresDistinguishExpiredIdentityAndTransientErrors(t *testing.T) {

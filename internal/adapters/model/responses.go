@@ -70,7 +70,7 @@ func (c *Client) Generate(ctx context.Context, r domain.ModelRequest, delta func
 		return domain.ModelResponse{}, &Error{Code: "missing_model"}
 	}
 	switch r.Config.Protocol {
-	case "", "responses", "openai_responses":
+	case "", "responses":
 	default:
 		return domain.ModelResponse{}, &Error{Code: "unsupported_protocol"}
 	}
@@ -157,7 +157,7 @@ func responseURL(endpoint, provider string) (*url.URL, error) {
 			endpoint = "https://api.openai.com/v1"
 		case "deepseek":
 			endpoint = "https://api.deepseek.com"
-		case "ark", "volcengine", "seed", "volcengine_ark":
+		case "seed":
 			endpoint = "https://ark.cn-beijing.volces.com/api/v3"
 		}
 	}

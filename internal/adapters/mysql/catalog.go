@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 
 	"gitlab.yosein.com/shawn/cclow/internal/domain"
@@ -108,6 +110,20 @@ func (s *Store) GetResource(ctx context.Context, tenant, kind, id string, versio
 		return domain.Resource{}, domain.ErrInvalid
 	}
 	if version == 0 {
+		if isFeishuCLIAccountID(tenant, kind, id) {
+			bots, err := s.ListResources(ctx, tenant, "feishu")
+			if err != nil {
+				return domain.Resource{}, err
+			}
+			for _, bot := range bots {
+				if feishuCLIAccountID(bot.ID) == id {
+					if account, ok := feishuCLIAccount(bot); ok {
+						return account, nil
+					}
+					break
+				}
+			}
+		}
 		return currentResource(ctx, s.db, tenant, kind, id)
 	}
 	return scanResource(s.db.QueryRowContext(ctx, `SELECT tenant_id,kind,id,version,name,enabled,data FROM resource_revisions
@@ -123,11 +139,9 @@ const currentProject = `NOT EXISTS (
 )`
 
 func currentResource(ctx context.Context, q queryer, tenant, kind, id string) (domain.Resource, error) {
-	// A retired project still resolves as disabled so legacy callers can
-	// distinguish a project tombstone from missing historical project data.
 	return scanResource(q.QueryRowContext(ctx, currentResourceFields+`
 		WHERE rsrc.tenant_id=? AND rsrc.kind=? AND rsrc.id=?
-		AND (rsrc.retired_at IS NULL OR rsrc.tenant_id='' AND rsrc.kind='tenant') AND `+currentProject, tenant, kind, id))
+		AND rsrc.retired_at IS NULL AND `+currentProject, tenant, kind, id))
 }
 
 func enabledAgent(ctx context.Context, q queryer, tenant, id string) (domain.Resource, error) {
@@ -139,9 +153,32 @@ func enabledAgent(ctx context.Context, q queryer, tenant, id string) (domain.Res
 }
 
 func (s *Store) ListResources(ctx context.Context, tenant, kind string) ([]domain.Resource, error) {
-	return readResources(ctx, s.db, currentResourceFields+`
+	resources, err := readResources(ctx, s.db, currentResourceFields+`
 		WHERE rsrc.tenant_id=? AND rsrc.kind=? AND rsrc.retired_at IS NULL AND `+currentProject+`
 		ORDER BY rsrc.id`, tenant, kind)
+	if err != nil || tenant == "" || kind != "account" {
+		return resources, err
+	}
+	resources = slices.DeleteFunc(resources, func(resource domain.Resource) bool {
+		var account domain.Account
+		if json.Unmarshal(resource.Data, &account) != nil {
+			return true
+		}
+		if account.Managed {
+			return account.ProjectUserID == "" || account.UserIssuer == "" || account.Profile == ""
+		}
+		return account.Profile != ""
+	})
+	bots, err := s.ListResources(ctx, tenant, "feishu")
+	if err != nil {
+		return nil, err
+	}
+	for _, bot := range bots {
+		if account, ok := feishuCLIAccount(bot); ok {
+			resources = append(resources, account)
+		}
+	}
+	return resources, nil
 }
 
 func readResources(ctx context.Context, q queryer, query string, args ...any) ([]domain.Resource, error) {
@@ -162,6 +199,9 @@ func readResources(ctx context.Context, q queryer, query string, args ...any) ([
 }
 
 func (s *Store) PutResource(ctx context.Context, resource domain.Resource, expected int64) (domain.Resource, error) {
+	if isFeishuCLIAccountID(resource.Tenant, resource.Kind, resource.ID) {
+		return domain.Resource{}, fmt.Errorf("%w: 飞书应用账号由机器人配置管理", domain.ErrConflict)
+	}
 	if resource.ID == "" || resource.Kind == "" || expected < 0 {
 		return domain.Resource{}, domain.ErrInvalid
 	}

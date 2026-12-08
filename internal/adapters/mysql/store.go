@@ -23,6 +23,12 @@ import (
 //go:embed schema.sql
 var initialSchema string
 
+//go:embed schedules.sql
+var schedulesSchema string
+
+//go:embed users.sql
+var usersSchema string
+
 type Store struct {
 	db       *sql.DB
 	database string
@@ -143,10 +149,44 @@ func migrate(ctx context.Context, db *sql.DB, database string) error {
 	}); err != nil {
 		return err
 	}
-	return applyMigration(ctx, conn, 8, func() error {
+	if err := applyMigration(ctx, conn, 8, func() error {
 		return addColumns(ctx, conn, "deliveries", "artifacts", `ALTER TABLE deliveries
 			ADD COLUMN conversation_id VARCHAR(64) NULL,
 			ADD COLUMN artifacts JSON NULL`)
+	}); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, conn, 9, func() error {
+		for _, statement := range strings.Split(schedulesSchema, ";") {
+			if strings.TrimSpace(statement) != "" {
+				if _, err := conn.ExecContext(ctx, statement); err != nil {
+					return err
+				}
+			}
+		}
+		return addColumns(ctx, conn, "deliveries", "target", `ALTER TABLE deliveries ADD COLUMN target JSON NULL`)
+	}); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, conn, 10, func() error {
+		for _, statement := range strings.Split(usersSchema, ";") {
+			if strings.TrimSpace(statement) != "" {
+				if _, err := conn.ExecContext(ctx, statement); err != nil {
+					return err
+				}
+			}
+		}
+		return addColumns(ctx, conn, "schedules", "creator_user_id", `ALTER TABLE schedules
+			ADD COLUMN creator_user_id VARCHAR(64) NULL,
+			ADD COLUMN personal JSON NULL,
+			ADD COLUMN pause_reason VARCHAR(64) NOT NULL DEFAULT '',
+			ADD COLUMN personal_providers JSON NULL,
+			ADD KEY schedules_by_user (tenant_id,creator_user_id,enabled)`)
+	}); err != nil {
+		return err
+	}
+	return applyMigration(ctx, conn, 11, func() error {
+		return addColumns(ctx, conn, "schedules", "retired_at", `ALTER TABLE schedules ADD COLUMN retired_at DATETIME(6) NULL`)
 	})
 }
 
@@ -182,7 +222,11 @@ type queryer interface {
 
 type scanner interface{ Scan(...any) error }
 
-func transaction[T any](ctx context.Context, db *sql.DB, do func(*sql.Tx) (T, error)) (T, error) {
+type transactor interface {
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+}
+
+func transaction[T any](ctx context.Context, db transactor, do func(*sql.Tx) (T, error)) (T, error) {
 	var zero T
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {

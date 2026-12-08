@@ -12,14 +12,22 @@ import (
 	"gitlab.yosein.com/shawn/cclow/internal/domain"
 )
 
-func scopeTenant(tenant string, ref domain.Ref) string {
-	if ref.Scope == "platform" || ref.Scope == "public" {
-		return ""
+func scopeTenant(tenant, scope string) (string, error) {
+	switch scope {
+	case "platform":
+		return "", nil
+	case "", "project":
+		return tenant, nil
+	default:
+		return "", fmt.Errorf("%w: invalid resource scope %q", domain.ErrInvalid, scope)
 	}
-	return tenant
 }
 func (w *Worker) resource(ctx context.Context, tenant, kind string, ref domain.Ref, version int64) (domain.Resource, error) {
-	r, e := w.Store.GetResource(ctx, scopeTenant(tenant, ref), kind, ref.ID, version)
+	tenant, e := scopeTenant(tenant, ref.Scope)
+	if e != nil {
+		return domain.Resource{}, e
+	}
+	r, e := w.Store.GetResource(ctx, tenant, kind, ref.ID, version)
 	if e != nil {
 		return r, e
 	}
@@ -76,7 +84,11 @@ func (w *Worker) definitions(ctx context.Context, r domain.Run, a domain.Agent) 
 		if e = json.Unmarshal(res.Data, &c); e != nil {
 			return nil, e
 		}
-		t := withResource(domain.ToolDefinition{Name: toolName("cli", res.ID), Description: "Run the configured CLI " + res.Name, Schema: schema(`{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"}}},"required":["args"]}`), Mode: b.Mode, Account: b.Account}, "cli", res)
+		mode, account := b.Mode, b.Account
+		if b.BackgroundAccount != "" && r.Kind == "scheduled" && r.Schedule != nil && r.Schedule.AdminCreated && r.Schedule.Personal == nil {
+			mode, account = "service", b.BackgroundAccount
+		}
+		t := withResource(domain.ToolDefinition{Name: toolName("cli", res.ID), Description: "Run the configured CLI " + res.Name, Schema: schema(`{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"}}},"required":["args"]}`), Mode: mode, Account: account}, "cli", res)
 		if e = appendOne(t); e != nil {
 			return nil, e
 		}
@@ -99,14 +111,10 @@ func (w *Worker) definitions(ctx context.Context, r domain.Run, a domain.Agent) 
 		}
 		for _, source := range c.Tools {
 			n := source.RemoteName
-			if n == "" {
-				n = source.Name
-			}
-			if !selected[n] {
+			if n == "" || !selected[n] {
 				continue
 			}
 			t := withResource(source, "mcp", res)
-			t.RemoteName = n
 			t.Name = toolName("mcp", res.ID, n)
 			if e = appendOne(t); e != nil {
 				return nil, e
@@ -119,7 +127,11 @@ func (w *Worker) definitions(ctx context.Context, r domain.Run, a domain.Agent) 
 	}
 	usedSkills := map[string]bool{}
 	for _, ref := range skills {
-		identity := scopeTenant(r.Tenant, ref) + "/" + ref.ID
+		tenant, e := scopeTenant(r.Tenant, ref.Scope)
+		if e != nil {
+			return nil, e
+		}
+		identity := tenant + "/" + ref.ID
 		if usedSkills[identity] {
 			continue
 		}
@@ -138,9 +150,14 @@ func (w *Worker) definitions(ctx context.Context, r domain.Run, a domain.Agent) 
 			kind string
 		}{{c.RequiresCLI, a.CLI, "CLI"}, {c.RequiresMCP, a.MCP, "MCP"}} {
 			for _, dep := range pair.deps {
+				dependencyTenant, e := scopeTenant(r.Tenant, dep.Scope)
+				if e != nil {
+					return nil, e
+				}
 				found := false
 				for _, b := range pair.bs {
-					if b.Ref.ID == dep.ID && scopeTenant(r.Tenant, b.Ref) == scopeTenant(r.Tenant, dep) {
+					bindingTenant, e := scopeTenant(r.Tenant, b.Ref.Scope)
+					if e == nil && b.Ref.ID == dep.ID && bindingTenant == dependencyTenant {
 						found = true
 						break
 					}
@@ -168,6 +185,13 @@ func (w *Worker) definitions(ctx context.Context, r domain.Run, a domain.Agent) 
 	if a.Shell {
 		if e := appendOne(domain.ToolDefinition{Name: "shell", Kind: "shell", Description: "Run a shell command in the workspace", Schema: schema(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}`)}); e != nil {
 			return nil, e
+		}
+	}
+	if w.ScheduleTools != nil && isFeishuChat(r) {
+		for _, t := range scheduleToolDefinitions() {
+			if e := appendOne(t); e != nil {
+				return nil, e
+			}
 		}
 	}
 	return out, nil
@@ -203,7 +227,10 @@ func (w *Worker) invocation(ctx context.Context, r domain.Run, c domain.ToolCall
 		}
 	}
 	if d.ResourceID != "" {
-		tenant := scopeTenant(r.Tenant, domain.Ref{Scope: d.Scope})
+		tenant, e := scopeTenant(r.Tenant, d.Scope)
+		if e != nil {
+			return in, e
+		}
 		res, e := w.Store.GetResource(ctx, tenant, d.Kind, d.ResourceID, d.Revision)
 		if e != nil {
 			return in, e
@@ -252,22 +279,30 @@ func (w *Worker) invocation(ctx context.Context, r domain.Run, c domain.ToolCall
 		if accounts == nil {
 			accounts = application.CatalogCLIAccounts{Catalog: w.Store, Secrets: w.Secrets}
 		}
-		credential, err := accounts.ResolveCLIAccount(ctx, domain.Principal{Tenant: r.Tenant, App: r.App, User: r.User}, d)
+		credential, err := accounts.ResolveCLIAccount(ctx, cliPrincipal(r, d), d)
 		if err != nil {
 			return in, err
 		}
-		in.Profile, in.Env = credential.Profile, credential.Env
-		in.CLIFailedBeforeRequest = credential.FailedBeforeRequest
-		if credential.Arguments != nil {
+		in.Env = credential.Env
+		in.CLIFailedWithoutEffect = credential.FailedWithoutEffect
+		if credential.ReadOnlyCommand != nil || credential.Arguments != nil {
 			var input struct {
 				Args []string `json:"args"`
 			}
 			if err := json.Unmarshal(c.Arguments, &input); err != nil {
 				return in, err
 			}
-			in.CLIArgs, err = credential.Arguments(input.Args)
-			if err != nil {
-				return in, err
+			if credential.ReadOnlyCommand != nil {
+				if result, handled := credential.ReadOnlyCommand(input.Args); handled {
+					in.CLIResult = &domain.ToolResult{State: "succeeded", Text: result}
+					return in, nil
+				}
+			}
+			if credential.Arguments != nil {
+				in.CLIArgs, err = credential.Arguments(input.Args)
+				if err != nil {
+					return in, err
+				}
 			}
 		}
 	}

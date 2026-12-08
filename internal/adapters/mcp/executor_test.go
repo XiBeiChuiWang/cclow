@@ -38,7 +38,7 @@ func TestStreamableHTTPDiscoveryAndJournal(t *testing.T) {
 	defer h.Close()
 	root := t.TempDir()
 	ex := New(root)
-	cfg := domain.MCPConfig{Mode: "streamable_http", Endpoint: h.URL, Headers: map[string]string{"X-Test": "configured"}}
+	cfg := domain.MCPConfig{Mode: "http", Endpoint: h.URL, Headers: map[string]string{"X-Test": "configured"}}
 	defs, err := ex.Discover(ctx, "tenant", cfg, "fixture-key", nil)
 	if err != nil || len(defs) != 1 || defs[0].RemoteName != "echo" || defs[0].Kind != "mcp" || len(defs[0].Schema) == 0 {
 		t.Fatalf("discovery %+v %v", defs, err)
@@ -57,6 +57,17 @@ func TestStreamableHTTPDiscoveryAndJournal(t *testing.T) {
 	restarted.Execute(ctx, in)
 	if calls.Load() != 1 {
 		t.Fatalf("called %d times", calls.Load())
+	}
+	cfg.Mode = "streamable_http"
+	if _, err := ex.Discover(ctx, "tenant", cfg, "fixture-key", nil); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("old transport alias returned %v, want invalid transport", err)
+	}
+}
+
+func TestMCPAdvertisedToolUsesRemoteName(t *testing.T) {
+	defs := []domain.ToolDefinition{{Name: "display-name", RemoteName: "remote-name"}, {Name: "only-display-name"}}
+	if !advertised(defs, "remote-name") || advertised(defs, "only-display-name") {
+		t.Fatal("only advertised remote names should authorize MCP tool calls")
 	}
 }
 
