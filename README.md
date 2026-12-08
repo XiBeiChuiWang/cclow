@@ -55,6 +55,8 @@ docker compose --env-file .env.deploy -f compose.deploy.yaml up -d --build --wai
 
 默认监听服务器的 `127.0.0.1:18080`。通过 HTTPS 反代提供远程访问时设置 `AGENT_SECURE_COOKIE=true`，并保留浏览器访问的 `Host`。
 
+需要按域名选择 HTTPS 代理时，同时设置 `AGENT_HTTPS_PROXY_URL` 和 `AGENT_HTTPS_PROXY_HOSTS`。后者使用逗号分隔的完整域名。启用后，cclow 的 HTTP 客户端仅对列出的 HTTPS 域名使用代理，其余请求直连。省略这两项时，客户端沿用标准 HTTP 代理环境变量。CLI 子进程沿用自己的代理环境变量。
+
 多台服务器部署时，可以在构建机生成多架构镜像并上传到自己的镜像仓库。把示例中的镜像地址和标签换成实际地址。
 
 ```sh

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -116,6 +117,12 @@ func run() error {
 		if e := paths.checkConsole(); e != nil {
 			return e
 		}
+		transport, e := egressTransport(http.DefaultTransport.(*http.Transport),
+			os.Getenv("AGENT_HTTPS_PROXY_URL"), os.Getenv("AGENT_HTTPS_PROXY_HOSTS"))
+		if e != nil {
+			return e
+		}
+		http.DefaultTransport = transport
 	}
 	initCtx, stop := context.WithTimeout(ctx, 35*time.Second)
 	store, e := mysql.Open(initCtx, dsn)
